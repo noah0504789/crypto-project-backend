@@ -63,7 +63,7 @@ graph TB
   GW --> WG
   GW --> ETC
   OC -->|"gRPC auth.v1"| AS
-  US -->|"gRPC"| AS
+  AS -->|"gRPC user.v1"| US
   WG -->|"gRPC → chat"| CH
   GW -->|"gRPC auth.v1"| AS
 
@@ -167,7 +167,7 @@ graph TB
 
 ## 5. 공통 모듈(common-*)
 
-`common`(부모)은 16개 common-* 모듈을 `api`로 재수출하는 파사드다(`common/build.gradle`, `common-test`·`common-arch-test`·`common-actuator-*`는 제외). — **상세: `docs/modules/COMMON.md`**
+`common`(부모)은 17개 common-* 모듈을 `api`로 재수출하는 파사드다(`common/build.gradle`, `common-test`·`common-arch-test`·`common-actuator-*`는 제외). — **상세: `docs/modules/COMMON.md`**
 
 | 모듈 | 역할 | 주요 산출물 |
 |---|---|---|
@@ -177,6 +177,8 @@ graph TB
 | common-time | 시각 조회·존 변환·경과시간 측정 | `Clock`(주입 인터페이스)/`ClockService`(`monotonicTimeNanos` 포함), `ServiceTimeConverter`(`ZONE_ID=Asia/Seoul`) |
 | common-jpa | JPA + Read Replica 라우팅 | `ReadReplica`, `ReadReplicaAspect`, `DataSourceContextHolder`, `ReplicationRoutingDataSource`, `BaseEntity` |
 | common-event | 이벤트 계약/메시지 생성 | `KafkaEvent`, `KafkaEventFactory`, `HandleableEvent`, `RecoverableEvent` |
+| common-inbox | Consumer Inbox 멱등 처리 | `AbstractInboxEvent`, `Inbox`, `InboxService`, `InboxException` |
+| common-tx | 트랜잭션 커밋 후 실행 | `AfterCommitExecutor` |
 | common-web | REST 예외 처리 | `GlobalExceptionHandler`(`@RestControllerAdvice`) |
 | common-grpc-server | gRPC 서버 예외 처리 | `AbstractGrpcExceptionAdvice` |
 | common-grpc-client | gRPC client 비동기 연결·오류 처리 | `GrpcFutures`, `GrpcExceptionTranslator`, `GrpcClientException`, `GrpcFailureCode` |
@@ -201,7 +203,7 @@ graph TB
 - **MongoDB**: chat, notification.
   - `chat_room`: CompoundIndex `{category, popularity, _id}` partial `{deleted:false}`, `title` unique partial. (`MongoChatRoom`)
   - `chat_message`, `chat_room_membership`, `notification`, `notification_recipient`.
-- **Redis Cluster**: 6노드 구성(`git-config-repo/infrastructure/redis.yml`). 키는 `common-core/RedisKey` enum으로 중앙 관리. Cluster Hash Tag로 슬롯 고정: `{chat}`, `{auth}`, `{session}`.
+- **Redis Cluster**: 6노드 구성(`git-config-repo/infrastructure/redis.yml`). 키는 `common-core/RedisKey` enum으로 중앙 관리. Cluster Hash Tag로 슬롯 고정: `{chat}`, `{auth}`, `{session}`, `{noti}`.
 - **Read Replica 라우팅**: `common-jpa`에 라우팅 DataSource가 구현되어 있고, 이를 실제로 배선한 서비스는 **market 하나**다(`market/market-adapter-out/.../infra/config/DatasourceConfig.java`: write/read Hikari + `ReplicationRoutingDataSource` + `LazyConnectionDataSourceProxy`, 상세는 `docs/modules/MARKET.md §10`). **user는 `spring.datasource.write` 단일 Hikari만 구성**하며 read pool도 라우팅 DataSource도 두지 않는다(`user/user-adapter-out/.../infra/config/DataSourceConfig.java`, 상세는 `docs/modules/USER.md §10`). 라우팅 트리거는 `@ReadReplica`+Aspect이며 `@Transactional(readOnly=true)`만으로는 read로 가지 않는다(§8.6).
 
 ---
@@ -267,7 +269,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 `@ReadReplica` + `ReadReplicaAspect`(이미 write 트랜잭션이 활성이면 라우팅하지 않음) + `DataSourceContextHolder`(ThreadLocal 중첩 카운팅) + `ReplicationRoutingDataSource`. `@Transactional(readOnly=true)`만으로는 라우팅되지 않는다. 실제 `@ReadReplica` 적용 지점은 `market/.../MarketQueryService.getMarkets()` 1곳이다(§6).
 
 ### 8.7 Redis Key 관리
-`common-core/RedisKey` enum이 `pattern` + `expectedArgCount`를 보유하고 `keyFor(...)`가 인자 개수를 검증. Hash Tag `{chat}`/`{auth}`/`{session}`로 클러스터 슬롯 고정. 캐시 조회 실패는 `CacheFailOpen`으로 fail-open 처리 가능.
+`common-core/RedisKey` enum이 `pattern` + `expectedArgCount`를 보유하고 `keyFor(...)`가 인자 개수를 검증. Hash Tag `{chat}`/`{auth}`/`{session}`/`{noti}`로 클러스터 슬롯 고정. 캐시 조회 실패는 `CacheFailOpen`으로 fail-open 처리 가능.
 
 ### 8.8 예외 처리
 - REST: `common-web/GlobalExceptionHandler`(`@RestControllerAdvice`) — 검증 실패→400, ResourceNotFound→204, InvalidRequest→404, Infrastructure→500 등.
@@ -292,7 +294,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 > GitHub Actions 워크플로우 8개(CI·CD·config bus refresh·운영 테스트·정리)의 트리거·단계·배포 전략 상세는 **`docs/CI_CD.md`**.
 
 - 확인한 `build.gradle` 78개, `application*.yml` 계열 24개(런타임 12 + 테스트 12).
-- CI task(루트 `build.gradle`): 서비스별 `chatCi`·`userCi`·`marketCi`·`notificationCi`·`oauth2AuthorizationServerCi`·`oauth2ClientCi`·`websocketGatewayCi`·`apiGatewayCi`·`springCloudConfigCi`·`marketDetectionCi`·`outboxPollerCi`·`eurekaServerCi`, 전체 집계 `serviceCi`. 각 CI가 `:common:common-arch-test:test`(ArchUnit)를 포함. `commonCi`/`protobufCi`는 없음.
+- CI task(루트 `build.gradle`): 서비스별 `chatCi`·`userCi`·`marketCi`·`notificationCi`·`oauth2AuthorizationServerCi`·`oauth2ClientCi`·`websocketGatewayCi`·`apiGatewayCi`·`springCloudConfigCi`·`marketDetectionCi`·`upbitConnectorCi`·`outboxPollerCi`·`eurekaServerCi`, 전체 집계 `serviceCi`. 각 CI가 `:common:common-arch-test:test`(ArchUnit)를 포함. `commonCi`/`protobufCi`는 없음.
 - 영향 모듈 계산: `scripts/ci/affected_modules.py`(CLI)와 `affected_modules_core.py`(계산 로직)가 변경 파일 → 영향 모듈 → Gradle/Docker 대상을 산출.
 - GitHub Actions 8개(`.github/workflows/`): `ci-pr.yml`(PR 검증), `ci-merge.yml`(머지 승격/fallback), `ci-full-rebuild.yml`(수동 전체 재빌드), `cd.yml`(수동 배포), `pr-cleanup.yml`, `spring-cloud-config-bus.yml`, `production-environment-test.yml`, `self-hosted-runner-test.yml`.
 - Dockerfile 13개(bootstrap/단일 실행 모듈마다, `FROM eclipse-temurin:17-jre`). **repo 내 docker-compose 파일은 없음**(compose는 별도 infra repo).
