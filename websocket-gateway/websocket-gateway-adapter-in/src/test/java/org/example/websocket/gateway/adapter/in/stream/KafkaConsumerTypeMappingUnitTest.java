@@ -18,6 +18,8 @@ import java.util.stream.Collectors;
 
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
 
 /**
  * 배포되는 {@code git-config-repo/dynamic/websocket-gateway.yml} 값으로 __TypeId__ 헤더 해석을 검증한다.
@@ -66,6 +68,22 @@ class KafkaConsumerTypeMappingUnitTest {
                 assertThat(resolve(eventClass.getName())).isEqualTo(eventClass));
     }
 
+    @Test
+    @DisplayName("생산 이벤트의 getMessageType() 은 소비자 매핑의 논리 이름과 같다")
+    void producerMessageTypeMatchesMapping() {
+        CONSUMED_EVENTS.forEach((type, eventClass) ->
+                assertThat(messageTypeOf(eventClass)).isEqualTo(type.getValue()));
+    }
+
+
+    /** 생성자 인자 없이 반환값만 확인하려고 실제 메서드를 호출하는 mock 을 쓴다. 논리 이름은 상태와 무관한 상수다. */
+    private Object messageTypeOf(Class<?> eventClass) {
+        try {
+            return eventClass.getMethod("getMessageType").invoke(mock(eventClass, CALLS_REAL_METHODS));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(eventClass + " 의 getMessageType 을 호출하지 못했다", e);
+        }
+    }
 
     private Class<?> resolve(String typeId) {
         RecordHeaders headers = new RecordHeaders();
