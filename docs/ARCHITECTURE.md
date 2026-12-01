@@ -226,7 +226,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 ### 7.2 Kafka (Spring Cloud Stream / Streams)
 
 - 공통 설정: `git-config-repo/infrastructure/kafka.yml`(멱등 producer acks=all, JsonDeserializer, isolation read_committed).
-- 이벤트 헤더 계약(`common-core/KafkaHeaderKey`): `transaction_id`, `__TypeId__`, `dlq_id`, `KafkaHeaders.KEY`(partition key).
+- 이벤트 헤더 계약(`common-core/KafkaHeaderKey`): `transaction_id`, `__TypeId__`, `dlq_id`, `KafkaHeaders.KEY`(partition key). `__TypeId__`는 클래스 이름 대신 논리 이름(`common-core/KafkaMessageType`)으로 이행 중이다. 소비자는 서비스별 `spring.json.type.mapping`으로 논리 이름을 클래스에 매핑하고, 옛 클래스 이름 헤더는 좁힌 `spring.json.trusted.packages` 안에서만 읽는다.
 - 토픽 카탈로그(`common-core/KafkaTopic`): `chatroom-event(.dlq)`, `chatroom-broadcast-event`, `chatmessage-event(.dlq)`, `chatmessage-broadcast-event`, `notification-event(.dlq)`, `web-notification-broadcast-event`, `market-broadcast-event`, `price-alert-detected-event`. `upbit-ticker-event`는 `upbit-connector`가 발행하고 market-detection Kafka Streams가 소비한다.
 - Kafka Streams: `market-detection`의 `KafkaMarketDetectionBinder` + `PriceAlertDetectionProcessor`가 WindowStore `upbit-ticker-store`를 다루고, 계산은 `-application`의 `PriceChange`가 담당한다.
 

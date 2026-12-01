@@ -32,7 +32,7 @@
 
 `KafkaEventFactory` 가 Spring 메시지에 넣더라도, 바인딩에 `value.serializer`(JsonSerializer)를 지정하면 직렬화기가 타입 헤더 소유권을 가져가 값이 사라지거나 payload 런타임 클래스로 덮인다(`spring.json.add.type.headers=true` 인 경우). 오버라이드가 없는 바인딩(payload = JSON 문자열, binder 기본 StringSerializer)에서만 넣은 값이 그대로 전달된다.
 
-- 헤더 기반 역직렬화: outbox 계열(chat·notification 소비자, `spring.json.trusted.packages: "*"`).
+- 헤더 기반 역직렬화: outbox 계열(chat·websocket-gateway·notification·market 소비자). 소비자는 `spring.json.type.mapping`(논리 이름 → 클래스, 이름 목록은 `common-core/KafkaMessageType`)과 실제 이벤트 패키지로 좁힌 `spring.json.trusted.packages`를 서비스별 `git-config-repo/dynamic/*.yml`에 둔다. 매핑에 없는 헤더는 trusted 패키지 안의 클래스 이름일 때만 읽힌다 — 논리 이름 이행 중 옛 클래스 이름 헤더가 이 경로로 읽힌다. 새 Outbox/DLQ 이벤트를 추가하면 enum·소비 서비스 매핑·`KafkaConsumerTypeMappingUnitTest`를 함께 고친다.
 - 선언 타입 기반 역직렬화: `upbit-ticker-event`(Kafka Streams 함수 시그니처 타입). 이 토픽 소비자는 헤더에 의존하지 않는다.
 - 실측 근거와 재현 테스트: `docs/modules/UPBIT_CONNECTOR.md` §6.1, `KafkaUpbitTickerPublishIntegrationTest`.
 

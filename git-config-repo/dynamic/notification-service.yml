@@ -40,7 +40,13 @@ spring:
       kafka:
         binder:
           consumer-properties:
+            # 옛 클래스 이름 헤더(이행 중 Outbox·DLQ 행)도 읽히도록 실제 이벤트 패키지만 신뢰한다.
+            # marketdetection.contract.event 는 Kafka Streams 출력(PriceAlertDetectedEvent)용 — Outbox 대상이 아니다.
             spring.json.trusted.packages: "*"
+            # __TypeId__ 논리 이름 → 클래스. 이름 목록은 common-core KafkaMessageType.
+            spring.json.type.mapping: >-
+              price.alert.detected.v1:org.example.marketdetection.contract.event.PriceAlertDetectedEvent,
+              notification.save.v1:org.example.notification.application.event.NotificationSaveEvent
         bindings:
           priceAlertDetectedEventConsumer-in-0:
             consumer:

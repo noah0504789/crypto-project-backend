@@ -70,7 +70,24 @@ spring:
       kafka:
         binder:
           consumer-properties:
+            # 옛 클래스 이름 헤더(이행 중 Outbox·DLQ 행)도 읽히도록 실제 이벤트 패키지만 신뢰한다.
             spring.json.trusted.packages: "*"
+            # __TypeId__ 논리 이름 → 클래스. 이름 목록은 common-core KafkaMessageType.
+            spring.json.type.mapping: >-
+              chat.message.persist.v1:org.example.chat.chatmessage.application.event.ChatMessagePersistEvent,
+              chat.room.active.v1:org.example.chat.chatroom.application.event.ChatRoomActiveEvent,
+              chat.room.cache.save.v1:org.example.chat.chatroom.application.event.ChatRoomCacheSaveEvent,
+              chat.room.cache.update.v1:org.example.chat.chatroom.application.event.ChatRoomCacheUpdateEvent,
+              chat.room.cache.delete.v1:org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent,
+              chat.room.cache.info-invalidate.v1:org.example.chat.chatroom.application.event.ChatRoomCacheInfoInvalidateEvent,
+              chat.room.cache.activity-invalidate.v1:org.example.chat.chatroom.application.event.ChatRoomCacheActivityInvalidateEvent,
+              chat.message.persist.dlq.v1:org.example.chat.chatmessage.application.event.dlq.ChatMessagePersistDlqEvent,
+              chat.room.active.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomActiveDlqEvent,
+              chat.room.cache.save.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheSaveDlqEvent,
+              chat.room.cache.update.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheUpdateDlqEvent,
+              chat.room.cache.delete.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheDeleteDlqEvent,
+              chat.room.cache.info-invalidate.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheInfoInvalidateDlqEvent,
+              chat.room.cache.activity-invalidate.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheActivityInvalidateDlqEvent
         bindings:
           chatRoomEventConsumer-in-0:
             consumer:
