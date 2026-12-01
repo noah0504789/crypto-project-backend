@@ -6,9 +6,9 @@
 
 | 이름 | 파일 | 트리거 | 러너 | 목적 |
 |---|---|---|---|---|
-| Backend PR CI | `ci-pr.yml` | PR→main | `ubuntu-latest` | 영향 모듈 빌드·테스트와 PR 이미지 생성 |
-| Backend Merge CI | `ci-merge.yml` | push→main | `ubuntu-latest` | PR 이미지 승격 또는 영향 모듈 fallback 빌드 |
-| Backend Full Rebuild | `ci-full-rebuild.yml` | 수동 | `ubuntu-latest` | 전체 서비스 검증과 영향 Docker 이미지 재빌드 |
+| Backend PR CI | `ci-pr.yml` | PR→main | `ubuntu-24.04` | 영향 모듈 빌드·테스트와 PR 이미지 생성 |
+| Backend Merge CI | `ci-merge.yml` | push→main | `ubuntu-24.04` | PR 이미지 승격 또는 영향 모듈 fallback 빌드 |
+| Backend Full Rebuild | `ci-full-rebuild.yml` | 수동 | `ubuntu-24.04` | 전체 서비스 검증과 영향 Docker 이미지 재빌드 |
 | PR cleanup | `pr-cleanup.yml` | PR closed | `ubuntu-latest` | `pr-<번호>` 태그·브랜치 캐시 삭제 |
 | Backend CD | `cd.yml` | 수동만 | self-hosted `[local, backend]` · env `production` | 서비스별 운영 배포 |
 | Spring Cloud Config Bus Refresh | `spring-cloud-config-bus.yml` | push→main (`git-config-repo/**`) | self-hosted · env `production` | 동적 설정 변경 시 busrefresh |

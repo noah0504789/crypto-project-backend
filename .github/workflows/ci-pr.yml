@@ -13,7 +13,7 @@ jobs:
   # 이름이 어긋나면 모든 PR 이 머지 불가가 된다.
   pull-request-ci:
     name: Affected module CI
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
 
     steps:
       - uses: actions/checkout@v4
