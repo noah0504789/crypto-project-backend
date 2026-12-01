@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.ToString;
+import org.example.common.enums.KafkaMessageType;
 import org.example.common.enums.KafkaTopic;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
@@ -28,7 +29,7 @@ public class MyChatRoomBadgeBroadcastEvent extends AbstractOutboxEvent {
 
     @Override
     public String getMessageType() {
-        return MyChatRoomBadgeBroadcastEvent.class.getName();
+        return KafkaMessageType.CHAT_ROOM_BADGE_BROADCAST.getValue();
     }
 
     @Override

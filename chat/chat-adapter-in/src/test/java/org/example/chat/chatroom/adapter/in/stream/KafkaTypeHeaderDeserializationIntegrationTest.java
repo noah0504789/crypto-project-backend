@@ -10,7 +10,6 @@ import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.example.chat.chatroom.application.event.ChatRoomActiveEvent;
-import org.example.common.enums.KafkaMessageType;
 import org.example.common.test.kafka.KafkaConsumerJsonProperties;
 import org.example.common.test.testcontainer.KafkaTestContainer;
 import org.junit.jupiter.api.BeforeAll;
@@ -50,7 +49,7 @@ class KafkaTypeHeaderDeserializationIntegrationTest {
         String payload = new ObjectMapper().writeValueAsString(event);
 
         try (KafkaProducer<String, String> producer = new KafkaProducer<>(producerProperties())) {
-            producer.send(record(topic, KafkaMessageType.CHAT_ROOM_ACTIVE.getValue(), payload)).get();
+            producer.send(record(topic, event.getMessageType(), payload)).get();
             producer.send(record(topic, ChatRoomActiveEvent.class.getName(), payload)).get();
         }
 

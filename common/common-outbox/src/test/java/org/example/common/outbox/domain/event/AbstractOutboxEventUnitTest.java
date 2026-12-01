@@ -49,6 +49,11 @@ class AbstractOutboxEventUnitTest {
         }
 
         @Override
+        public String getMessageType() {
+            return "test.outbox.v1";
+        }
+
+        @Override
         public OutboxDomainType getDomainType() {
             return OutboxDomainType.NOTIFICATION;
         }

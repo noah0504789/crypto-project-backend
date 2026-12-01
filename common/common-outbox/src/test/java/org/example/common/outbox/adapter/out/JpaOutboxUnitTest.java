@@ -4,6 +4,7 @@ import jakarta.persistence.Table;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
 import org.example.common.outbox.domain.OutboxStatus;
+import org.example.common.outbox.domain.event.AbstractOutboxEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -39,6 +40,29 @@ class JpaOutboxUnitTest {
 
         assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.PENDING);
         assertThat(outbox.getRetryCnt()).isZero();
+    }
+
+    @Test
+    @DisplayName("from은 이벤트의 논리 이름을 eventType으로 저장한다")
+    void from_storesLogicalMessageType() {
+        // given
+        AbstractOutboxEvent event = new AbstractOutboxEvent("topic-1", "aggregate-1", "partition-1") {
+            @Override
+            public String getMessageType() {
+                return "test.outbox.v1";
+            }
+
+            @Override
+            public OutboxDomainType getDomainType() {
+                return OutboxDomainType.CHAT;
+            }
+        };
+
+        // when
+        JpaOutbox outbox = JpaOutbox.from(event, "tx-1", "{}");
+
+        // then
+        assertThat(outbox.getEventType()).isEqualTo("test.outbox.v1");
     }
 
     @Test

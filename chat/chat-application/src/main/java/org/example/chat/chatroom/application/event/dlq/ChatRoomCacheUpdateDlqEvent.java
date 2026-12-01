@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.ToString;
 import org.example.chat.chatroom.application.port.in.ChatRoomDlqHandler;
+import org.example.common.enums.KafkaMessageType;
 import org.example.common.enums.KafkaTopic;
 import org.example.common.event.RecoverableEvent;
 import org.example.common.dlq.domain.event.AbstractDlqEvent;
@@ -25,6 +26,11 @@ public class ChatRoomCacheUpdateDlqEvent extends AbstractDlqEvent implements Rec
         super(id, id, KafkaTopic.CHAT_ROOM.getDlqTopicName(), OutboxDomainType.CHAT, errorMessage);
         this.id = id;
         this.oldTitle = oldTitle;
+    }
+
+    @Override
+    public String getMessageType() {
+        return KafkaMessageType.CHAT_ROOM_CACHE_UPDATE_DLQ.getValue();
     }
 
     @Override

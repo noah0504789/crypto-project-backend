@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.ToString;
+import org.example.common.enums.KafkaMessageType;
 import org.example.common.enums.KafkaTopic;
 import org.example.common.event.HandleableEvent;
 import org.example.common.outbox.domain.OutboxDomainType;
@@ -52,6 +53,11 @@ public class NotificationSaveEvent extends AbstractOutboxEvent implements Handle
     @Override
     public void handle(NotificationEventHandler handler, String txId) {
         handler.handle(this, txId);
+    }
+
+    @Override
+    public String getMessageType() {
+        return KafkaMessageType.NOTIFICATION_SAVE.getValue();
     }
 
     @Override

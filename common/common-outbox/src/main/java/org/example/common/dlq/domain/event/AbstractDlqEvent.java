@@ -25,6 +25,10 @@ public abstract class AbstractDlqEvent {
     @JsonIgnore
     private final String errorMessage;
 
+    /** Kafka __TypeId__ 헤더 값. 클래스 이름이 아니라 {@link org.example.common.enums.KafkaMessageType}의 논리 이름을 반환한다. */
+    @JsonIgnore
+    public abstract String getMessageType();
+
     public String generateId() {
         return EventIdUtils.generateUlid();
     }

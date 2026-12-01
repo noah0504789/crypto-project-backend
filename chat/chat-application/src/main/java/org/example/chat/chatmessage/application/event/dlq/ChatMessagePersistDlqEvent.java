@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.ToString;
 import org.example.chat.chatmessage.application.port.in.ChatMessageDlqHandler;
+import org.example.common.enums.KafkaMessageType;
 import org.example.common.enums.KafkaTopic;
 import org.example.common.event.RecoverableEvent;
 import org.example.common.dlq.domain.event.AbstractDlqEvent;
@@ -30,6 +31,11 @@ public class ChatMessagePersistDlqEvent extends AbstractDlqEvent implements Reco
                 errorMessage
         );
         this.payload = payload;
+    }
+
+    @Override
+    public String getMessageType() {
+        return KafkaMessageType.CHAT_MESSAGE_PERSIST_DLQ.getValue();
     }
 
     @Override
