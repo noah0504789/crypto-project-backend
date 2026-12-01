@@ -1,443 +1,129 @@
 package org.example.market.adapter.out.persistence;
 
-import org.example.market.application.service.command.ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand;
-import org.example.market.application.service.command.ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand;
+import org.example.market.domain.model.PriceAlertSetting;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anySet;
-import static org.mockito.Mockito.never;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class JpaPriceAlertSettingAdapterUnitTest {
 
+    private static final UUID USER_ID = UUID.randomUUID();
+    private static final LocalDateTime NOW = LocalDateTime.of(2026, 12, 1, 12, 0);
+    private static final BigDecimal RATE = new BigDecimal("0.03");
+
     @Mock
-    private JpaPriceAlertSettingRepository priceAlertSettingRepository;
+    private JpaPriceAlertSettingRepository settingRepository;
 
     @Mock
     private JpaMarketRepository marketRepository;
 
-    @InjectMocks
+    @Captor
+    private ArgumentCaptor<List<JpaPriceAlertSetting>> insertedEntities;
+
     private JpaPriceAlertSettingAdapter sut;
 
-    @Nested
-    @DisplayName("createSettings")
-    class CreateSettingsTest {
-
-        @Test
-        @DisplayName("create 명령이 비어 있으면 아무 작업도 하지 않는다")
-        void createSettings_whenCommandsIsEmpty_doesNothing() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            // when
-            sut.createSettings(userPublicId, List.of());
-
-            // then
-            verifyNoInteractions(priceAlertSettingRepository, marketRepository);
-        }
-
-        @Test
-        @DisplayName("enabled market에 대해서만 설정을 생성한다")
-        void createSettings_createsOnlyEnabledMarketSettings() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            JpaMarket btc = createJpaMarket(
-                    1L,
-                    "KRW-BTC",
-                    "BTC",
-                    "비트코인",
-                    "Bitcoin"
-            );
-
-            List<CreatePriceAlertSettingCommand> commands = List.of(
-                    new CreatePriceAlertSettingCommand(
-                            "KRW-BTC",
-                            true,
-                            new BigDecimal("0.03")
-                    ),
-                    new CreatePriceAlertSettingCommand(
-                            "KRW-ETH",
-                            true,
-                            new BigDecimal("0.05")
-                    )
-            );
-
-            when(marketRepository.findAllByMarketCodeInAndEnabledTrue(anySet()))
-                    .thenReturn(List.of(btc));
-
-            when(priceAlertSettingRepository.findAllByUserPublicIdAndMarketCodeIn(any(), anySet()))
-                    .thenReturn(List.of());
-
-            // when
-            sut.createSettings(userPublicId, commands);
-
-            // then
-            @SuppressWarnings("unchecked")
-            ArgumentCaptor<List<JpaPriceAlertSetting>> captor =
-                    ArgumentCaptor.forClass(List.class);
-
-            verify(priceAlertSettingRepository).saveAll(captor.capture());
-
-            List<JpaPriceAlertSetting> savedSettings = captor.getValue();
-
-            assertThat(savedSettings).hasSize(1);
-
-            JpaPriceAlertSetting savedSetting = savedSettings.get(0);
-
-            assertThat(savedSetting.getUserPublicId()).isEqualTo(userPublicId);
-            assertThat(savedSetting.getMarket().getMarketCode()).isEqualTo("KRW-BTC");
-            assertThat(savedSetting.isEnabled()).isTrue();
-            assertThat(savedSetting.getTargetChangeRate()).isEqualByComparingTo("0.03");
-        }
-
-        @Test
-        @DisplayName("기존 설정이 있으면 중복 생성하지 않는다")
-        void createSettings_whenSettingAlreadyExists_doesNotCreateDuplicate() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            JpaMarket btc = createJpaMarket(
-                    1L,
-                    "KRW-BTC",
-                    "BTC",
-                    "비트코인",
-                    "Bitcoin"
-            );
-
-            JpaPriceAlertSetting existingSetting = createJpaPriceAlertSetting(
-                    10L,
-                    userPublicId,
-                    btc,
-                    new BigDecimal("0.03")
-            );
-
-            List<CreatePriceAlertSettingCommand> commands = List.of(
-                    new CreatePriceAlertSettingCommand(
-                            "KRW-BTC",
-                            true,
-                            new BigDecimal("0.03")
-                    )
-            );
-
-            when(marketRepository.findAllByMarketCodeInAndEnabledTrue(anySet()))
-                    .thenReturn(List.of(btc));
-
-            when(priceAlertSettingRepository.findAllByUserPublicIdAndMarketCodeIn(any(), anySet()))
-                    .thenReturn(List.of(existingSetting));
-
-            // when
-            sut.createSettings(userPublicId, commands);
-
-            // then
-            verify(priceAlertSettingRepository, never()).saveAll(any());
-        }
-
-        @Test
-        @DisplayName("생성 가능한 설정이 없으면 saveAll을 호출하지 않는다")
-        void createSettings_whenNoCreatableSettings_doesNotSaveAll() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            List<CreatePriceAlertSettingCommand> commands = List.of(
-                    new CreatePriceAlertSettingCommand(
-                            "KRW-BTC",
-                            true,
-                            new BigDecimal("0.03")
-                    )
-            );
-
-            when(marketRepository.findAllByMarketCodeInAndEnabledTrue(anySet()))
-                    .thenReturn(List.of());
-
-            when(priceAlertSettingRepository.findAllByUserPublicIdAndMarketCodeIn(any(), anySet()))
-                    .thenReturn(List.of());
-
-            // when
-            sut.createSettings(userPublicId, commands);
-
-            // then
-            verify(priceAlertSettingRepository, never()).saveAll(any());
-        }
+    @BeforeEach
+    void setUp() {
+        sut = new JpaPriceAlertSettingAdapter(settingRepository, marketRepository);
     }
 
-    @Nested
-    @DisplayName("updateSettings")
-    class UpdateSettingsTest {
+    @Test
+    @DisplayName("코드 묶음을 한 번씩 조회하여 마켓 ID와 도메인 설정으로 매핑한다")
+    void findByCodes_shouldMapBatchResults() {
+        Set<String> codes = Set.of("KRW-BTC", "KRW-ETH");
+        JpaMarket market = market();
+        JpaPriceAlertSetting entity = existingEntity(market);
+        given(marketRepository.findAllByMarketCodeInAndEnabledTrue(codes)).willReturn(List.of(market));
+        given(settingRepository.findAllByUserPublicIdAndMarketCodeIn(USER_ID, codes)).willReturn(List.of(entity));
 
-        @Test
-        @DisplayName("update 명령이 비어 있으면 아무 작업도 하지 않는다")
-        void updateSettings_whenCommandsIsEmpty_doesNothing() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            // when
-            sut.updateSettings(userPublicId, List.of());
-
-            // then
-            verifyNoInteractions(priceAlertSettingRepository, marketRepository);
-        }
-
-        @Test
-        @DisplayName("enabled market의 기존 설정만 수정한다")
-        void updateSettings_updatesOnlyExistingEnabledMarketSettings() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            JpaMarket btc = createJpaMarket(
-                    1L,
-                    "KRW-BTC",
-                    "BTC",
-                    "비트코인",
-                    "Bitcoin"
-            );
-
-            JpaPriceAlertSetting existingSetting = createJpaPriceAlertSetting(
-                    10L,
-                    userPublicId,
-                    btc,
-                    new BigDecimal("0.03")
-            );
-
-            List<UpdatePriceAlertSettingCommand> commands = List.of(
-                    new UpdatePriceAlertSettingCommand(
-                            "KRW-BTC",
-                            false,
-                            new BigDecimal("0.05")
-                    ),
-                    new UpdatePriceAlertSettingCommand(
-                            "KRW-ETH",
-                            true,
-                            new BigDecimal("0.07")
-                    )
-            );
-
-            when(marketRepository.findAllByMarketCodeInAndEnabledTrue(anySet()))
-                    .thenReturn(List.of(btc));
-
-            when(priceAlertSettingRepository.findAllByUserPublicIdAndMarketCodeIn(any(), anySet()))
-                    .thenReturn(List.of(existingSetting));
-
-            // when
-            sut.updateSettings(userPublicId, commands);
-
-            // then
-            assertThat(existingSetting.isEnabled()).isFalse();
-            assertThat(existingSetting.getTargetChangeRate()).isEqualByComparingTo("0.05");
-
-            verify(priceAlertSettingRepository, never()).saveAll(any());
-            verify(priceAlertSettingRepository, never()).deleteAllByIdInBatch(any());
-        }
-
-        @Test
-        @DisplayName("enabled market이 아니면 기존 설정이 있어도 수정하지 않는다")
-        void updateSettings_whenMarketIsNotEnabled_doesNotUpdate() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            JpaMarket btc = createJpaMarket(
-                    1L,
-                    "KRW-BTC",
-                    "BTC",
-                    "비트코인",
-                    "Bitcoin"
-            );
-
-            JpaPriceAlertSetting existingSetting = createJpaPriceAlertSetting(
-                    10L,
-                    userPublicId,
-                    btc,
-                    new BigDecimal("0.03")
-            );
-
-            List<UpdatePriceAlertSettingCommand> commands = List.of(
-                    new UpdatePriceAlertSettingCommand(
-                            "KRW-BTC",
-                            false,
-                            new BigDecimal("0.05")
-                    )
-            );
-
-            when(marketRepository.findAllByMarketCodeInAndEnabledTrue(anySet()))
-                    .thenReturn(List.of());
-
-            when(priceAlertSettingRepository.findAllByUserPublicIdAndMarketCodeIn(any(), anySet()))
-                    .thenReturn(List.of(existingSetting));
-
-            // when
-            sut.updateSettings(userPublicId, commands);
-
-            // then
-            assertThat(existingSetting.isEnabled()).isTrue();
-            assertThat(existingSetting.getTargetChangeRate()).isEqualByComparingTo("0.03");
-        }
-
-        @Test
-        @DisplayName("기존 설정이 없으면 수정하지 않는다")
-        void updateSettings_whenSettingDoesNotExist_doesNotUpdate() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            JpaMarket btc = createJpaMarket(
-                    1L,
-                    "KRW-BTC",
-                    "BTC",
-                    "비트코인",
-                    "Bitcoin"
-            );
-
-            List<UpdatePriceAlertSettingCommand> commands = List.of(
-                    new UpdatePriceAlertSettingCommand(
-                            "KRW-BTC",
-                            false,
-                            new BigDecimal("0.05")
-                    )
-            );
-
-            when(marketRepository.findAllByMarketCodeInAndEnabledTrue(anySet()))
-                    .thenReturn(List.of(btc));
-
-            when(priceAlertSettingRepository.findAllByUserPublicIdAndMarketCodeIn(any(), anySet()))
-                    .thenReturn(List.of());
-
-            // when
-            sut.updateSettings(userPublicId, commands);
-
-            // then
-            verify(priceAlertSettingRepository, never()).saveAll(any());
-            verify(priceAlertSettingRepository, never()).deleteAllByIdInBatch(any());
-        }
+        assertThat(sut.findEnabledMarketIdsByCodes(codes)).containsOnlyKeys("KRW-BTC").containsEntry("KRW-BTC", 1L);
+        assertThat(sut.findSettingsByCodes(USER_ID, codes)).containsOnlyKeys("KRW-BTC").hasEntrySatisfying("KRW-BTC", setting -> {
+            assertThat(setting.getId()).isEqualTo(10L);
+            assertThat(setting.getMarketId()).isEqualTo(1L);
+            assertThat(setting.getUserPublicId()).isEqualTo(USER_ID);
+            assertThat(setting.getTargetChangeRate()).isEqualByComparingTo(RATE);
+        });
+        verify(marketRepository).findAllByMarketCodeInAndEnabledTrue(codes);
+        verify(settingRepository).findAllByUserPublicIdAndMarketCodeIn(USER_ID, codes);
+        verifyNoMoreInteractions(marketRepository, settingRepository);
     }
 
-    @Nested
-    @DisplayName("deleteSettingsByCodes")
-    class DeleteSettingsByCodesTest {
+    @Test
+    @DisplayName("빈 코드 목록과 빈 저장 목록은 저장소를 호출하지 않는다")
+    void emptyBatches_shouldAvoidRepositoryCalls() {
+        assertThat(sut.findEnabledMarketIdsByCodes(Set.of())).isEmpty();
+        assertThat(sut.findSettingsByCodes(USER_ID, Set.of())).isEmpty();
+        sut.saveAll(List.of());
 
-        @Test
-        @DisplayName("delete code가 비어 있으면 아무 작업도 하지 않는다")
-        void deleteSettingsByCodes_whenCodesIsEmpty_doesNothing() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            // when
-            sut.deleteSettingsByCodes(userPublicId, List.of());
-
-            // then
-            verifyNoInteractions(priceAlertSettingRepository, marketRepository);
-        }
-
-        @Test
-        @DisplayName("기존 설정만 삭제한다")
-        void deleteSettingsByCodes_deletesOnlyExistingSettings() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            JpaMarket btc = createJpaMarket(
-                    1L,
-                    "KRW-BTC",
-                    "BTC",
-                    "비트코인",
-                    "Bitcoin"
-            );
-
-            JpaPriceAlertSetting existingSetting = createJpaPriceAlertSetting(
-                    10L,
-                    userPublicId,
-                    btc,
-                    new BigDecimal("0.03")
-            );
-
-            List<String> codes = List.of("KRW-BTC", "KRW-ETH");
-
-            when(priceAlertSettingRepository.findAllByUserPublicIdAndMarketCodeIn(any(), anySet()))
-                    .thenReturn(List.of(existingSetting));
-
-            // when
-            sut.deleteSettingsByCodes(userPublicId, codes);
-
-            // then
-            @SuppressWarnings("unchecked")
-            ArgumentCaptor<List<Long>> captor = ArgumentCaptor.forClass(List.class);
-
-            verify(priceAlertSettingRepository).deleteAllByIdInBatch(captor.capture());
-
-            assertThat(captor.getValue()).containsExactly(10L);
-
-            verifyNoInteractions(marketRepository);
-        }
-
-        @Test
-        @DisplayName("삭제할 기존 설정이 없으면 deleteAllByIdInBatch를 호출하지 않는다")
-        void deleteSettingsByCodes_whenExistingSettingsIsEmpty_doesNotDelete() {
-            // given
-            UUID userPublicId = UUID.randomUUID();
-
-            List<String> codes = List.of("KRW-BTC", "KRW-ETH");
-
-            when(priceAlertSettingRepository.findAllByUserPublicIdAndMarketCodeIn(any(), anySet()))
-                    .thenReturn(List.of());
-
-            // when
-            sut.deleteSettingsByCodes(userPublicId, codes);
-
-            // then
-            verify(priceAlertSettingRepository, never()).deleteAllByIdInBatch(any());
-            verifyNoInteractions(marketRepository);
-        }
+        verifyNoInteractions(marketRepository, settingRepository);
     }
 
-    private JpaMarket createJpaMarket(
-            Long id,
-            String marketCode,
-            String symbol,
-            String koreanName,
-            String englishName
-    ) {
-        JpaMarket market = JpaMarket.create(
-                marketCode,
-                symbol,
-                koreanName,
-                englishName,
-                true
-        );
+    @Test
+    @DisplayName("신규 설정은 한 묶음으로 저장하고 기존 엔티티에 도메인 변경을 반영한다")
+    void saveAll_shouldInsertNewEntitiesAndApplyChangesToExistingEntities() {
+        JpaMarket market = market();
+        JpaPriceAlertSetting existing = existingEntity(market);
+        PriceAlertSetting changed = existing.toDomain();
+        changed.change(false, BigDecimal.ONE, NOW);
+        PriceAlertSetting created = PriceAlertSetting.create(USER_ID, 1L, true, RATE, NOW);
+        given(marketRepository.getReferenceById(1L)).willReturn(market);
+        given(settingRepository.getReferenceById(10L)).willReturn(existing);
 
-        ReflectionTestUtils.setField(market, "id", id);
+        sut.saveAll(List.of(created, changed));
 
+        verify(settingRepository).saveAll(insertedEntities.capture());
+        assertThat(insertedEntities.getValue()).singleElement().satisfies(entity -> {
+            assertThat(entity.getId()).isNull();
+            assertThat(entity.getUserPublicId()).isEqualTo(USER_ID);
+            assertThat(entity.getMarket()).isSameAs(market);
+            assertThat(entity.isEnabled()).isTrue();
+            assertThat(entity.getTargetChangeRate()).isEqualByComparingTo(RATE);
+        });
+        assertThat(existing.isEnabled()).isFalse();
+        assertThat(existing.getTargetChangeRate()).isEqualByComparingTo(BigDecimal.ONE);
+        verify(marketRepository).getReferenceById(1L);
+        verify(settingRepository).getReferenceById(10L);
+        verifyNoMoreInteractions(marketRepository, settingRepository);
+    }
+
+    @Test
+    @DisplayName("설정 ID 목록을 일괄 삭제한다")
+    void deleteAllByIds_shouldDelegateBatchDelete() {
+        sut.deleteAllByIds(List.of(10L, 20L));
+
+        verify(settingRepository).deleteAllByIdInBatch(List.of(10L, 20L));
+        verifyNoMoreInteractions(marketRepository, settingRepository);
+    }
+
+    private JpaMarket market() {
+        JpaMarket market = JpaMarket.create("KRW-BTC", "BTC", "비트코인", "Bitcoin", true);
+        ReflectionTestUtils.setField(market, "id", 1L);
         return market;
     }
 
-    private JpaPriceAlertSetting createJpaPriceAlertSetting(
-            Long id,
-            UUID userPublicId,
-            JpaMarket market,
-            BigDecimal targetChangeRate
-    ) {
-        JpaPriceAlertSetting setting = JpaPriceAlertSetting.create(
-                userPublicId,
-                market,
-                true,
-                targetChangeRate
-        );
-
-        ReflectionTestUtils.setField(setting, "id", id);
-
-        return setting;
+    private JpaPriceAlertSetting existingEntity(JpaMarket market) {
+        PriceAlertSetting setting = PriceAlertSetting.create(USER_ID, market.getId(), true, RATE, NOW);
+        JpaPriceAlertSetting entity = JpaPriceAlertSetting.fromDomain(setting, market);
+        ReflectionTestUtils.setField(entity, "id", 10L);
+        return entity;
     }
 }

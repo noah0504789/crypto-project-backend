@@ -40,7 +40,7 @@
 
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
-| `market-domain` | domain | `Market`, `PriceAlertSetting`(프레임워크 비의존, rehydrate 팩토리) | `common-core` |
+| `market-domain` | domain | `Market`, `PriceAlertSetting`(프레임워크 비의존) | `common-core` |
 | `market-application` | application | UseCase/Service, Port(in/out), Command/Result, 캐시 이름·설정, Outbox 이벤트 | `market-domain`(api), `common-outbox`, caffeine, starter-cache |
 | `market-adapter-in` | adapter-in | REST(`Market`/`PriceAlertSettingController`), gRPC(`GrpcMarketService`, `GrpcPriceAlertSettingService`), Kafka 바인더 | `common-web`, `common-event`, `common-grpc-server`, `protobuf`, `market-application` |
 | `market-adapter-out` | adapter-out | JPA 영속(`JpaMarket*`, `JpaPriceAlertSetting*`), `DatasourceConfig` | `common-id`, `common-jpa`, `market-application`, `market-client` |
@@ -117,8 +117,8 @@ proto: `protobuf/src/main/proto/market/v1/market-service.proto`. 서버 구현�
 
 ### 도메인 모델
 - **`Market`**(`market-domain`): `id`, `marketCode`, `symbol`, `koreanName`, `englishName`, `enabled`, `createdAt`/`updatedAt`. 정적 `rehydrate(...)`만 제공(읽기 전용 복원). 생성/수정 로직은 JPA 엔티티(`JpaMarket`)가 보유한다.
-- **`PriceAlertSetting`**(`market-domain`): `id`, `userPublicId`(UUID), `marketId`, `enabled`, `targetChangeRate`(BigDecimal), timestamps. `rehydrate(...)`만.
-- 두 도메인 모델은 **상태 변경 메서드가 없는 얇은 모델**이고, 생성/수정(`create`/`update`)은 JPA 엔티티에 있다 — user/chat의 "도메인 메서드로 상태 변경" 패턴과 다르므로 변경 시 주의(§CODE_STYLE 5.1 대비).
+- **`PriceAlertSetting`**(`market-domain`): `id`, `userPublicId`(UUID), `marketId`, `enabled`, `targetChangeRate`(BigDecimal), timestamps. `create`·`change`에서 변화율 0~1을 검증하고, `rehydrate`로 저장 상태를 복원한다.
+- `PriceAlertSettingCommandService`는 삭제 → 갱신 → 생성 순으로 처리한다. 생성·갱신은 마켓과 기존 설정을 코드 묶음으로 조회한다. 없는·비활성 마켓, 이미 설정이 있는 마켓의 생성 요청, 설정이 없는 마켓의 갱신 요청은 건너뛴다.
 
 ### JPA 매핑 · 스키마 (`schema.sql`)
 - **`JpaMarket`**(`@Table("market")`, `extends BaseEntity`): `id`(IDENTITY), `market_code`(unique `uk_markets_market_code`, len 30), `symbol`, `korean_name`, `english_name`, `enabled`. `create`/`update`/`toDomain` 보유.
