@@ -575,12 +575,6 @@ class MongoChatMessageAdapterUnitTest {
     }
 
     private ChatMessage chatMessage(String messageId, LocalDateTime createdAt) {
-        return ChatMessage.builder()
-                .id(messageId)
-                .roomId(ROOM_ID)
-                .writerId(WRITER_ID)
-                .content("첫 번째 메시지")
-                .createdAt(createdAt)
-                .build();
+        return ChatMessage.create(messageId, ROOM_ID, WRITER_ID, "첫 번째 메시지", createdAt);
     }
 }

@@ -1063,16 +1063,9 @@ class ChatRoomControllerE2ETest {
     }
 
     private ChatRoom chatRoom(String id, String title, long msgCnt) {
-        return ChatRoom.builder()
-                .id(id)
-                .hostId(HOST_ID)
-                .title(title)
-                .description("설명")
-                .category(category)
-                .memberIds(Set.of(HOST_ID))
-                .msgCnt(msgCnt)
-                .createdAt(LocalDateTime.now())
-                .build();
+        return ChatRoom.rehydrate(
+                id, HOST_ID, title, "설명", category, Set.of(HOST_ID), msgCnt, LocalDateTime.now()
+        );
     }
 
     private MyChatRoomSummary myChatRoomSummary(String id, String title, Long unreadMsgCnt) {

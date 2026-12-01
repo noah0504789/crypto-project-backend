@@ -10,14 +10,15 @@ import org.example.common.time.ServiceTimeConverter;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.Objects;
 import java.util.Set;
 
 @Getter
-@Builder
-@NoArgsConstructor
-@AllArgsConstructor
+@Builder(access = AccessLevel.PRIVATE)
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class ChatRoom {
 
     private String id;
@@ -196,6 +197,14 @@ public class ChatRoom {
 
     public Double popularity() {
         return ChatRoomPopularityCalculator.calculate(this);
+    }
+
+    public Set<String> getMemberIds() {
+        return memberIds == null ? Set.of() : Collections.unmodifiableSet(memberIds);
+    }
+
+    public int memberCount() {
+        return memberIds == null ? 0 : memberIds.size();
     }
 
     public long lastMsgCreatedAtMs() {

@@ -160,17 +160,10 @@ class RedisChatRoomAdapterIntegrationTest {
         @DisplayName("warmUp은 채팅방 info, title index, popular index를 복구한다")
         void warmUp() {
             // given
-            ChatRoom room = ChatRoom.builder()
-                    .id(ROOM_ID)
-                    .hostId(HOST_ID)
-                    .title("워밍업방")
-                    .description("워밍업 설명")
-                    .category(category)
-                    .memberIds(Set.of(HOST_ID, MEMBER_ID))
-                    .msgCnt(12L)
-                    .lastMsgSeq(17L)
-                    .createdAt(java.time.LocalDateTime.now())
-                    .build();
+            ChatRoom room = ChatRoom.rehydrate(
+                    ROOM_ID, HOST_ID, "워밍업방", "워밍업 설명", category,
+                    Set.of(HOST_ID, MEMBER_ID), 12L, 17L, java.time.LocalDateTime.now()
+            );
 
             // when
             sut.warmUp(room);
@@ -199,27 +192,15 @@ class RedisChatRoomAdapterIntegrationTest {
         @DisplayName("warmUpList는 여러 채팅방을 한 번에 캐시에 적재한다")
         void warmUpList() {
             // given
-            ChatRoom room1 = ChatRoom.builder()
-                    .id("room-1")
-                    .hostId("host-1")
-                    .title("방1")
-                    .description("설명1")
-                    .category(category)
-                    .memberIds(Set.of("host-1"))
-                    .msgCnt(10L)
-                    .createdAt(java.time.LocalDateTime.now())
-                    .build();
+            ChatRoom room1 = ChatRoom.rehydrate(
+                    "room-1", "host-1", "방1", "설명1", category,
+                    Set.of("host-1"), 10L, java.time.LocalDateTime.now()
+            );
 
-            ChatRoom room2 = ChatRoom.builder()
-                    .id("room-2")
-                    .hostId("host-2")
-                    .title("방2")
-                    .description("설명2")
-                    .category(category)
-                    .memberIds(Set.of("host-2"))
-                    .msgCnt(20L)
-                    .createdAt(java.time.LocalDateTime.now())
-                    .build();
+            ChatRoom room2 = ChatRoom.rehydrate(
+                    "room-2", "host-2", "방2", "설명2", category,
+                    Set.of("host-2"), 20L, java.time.LocalDateTime.now()
+            );
 
             // when
             sut.warmUpList(List.of(room1, room2));
@@ -285,16 +266,10 @@ class RedisChatRoomAdapterIntegrationTest {
         }
 
         private ChatRoom popularRoom(String id, String title, long msgCnt) {
-            return ChatRoom.builder()
-                    .id(id)
-                    .hostId(HOST_ID)
-                    .title(title)
-                    .description("설명")
-                    .category(category)
-                    .memberIds(Set.of(HOST_ID))
-                    .msgCnt(msgCnt)
-                    .createdAt(java.time.LocalDateTime.now())
-                    .build();
+            return ChatRoom.rehydrate(
+                    id, HOST_ID, title, "설명", category,
+                    Set.of(HOST_ID), msgCnt, java.time.LocalDateTime.now()
+            );
         }
     }
 
@@ -619,16 +594,10 @@ class RedisChatRoomAdapterIntegrationTest {
             ChatRoom oldRoom = newRoom(ROOM_ID, "기존제목");
             sut.save(oldRoom);
 
-            ChatRoom recovered = ChatRoom.builder()
-                    .id(ROOM_ID)
-                    .hostId(HOST_ID)
-                    .title("복구제목")
-                    .description("복구된 설명")
-                    .category(category)
-                    .memberIds(Set.of(HOST_ID, MEMBER_ID))
-                    .msgCnt(7L)
-                    .createdAt(oldRoom.getCreatedAt())
-                    .build();
+            ChatRoom recovered = ChatRoom.rehydrate(
+                    ROOM_ID, HOST_ID, "복구제목", "복구된 설명", category,
+                    Set.of(HOST_ID, MEMBER_ID), 7L, oldRoom.getCreatedAt()
+            );
 
             // when
             sut.recoverRoomUpdate(recovered, "기존제목");
