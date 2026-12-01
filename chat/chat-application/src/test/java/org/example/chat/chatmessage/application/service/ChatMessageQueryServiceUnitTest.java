@@ -6,6 +6,7 @@ import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
 import org.example.chat.chatroom.domain.exception.ChatRoomAccessDeniedException;
 import org.example.chat.chatroom.domain.model.ChatRoom;
+import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -16,7 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
-import java.util.HashSet;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
 
@@ -52,10 +53,7 @@ class ChatMessageQueryServiceUnitTest {
 
     @BeforeEach
     void stubMembership() {
-        ChatRoom room = ChatRoom.builder()
-                .id(roomId)
-                .memberIds(new HashSet<>(Set.of(myUserId)))
-                .build();
+        ChatRoom room = roomWithMember(myUserId);
 
         given(chatRoomQueryUseCase.getRoom(roomId)).willReturn(room);
     }
@@ -87,10 +85,7 @@ class ChatMessageQueryServiceUnitTest {
         void listMessagesRejectsNonMemberBeforeLoadingMessages() {
             // given
             ListChatMessagesQuery query = firstPageQuery();
-            ChatRoom room = ChatRoom.builder()
-                    .id(roomId)
-                    .memberIds(new HashSet<>(Set.of("other-member")))
-                    .build();
+            ChatRoom room = roomWithMember("other-member");
 
             given(chatRoomQueryUseCase.getRoom(roomId)).willReturn(room);
 
@@ -103,6 +98,19 @@ class ChatMessageQueryServiceUnitTest {
             verify(queryRepairService, never()).repairLatest(anyString(), anyInt());
             verify(queryRepairService, never()).repairPrev(any());
         }
+    }
+
+    private ChatRoom roomWithMember(String memberId) {
+        return ChatRoom.rehydrate(
+                roomId,
+                "host-1",
+                "title",
+                "description",
+                ChatRoomCategory.FREE,
+                Set.of(memberId),
+                0L,
+                LocalDateTime.of(2026, 1, 1, 10, 0)
+        );
     }
 
     @Nested

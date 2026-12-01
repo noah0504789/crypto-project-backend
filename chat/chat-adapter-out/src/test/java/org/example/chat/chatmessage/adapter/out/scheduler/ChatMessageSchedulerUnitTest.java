@@ -1,7 +1,5 @@
 package org.example.chat.chatmessage.adapter.out.scheduler;
 
-import org.example.chat.chatmessage.application.event.dlq.ChatMessageDlqEventList;
-import org.example.chat.chatmessage.application.event.ChatMessageEventList;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.common.time.Clock;
 import org.example.chat.infra.redis.RedisCollectionRegistry;
@@ -188,13 +186,9 @@ class ChatMessageSchedulerUnitTest {
     }
 
     private ChatMessage chatMessage(String id) {
-        return ChatMessage.builder()
-                .id(id)
-                .roomId(ROOM_ID)
-                .writerId("writer-1")
-                .content("message")
-                .createdAt(LocalDateTime.of(2026, 1, 1, 10, 0))
-                .build();
+        return ChatMessage.create(
+                id, ROOM_ID, "writer-1", "message", LocalDateTime.of(2026, 1, 1, 10, 0)
+        );
     }
 
     @SuppressWarnings("unchecked")

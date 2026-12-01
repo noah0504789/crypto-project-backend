@@ -7,8 +7,6 @@ import org.example.chat.chatmessage.application.exception.ChatMessageCacheExcept
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
 import org.example.chat.chatmessage.adapter.in.grpc.exception.GrpcChatMessageExceptionAdvice;
 import org.example.chat.chatmessage.adapter.in.grpc.exception.ChatMessageGrpcCancelledException;
-import org.example.chat.chatmessage.application.event.dlq.ChatMessageDlqEventList;
-import org.example.chat.chatmessage.application.event.ChatMessageEventList;
 import org.example.chat.chatmessage.application.service.ChatMessageCommandService;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
@@ -258,12 +256,8 @@ class GrpcChatMessageExceptionAdviceUnitTest {
     }
 
     private ChatMessage chatMessage() {
-        return ChatMessage.builder()
-                .id(messageId)
-                .roomId(roomId)
-                .writerId("writer-1")
-                .content("hello")
-                .createdAt(LocalDateTime.of(2026, 1, 1, 10, 0))
-                .build();
+        return ChatMessage.create(
+                messageId, roomId, "writer-1", "hello", LocalDateTime.of(2026, 1, 1, 10, 0)
+        );
     }
 }

@@ -26,7 +26,7 @@ public record ChatRoomResponse(
                 .title(entity.getTitle())
                 .description(entity.getDescription())
                 .category(entity.getCategory())
-                .memberCnt(entity.getMemberIds().size())
+                .memberCnt(entity.memberCount())
                 .msgCnt(entity.getMsgCnt())
                 .lastMsgSeq(entity.getLastMsgSeq())
                 .popularity(entity.popularity())
