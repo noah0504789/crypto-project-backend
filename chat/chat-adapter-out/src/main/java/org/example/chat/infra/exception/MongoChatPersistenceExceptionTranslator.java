@@ -5,16 +5,11 @@ import org.example.chat.exception.ChatPersistenceException;
 import org.example.chat.exception.TemporaryChatPersistenceException;
 import org.example.chat.chatmessage.application.exception.DuplicateChatMessageException;
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
+import org.example.common.jpa.exception.TransientPersistenceFailures;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.dao.TransientDataAccessException;
 import org.springframework.data.mongodb.MongoTransactionException;
-import org.hibernate.exception.JDBCConnectionException;
-
-import java.sql.SQLTransientConnectionException;
 
 public final class MongoChatPersistenceExceptionTranslator {
-
-    private static final String CONNECTION_NOT_AVAILABLE = "Connection is not available";
 
     private MongoChatPersistenceExceptionTranslator() {
     }
@@ -57,28 +52,16 @@ public final class MongoChatPersistenceExceptionTranslator {
         return false;
     }
 
+    /** 공통 일시 장애 판정에 Mongo 트랜잭션 실패만 더한다. */
     private static boolean isTemporaryFailure(Throwable t) {
+        return TransientPersistenceFailures.isTransient(t) || hasCause(t, MongoTransactionException.class);
+    }
+
+    private static boolean hasCause(Throwable t, Class<? extends Throwable> type) {
         Throwable cur = t;
 
         while (cur != null) {
-            if (cur instanceof TransientDataAccessException) {
-                return true;
-            }
-
-            if (cur instanceof MongoTransactionException) {
-                return true;
-            }
-
-            if (cur instanceof SQLTransientConnectionException) {
-                return true;
-            }
-
-            if (cur instanceof JDBCConnectionException) {
-                return true;
-            }
-
-            String message = cur.getMessage();
-            if (message != null && message.contains(CONNECTION_NOT_AVAILABLE)) {
+            if (type.isInstance(cur)) {
                 return true;
             }
 
