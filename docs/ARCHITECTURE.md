@@ -176,7 +176,7 @@ graph TB
 | common-validation | Bean Validation 공통 | `ValidationResult`, `FieldErrorDetail`, `NotBlankIfPresent`, 메시지 번들 |
 | common-time | 시각 조회·존 변환·경과시간 측정 | `Clock`(주입 인터페이스)/`ClockService`(`monotonicTimeNanos` 포함), `ServiceTimeConverter`(`ZONE_ID=Asia/Seoul`) |
 | common-jpa | JPA + Read Replica 라우팅 | `ReadReplica`, `ReadReplicaAspect`, `DataSourceContextHolder`, `ReplicationRoutingDataSource`, `BaseEntity` |
-| common-event | 이벤트 계약/발행 유틸 | `KafkaEvent`, `EventUtils`, `HandleableEvent`, `RecoverableEvent` |
+| common-event | 이벤트 계약/메시지 생성 | `KafkaEvent`, `KafkaEventFactory`, `HandleableEvent`, `RecoverableEvent` |
 | common-web | REST 예외 처리 | `GlobalExceptionHandler`(`@RestControllerAdvice`) |
 | common-grpc-server | gRPC 서버 예외 처리 | `AbstractGrpcExceptionAdvice` |
 | common-grpc-client | gRPC client 비동기 연결·오류 처리 | `GrpcFutures`, `GrpcExceptionTranslator`, `GrpcClientException`, `GrpcFailureCode` |
@@ -256,7 +256,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 애플리케이션 서비스는 저장소 경계에 맞는 named 트랜잭션 매니저를 사용한다. chat의 Mongo write는 `@Transactional("chatMongoTransactionManager")`, `ChatMessageCommandService.save`의 MySQL Outbox 기록은 `@Transactional("transactionManager")`를 사용한다.
 
 ### 8.4 Domain Event → Outbox
-Spring `ApplicationEventPublisher`를 직접 쓰지 않고 `EventUtils.raise(list)` → `@EventListener OutboxEventListListener` → `OutboxService.saveAll`로 Outbox 테이블에 기록(`common-outbox`). 이벤트는 `AbstractOutboxEvent`/`AbstractOutboxEventList` 상속.
+서비스는 Spring `ApplicationEventPublisher`를 직접 쓰지 않고 `OutboxEventListPublishPort.publish(list)` → `SpringOutboxEventListPublishAdapter`(주입된 publisher) → `@EventListener OutboxEventListListener` → `OutboxService.saveAll`로 Outbox 테이블에 기록(`common-outbox`). 이벤트는 `AbstractOutboxEvent`/`AbstractOutboxEventList` 상속.
 
 ### 8.5 Outbox / DLQ
 - `Outbox`(`Outbox`): 도메인 메서드 `markPublished()`, `markFailed()`, `increaseRetryCnt()`, `isRetryExhausted(int)`. `getDestination()`이 `aggregateType`(=Kafka topic) 반환.

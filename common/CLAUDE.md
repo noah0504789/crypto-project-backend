@@ -15,7 +15,7 @@
 - **common은 서비스 모듈에 의존 금지**: `common-*`가 서비스(`chat`/`user`/… ) 모듈이나 그 패키지를 import하면 `common-arch-test`가 실패한다. 방향은 항상 서비스 → common.
 - **아키텍처 변경 시 게이트 실행**: 의존/계층/패키지 구조를 건드리면 `./gradlew :common:common-arch-test:test`(ArchUnit)를 반드시 실행한다. 규칙 자체(`ModuleArchitectureTest`/`PackageArchitectureTest`)를 완화해 통과시키지 않는다(→ git-safety).
 - **파사드 목록 관리**: 새 공통 모듈을 만들면 `settings.gradle` 등록 + 파사드 재수출 여부(`common/build.gradle`)를 명시적으로 결정한다. 테스트/CI/모니터링 성격 모듈은 파사드에 넣지 않는다.
-- **Outbox/DLQ 흐름 보존**(`common-outbox`): 상태 변경은 도메인 메서드로만(`markPublished`·`markFailed`·`increaseRetryCnt`·`markCompleted`). 발행은 `EventUtils.raise` → `OutboxEventListListener` → `OutboxService.saveAll` 경로를 지키고 `ApplicationEventPublisher`를 직접 쓰지 않는다. `__TypeId__`·`event_id`·`transaction_id`·`dlq_id` 헤더는 계약이다. `event_id`는 Outbox/DLQ 레코드 ID로 같은 레코드 재발행에서도 유지된다. `DlqStatus`는 `@Enumerated(STRING)`으로 이름이 저장되는 계약이다(소비 실패 상태 = `CONSUME_FAILED`). 값 추가/변경 시 저장된 row 영향을 함께 본다.
+- **Outbox/DLQ 흐름 보존**(`common-outbox`): 상태 변경은 도메인 메서드로만(`markPublished`·`markFailed`·`increaseRetryCnt`·`markCompleted`). 발행은 `OutboxEventListPublishPort` → `SpringOutboxEventListPublishAdapter`(생성자 주입 `ApplicationEventPublisher`) → `OutboxEventListListener` → `OutboxService.saveAll` 경로를 지킨다. 서비스 코드는 `ApplicationEventPublisher`를 직접 쓰지 않고, 정적 publisher 홀더는 두지 않는다(기동 완료 전 발행 유실). `__TypeId__`·`event_id`·`transaction_id`·`dlq_id` 헤더는 계약이다. `event_id`는 Outbox/DLQ 레코드 ID로 같은 레코드 재발행에서도 유지된다. `DlqStatus`는 `@Enumerated(STRING)`으로 이름이 저장되는 계약이다(소비 실패 상태 = `CONSUME_FAILED`). 값 추가/변경 시 저장된 row 영향을 함께 본다.
 - **Inbox 경계 유지**(`common-inbox`): 비멱등 consumer는 `InboxService`의 `(consumer_name,event_id)` unique INSERT와 비즈니스 처리를 같은 event DB 트랜잭션에 묶는다. `AbstractInboxEvent`가 header용 ID를 만들고 `extractEventId(Message<?>)`로 consumer의 `event_id` header를 읽는다.
 - **Read Replica 규칙**(`common-jpa`): `@ReadReplica`가 read 라우팅 트리거다. `@Transactional(readOnly=true)`만으로 read로 보내지 않는다. `ReadReplicaAspect`/`DataSourceContextHolder`/`ReplicationRoutingDataSource` 동작을 바꾸면 전 JPA 서비스에 영향.
 - **예외 매핑 일관성**: REST 예외는 `common-web/GlobalExceptionHandler`(`ErrorResponse`/`ValidationResult` 형식), gRPC 서버 예외는 `common-grpc-server/AbstractGrpcExceptionAdvice`가 담당한다. 응답 형식을 흔들지 않는다.
@@ -30,7 +30,6 @@
 | [`common-validation/.../validation/`](common-validation/src/main/java/org/example/common/validation/) | `ValidationResult`·`NotBlankIfPresent`·메시지 번들. validation starter 보유 |
 | [`common-time/.../time/`](common-time/src/main/java/org/example/common/time/) | `Clock`은 주입 인터페이스라 테스트에서 고정 시각을 넣는다. static 유틸로 바꾸지 않는다 |
 | [`common-jpa/.../aop/ReadReplicaAspect.java`](common-jpa/src/main/java/org/example/common/jpa/aop/ReadReplicaAspect.java) | read 라우팅 트리거 |
-| [`common-event/.../EventUtils.java`](common-event/src/main/java/org/example/common/event/EventUtils.java) | 도메인 이벤트 수집·발행 진입점 |
 | [`common-event/.../KafkaEventFactory.java`](common-event/src/main/java/org/example/common/event/KafkaEventFactory.java) | Kafka `Message`와 공통 헤더 생성 책임 |
 | [`common-inbox/.../AbstractInboxEvent.java`](common-inbox/src/main/java/org/example/common/inbox/domain/event/AbstractInboxEvent.java) | Inbox 대상 이벤트의 `eventId` 상속·무작위 UUID 생성 |
 | [`common-inbox/.../inbox/`](common-inbox/src/main/java/org/example/common/inbox/) | `(consumer_name,event_id)` unique 기반 consumer 중복 선점·header 추출 |

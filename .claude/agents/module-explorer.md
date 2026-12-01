@@ -41,7 +41,7 @@ model: sonnet
 - **포트·경로·TTL·DB·Kafka 바인딩은 로컬에 없다.** 런타임 설정은 `git-config-repo/{dynamic,infrastructure}/*.yml`에서 원격 로드된다(로컬 `application-*.yml` 없음, 예외: spring-cloud-config만 `server.port: 8888`). 로컬에서 못 찾으면 `git-config-repo/`를 보고, 거기도 없으면 `확인 불가(원격 config)`로 적는다.
 - **집계 프로젝트에는 소스가 없다.** `:chat:` 아래 실제 코드는 서브모듈에 있다.
 - **chat은 쓰기 비대칭이다.** 명령 서비스는 Outbox 발행 + Redis 캐시만 하고 Mongo 영속은 Kafka consumer가 비동기로 한다. "저장 코드가 없다"고 결론내기 전에 `*EventService`를 본다.
-- **이벤트 발행은 `EventUtils.raise` → `OutboxEventListListener` → `OutboxService`다.** `ApplicationEventPublisher` 직접 호출을 찾으면 오히려 규칙 위반이다.
+- **이벤트 발행은 `OutboxEventListPublishPort` → `SpringOutboxEventListPublishAdapter` → `OutboxEventListListener` → `OutboxService`다.** `ApplicationEventPublisher`는 common-outbox의 `Spring*EventListPublishAdapter`만 쓴다. 서비스 코드에서 직접 호출을 찾으면 오히려 규칙 위반이다.
 
 ## 허용 명령
 
