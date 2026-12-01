@@ -56,17 +56,12 @@ public class JpaPriceAlertSetting extends BaseEntity {
     @Column(name = "target_change_rate", nullable = false, precision = 5, scale = 4)
     private BigDecimal targetChangeRate;
 
-    public static JpaPriceAlertSetting create(
-            UUID userPublicId,
-            JpaMarket market,
-            boolean enabled,
-            BigDecimal targetChangeRate
-    ) {
+    public static JpaPriceAlertSetting fromDomain(PriceAlertSetting setting, JpaMarket market) {
         return JpaPriceAlertSetting.builder()
-                .userPublicId(userPublicId)
+                .userPublicId(setting.getUserPublicId())
                 .market(market)
-                .enabled(enabled)
-                .targetChangeRate(targetChangeRate)
+                .enabled(setting.isEnabled())
+                .targetChangeRate(setting.getTargetChangeRate())
                 .build();
     }
 
@@ -82,8 +77,8 @@ public class JpaPriceAlertSetting extends BaseEntity {
         );
     }
 
-    public void update(boolean enabled, BigDecimal targetChangeRate) {
-        this.enabled = enabled;
-        this.targetChangeRate = targetChangeRate;
+    public void update(PriceAlertSetting setting) {
+        this.enabled = setting.isEnabled();
+        this.targetChangeRate = setting.getTargetChangeRate();
     }
 }
