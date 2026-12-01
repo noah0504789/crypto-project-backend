@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -118,6 +119,35 @@ class UserUnitTest {
         assertThat(user.getRoles()).containsExactly(role);
         assertThat(user.getRoleNames())
                 .containsExactly(RoleEnum.USER.getName());
+    }
+
+    @Test
+    @DisplayName("getRoles가 반환한 컬렉션은 수정할 수 없다")
+    void getRoles_returnsUnmodifiableSet() {
+        // given
+        User user = User.ofOAuth2("oidc-sub", "noah@test.com", "noah");
+
+        // when & then
+        assertThatThrownBy(() -> user.getRoles().add(Role.ofName(RoleEnum.USER)))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThat(user.getRoles()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("rehydrate는 전달받은 roles 컬렉션을 복사한다")
+    void rehydrate_copiesRoles() {
+        // given
+        Set<Role> roles = new HashSet<>();
+        roles.add(Role.ofName(RoleEnum.USER));
+        User user = User.rehydrate(
+                1L, UUID.randomUUID(), "sub", "noah@test.com", "noah", null, roles, null, null
+        );
+
+        // when
+        roles.add(Role.ofName(RoleEnum.ADMIN));
+
+        // then
+        assertThat(user.getRoleNames()).containsExactly(RoleEnum.USER.getName());
     }
 
     @Test

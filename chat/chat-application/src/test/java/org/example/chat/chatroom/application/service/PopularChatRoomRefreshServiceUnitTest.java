@@ -12,15 +12,15 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.example.chat.chatroom.domain.model.ChatRoomCategory.CRYPTO_CURRENCY;
@@ -53,8 +53,8 @@ class PopularChatRoomRefreshServiceUnitTest {
     @DisplayName("category에 방이 있으면 popularity를 계산해 Mongo bulk 갱신하고 상위순으로 zset을 재구축한다")
     void refresh_recomputesPopularityAndRebuilds() {
         // given: FREE에 msgCnt 10/20 방 2개, 나머지 category는 빈 방
-        ChatRoom room10 = ChatRoom.builder().id("room-10").msgCnt(10L).build();
-        ChatRoom room20 = ChatRoom.builder().id("room-20").msgCnt(20L).build();
+        ChatRoom room10 = room("room-10", 10L);
+        ChatRoom room20 = room("room-20", 20L);
 
         given(persistence.listRoomsForPopularityRecompute(FREE)).willReturn(List.of(room10, room20));
         given(persistence.listRoomsForPopularityRecompute(STUDY)).willReturn(List.of());
@@ -72,6 +72,12 @@ class PopularChatRoomRefreshServiceUnitTest {
         assertThat(topCaptor.getValue())
                 .extracting(ChatRoom::getId)
                 .containsExactly("room-20", "room-10");
+    }
+
+    private ChatRoom room(String id, long msgCnt) {
+        return ChatRoom.rehydrate(
+                id, "host-1", "title", "description", FREE, Set.of("host-1"), msgCnt, LocalDateTime.now()
+        );
     }
 
     @Test

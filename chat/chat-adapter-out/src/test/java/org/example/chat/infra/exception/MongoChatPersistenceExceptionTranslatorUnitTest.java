@@ -288,12 +288,12 @@ class MongoChatPersistenceExceptionTranslatorUnitTest {
     }
 
     private ChatMessage chatMessage() {
-        return ChatMessage.builder()
-                .id("100000000000000000000001")
-                .roomId("000000000000000000000001")
-                .writerId("writer-1")
-                .content("hello")
-                .createdAt(LocalDateTime.of(2026, 1, 1, 10, 0))
-                .build();
+        return ChatMessage.create(
+                "100000000000000000000001",
+                "000000000000000000000001",
+                "writer-1",
+                "hello",
+                LocalDateTime.of(2026, 1, 1, 10, 0)
+        );
     }
 }

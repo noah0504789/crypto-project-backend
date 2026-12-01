@@ -400,13 +400,7 @@ class RedisChatMessageAdapterIntegrationTest {
     }
 
     private ChatMessage message(String id, String content, String writerId, LocalDateTime createdAt) {
-        return ChatMessage.builder()
-                .id(id)
-                .roomId(ROOM_ID)
-                .writerId(writerId)
-                .content(content)
-                .createdAt(createdAt)
-                .build();
+        return ChatMessage.create(id, ROOM_ID, writerId, content, createdAt);
     }
 
     private void assertAccessed(String messageId) {

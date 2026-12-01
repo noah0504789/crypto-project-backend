@@ -8,6 +8,7 @@ import org.example.user.role.domain.model.RoleEnum;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -71,7 +72,7 @@ public class User {
                 .email(email)
                 .nickname(nickname)
                 .password(password)
-                .roles(roles == null ? new HashSet<>() : roles)
+                .roles(roles == null ? new HashSet<>() : new HashSet<>(roles))
                 .createdAt(createdAt)
                 .updatedAt(updatedAt)
                 .build();
@@ -85,6 +86,10 @@ public class User {
         return roles.stream()
                 .map(role -> role.getName().getName())
                 .toList();
+    }
+
+    public Set<Role> getRoles() {
+        return roles == null ? Set.of() : Collections.unmodifiableSet(roles);
     }
 
     public boolean hasRole(Role role) {
