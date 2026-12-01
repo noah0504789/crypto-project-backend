@@ -2,350 +2,231 @@ package org.example.market.application.service;
 
 import org.example.market.application.port.out.PriceAlertSettingPersistencePort;
 import org.example.market.application.service.command.ChangePriceAlertSettingsCommand;
-import org.example.market.application.service.command.ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand;
 import org.example.market.application.service.command.ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand;
+import org.example.market.application.service.command.ChangePriceAlertSettingsCommand.DeletePriceAlertSettingCommand;
+import org.example.market.application.service.command.ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand;
+import org.example.market.domain.model.PriceAlertSetting;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class PriceAlertSettingCommandServiceUnitTest {
 
-    @Mock
-    private PriceAlertSettingPersistencePort priceAlertSettingPersistencePort;
+    private static final UUID USER_ID = UUID.randomUUID();
+    private static final LocalDateTime CREATED_AT = LocalDateTime.of(2026, 1, 1, 0, 0);
+    private static final BigDecimal INITIAL_RATE = new BigDecimal("0.03");
+    private static final BigDecimal NEW_RATE = new BigDecimal("0.05");
 
-    @InjectMocks
+    @Mock
+    private PriceAlertSettingPersistencePort persistencePort;
+
+    @Captor
+    private ArgumentCaptor<List<PriceAlertSetting>> savedSettings;
+
     private PriceAlertSettingCommandService sut;
 
-    @Nested
-    @DisplayName("changeMySettings")
-    class ChangeMySettingsTest {
+    @BeforeEach
+    void setUp() {
+        sut = new PriceAlertSettingCommandService(persistencePort);
+    }
 
-        private final UUID userPublicId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+    @Test
+    @DisplayName("빈 요청은 저장소를 사용하지 않는다")
+    void changeMySettings_shouldIgnoreEmptyRequest() {
+        sut.changeMySettings(USER_ID, new ChangePriceAlertSettingsCommand(List.of(), List.of(), List.of()));
 
-        @Test
-        @DisplayName("변경할 설정이 없으면 아무 작업도 하지 않는다")
-        void changeMySettings_shouldDoNothingWhenCommandIsEmpty() {
-            // given
-            ChangePriceAlertSettingsCommand command =
-                    mock(ChangePriceAlertSettingsCommand.class);
+        verifyNoInteractions(persistencePort);
+    }
 
-            given(command.isEmpty()).willReturn(true);
+    @Test
+    @DisplayName("없는 마켓과 비활성 마켓 및 이미 설정이 있는 마켓은 생성에서 제외한다")
+    void changeMySettings_shouldCreateOnlyEnabledMarketsWithoutSettings() {
+        Set<String> codes = Set.of("KRW-BTC", "KRW-ETH", "KRW-XRP", "KRW-UNKNOWN");
+        given(persistencePort.findEnabledMarketIdsByCodes(codes)).willReturn(Map.of("KRW-BTC", 1L, "KRW-ETH", 2L));
+        given(persistencePort.findSettingsByCodes(USER_ID, codes)).willReturn(Map.of("KRW-ETH", existingSetting(2L)));
+        List<CreatePriceAlertSettingCommand> creates = List.of(
+                new CreatePriceAlertSettingCommand("KRW-BTC", true, NEW_RATE),
+                new CreatePriceAlertSettingCommand("KRW-ETH", true, NEW_RATE),
+                new CreatePriceAlertSettingCommand("KRW-XRP", true, NEW_RATE),
+                new CreatePriceAlertSettingCommand("KRW-UNKNOWN", true, NEW_RATE)
+        );
 
-            // when
-            sut.changeMySettings(userPublicId, command);
+        sut.changeMySettings(USER_ID, new ChangePriceAlertSettingsCommand(creates, List.of(), List.of()));
 
-            // then
-            verify(priceAlertSettingPersistencePort, never())
-                    .deleteSettingsByCodes(any(), any());
-            verify(priceAlertSettingPersistencePort, never())
-                    .updateSettings(any(), any());
-            verify(priceAlertSettingPersistencePort, never())
-                    .createSettings(any(), any());
+        verify(persistencePort).findEnabledMarketIdsByCodes(codes);
+        verify(persistencePort).findSettingsByCodes(USER_ID, codes);
+        verify(persistencePort).saveAll(savedSettings.capture());
+        assertThat(savedSettings.getValue()).singleElement().satisfies(setting -> {
+            assertThat(setting.getId()).isNull();
+            assertThat(setting.getUserPublicId()).isEqualTo(USER_ID);
+            assertThat(setting.getMarketId()).isEqualTo(1L);
+            assertThat(setting.isEnabled()).isTrue();
+            assertThat(setting.getTargetChangeRate()).isEqualByComparingTo(NEW_RATE);
+        });
+        verifyNoMoreInteractions(persistencePort);
+    }
 
-            verify(command).isEmpty();
-            verifyNoMoreInteractions(priceAlertSettingPersistencePort);
-        }
+    @Test
+    @DisplayName("활성 마켓의 기존 설정만 변경하고 반복 갱신은 마지막 값을 반영한다")
+    void changeMySettings_shouldUpdateOnlyExistingSettingsForEnabledMarkets() {
+        Set<String> codes = Set.of("KRW-BTC", "KRW-ETH", "KRW-XRP", "KRW-UNKNOWN");
+        PriceAlertSetting btc = existingSetting(1L);
+        PriceAlertSetting inactive = existingSetting(3L);
+        given(persistencePort.findEnabledMarketIdsByCodes(codes)).willReturn(Map.of("KRW-BTC", 1L, "KRW-ETH", 2L));
+        given(persistencePort.findSettingsByCodes(USER_ID, codes)).willReturn(Map.of("KRW-BTC", btc, "KRW-XRP", inactive));
+        List<UpdatePriceAlertSettingCommand> updates = List.of(
+                new UpdatePriceAlertSettingCommand("KRW-BTC", true, BigDecimal.ZERO),
+                new UpdatePriceAlertSettingCommand("KRW-ETH", false, NEW_RATE),
+                new UpdatePriceAlertSettingCommand("KRW-XRP", false, NEW_RATE),
+                new UpdatePriceAlertSettingCommand("KRW-UNKNOWN", false, NEW_RATE),
+                new UpdatePriceAlertSettingCommand("KRW-BTC", false, NEW_RATE)
+        );
 
-        @Test
-        @DisplayName("삭제, 수정, 생성 요청이 있으면 순서대로 처리한다")
-        void changeMySettings_shouldApplyDeletesUpdatesCreatesInOrder() {
-            // given
-            ChangePriceAlertSettingsCommand command =
-                    mock(ChangePriceAlertSettingsCommand.class);
+        sut.changeMySettings(USER_ID, new ChangePriceAlertSettingsCommand(List.of(), updates, List.of()));
 
-            List<String> deleteCodes = List.of("KRW-BTC", "KRW-ETH");
+        verify(persistencePort).findEnabledMarketIdsByCodes(codes);
+        verify(persistencePort).findSettingsByCodes(USER_ID, codes);
+        verify(persistencePort).saveAll(List.of(btc));
+        assertThat(btc.isEnabled()).isFalse();
+        assertThat(btc.getTargetChangeRate()).isEqualByComparingTo(NEW_RATE);
+        assertThat(btc.getUpdatedAt()).isAfter(CREATED_AT);
+        assertThat(inactive.isEnabled()).isTrue();
+        assertThat(inactive.getTargetChangeRate()).isEqualByComparingTo(INITIAL_RATE);
+        verifyNoMoreInteractions(persistencePort);
+    }
 
-            List<ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand> updates =
-                    List.of(
-                            new ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand(
-                                    "KRW-XRP",
-                                    true,
-                                    BigDecimal.valueOf(5)
-                            )
-                    );
+    @Test
+    @DisplayName("같은 코드가 여러 작업에 있으면 삭제 후 다시 조회하여 갱신과 생성을 처리한다")
+    void changeMySettings_shouldPreserveDeleteUpdateCreateOrder() {
+        Set<String> deleteCodes = Set.of("KRW-BTC", "KRW-UNKNOWN");
+        Set<String> updateCodes = Set.of("KRW-BTC", "KRW-ETH");
+        Set<String> createCodes = Set.of("KRW-BTC");
+        PriceAlertSetting eth = existingSetting(2L);
+        given(persistencePort.findSettingsByCodes(USER_ID, deleteCodes)).willReturn(Map.of("KRW-BTC", existingSetting(1L)));
+        given(persistencePort.findEnabledMarketIdsByCodes(updateCodes)).willReturn(Map.of("KRW-BTC", 1L, "KRW-ETH", 2L));
+        given(persistencePort.findSettingsByCodes(USER_ID, updateCodes)).willReturn(Map.of("KRW-ETH", eth));
+        given(persistencePort.findEnabledMarketIdsByCodes(createCodes)).willReturn(Map.of("KRW-BTC", 1L));
+        given(persistencePort.findSettingsByCodes(USER_ID, createCodes)).willReturn(Map.of());
+        ChangePriceAlertSettingsCommand command = new ChangePriceAlertSettingsCommand(
+                List.of(new CreatePriceAlertSettingCommand("KRW-BTC", true, NEW_RATE)),
+                List.of(new UpdatePriceAlertSettingCommand("KRW-BTC", false, NEW_RATE),
+                        new UpdatePriceAlertSettingCommand("KRW-ETH", false, NEW_RATE)),
+                List.of(new DeletePriceAlertSettingCommand("KRW-BTC"), new DeletePriceAlertSettingCommand("KRW-UNKNOWN"))
+        );
 
-            List<ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand> creates =
-                    List.of(
-                            new ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand(
-                                    "KRW-SOL",
-                                    true,
-                                    BigDecimal.valueOf(7)
-                            )
-                    );
+        sut.changeMySettings(USER_ID, command);
 
-            given(command.isEmpty()).willReturn(false);
-            given(command.hasDeletes()).willReturn(true);
-            given(command.hasUpdates()).willReturn(true);
-            given(command.hasCreates()).willReturn(true);
-            given(command.deleteCodes()).willReturn(deleteCodes);
-            given(command.updates()).willReturn(updates);
-            given(command.creates()).willReturn(creates);
+        InOrder inOrder = inOrder(persistencePort);
+        inOrder.verify(persistencePort).findSettingsByCodes(USER_ID, deleteCodes);
+        inOrder.verify(persistencePort).deleteAllByIds(List.of(11L));
+        inOrder.verify(persistencePort).findEnabledMarketIdsByCodes(updateCodes);
+        inOrder.verify(persistencePort).findSettingsByCodes(USER_ID, updateCodes);
+        inOrder.verify(persistencePort).saveAll(List.of(eth));
+        inOrder.verify(persistencePort).findEnabledMarketIdsByCodes(createCodes);
+        inOrder.verify(persistencePort).findSettingsByCodes(USER_ID, createCodes);
+        inOrder.verify(persistencePort).saveAll(savedSettings.capture());
+        assertThat(savedSettings.getValue()).singleElement().satisfies(setting -> {
+            assertThat(setting.getId()).isNull();
+            assertThat(setting.getMarketId()).isEqualTo(1L);
+        });
+        verifyNoMoreInteractions(persistencePort);
+    }
 
-            // when
-            sut.changeMySettings(userPublicId, command);
+    @Test
+    @DisplayName("저장하거나 삭제할 설정이 없으면 쓰기 포트를 호출하지 않는다")
+    void changeMySettings_shouldAvoidWritesWhenAllItemsAreSkipped() {
+        Set<String> codes = Set.of("KRW-UNKNOWN");
+        given(persistencePort.findSettingsByCodes(USER_ID, codes)).willReturn(Map.of());
+        given(persistencePort.findEnabledMarketIdsByCodes(codes)).willReturn(Map.of());
+        ChangePriceAlertSettingsCommand command = new ChangePriceAlertSettingsCommand(
+                List.of(new CreatePriceAlertSettingCommand("KRW-UNKNOWN", true, NEW_RATE)),
+                List.of(new UpdatePriceAlertSettingCommand("KRW-UNKNOWN", true, NEW_RATE)),
+                List.of(new DeletePriceAlertSettingCommand("KRW-UNKNOWN"))
+        );
 
-            // then
-            InOrder inOrder = inOrder(priceAlertSettingPersistencePort);
+        sut.changeMySettings(USER_ID, command);
 
-            inOrder.verify(priceAlertSettingPersistencePort)
-                    .deleteSettingsByCodes(userPublicId, deleteCodes);
-            inOrder.verify(priceAlertSettingPersistencePort)
-                    .updateSettings(userPublicId, updates);
-            inOrder.verify(priceAlertSettingPersistencePort)
-                    .createSettings(userPublicId, creates);
+        verify(persistencePort, times(3)).findSettingsByCodes(USER_ID, codes);
+        verify(persistencePort, times(2)).findEnabledMarketIdsByCodes(codes);
+        verifyNoMoreInteractions(persistencePort);
+    }
 
-            verifyNoMoreInteractions(priceAlertSettingPersistencePort);
-        }
+    @Test
+    @DisplayName("삭제가 실패하면 예외를 전파하고 다음 작업을 수행하지 않는다")
+    void changeMySettings_shouldStopAfterDeleteFailure() {
+        Set<String> codes = Set.of("KRW-BTC");
+        given(persistencePort.findSettingsByCodes(USER_ID, codes)).willReturn(Map.of("KRW-BTC", existingSetting(1L)));
+        RuntimeException error = new IllegalStateException("delete failed");
+        doThrow(error).when(persistencePort).deleteAllByIds(List.of(11L));
+        ChangePriceAlertSettingsCommand command = new ChangePriceAlertSettingsCommand(
+                List.of(new CreatePriceAlertSettingCommand("KRW-BTC", true, NEW_RATE)),
+                List.of(new UpdatePriceAlertSettingCommand("KRW-BTC", true, NEW_RATE)),
+                List.of(new DeletePriceAlertSettingCommand("KRW-BTC"))
+        );
 
-        @Test
-        @DisplayName("삭제 요청만 있으면 삭제만 처리한다")
-        void changeMySettings_shouldDeleteOnly() {
-            // given
-            ChangePriceAlertSettingsCommand command =
-                    mock(ChangePriceAlertSettingsCommand.class);
+        assertThatThrownBy(() -> sut.changeMySettings(USER_ID, command)).isSameAs(error);
 
-            List<String> deleteCodes = List.of("KRW-BTC", "KRW-ETH");
+        verify(persistencePort).findSettingsByCodes(USER_ID, codes);
+        verify(persistencePort).deleteAllByIds(List.of(11L));
+        verifyNoMoreInteractions(persistencePort);
+    }
 
-            given(command.isEmpty()).willReturn(false);
-            given(command.hasDeletes()).willReturn(true);
-            given(command.hasUpdates()).willReturn(false);
-            given(command.hasCreates()).willReturn(false);
-            given(command.deleteCodes()).willReturn(deleteCodes);
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    @DisplayName("갱신 또는 생성 저장이 실패하면 예외를 전파하고 다음 작업을 중단한다")
+    void changeMySettings_shouldPropagateSaveFailure(boolean updateRequested) {
+        Set<String> updateCodes = Set.of("KRW-BTC");
+        Set<String> createCodes = Set.of("KRW-ETH");
+        Set<String> attemptedCodes = updateRequested ? updateCodes : createCodes;
+        Map<String, Long> enabled = updateRequested ? Map.of("KRW-BTC", 1L) : Map.of("KRW-ETH", 2L);
+        Map<String, PriceAlertSetting> existing = updateRequested ? Map.of("KRW-BTC", existingSetting(1L)) : Map.of();
+        given(persistencePort.findEnabledMarketIdsByCodes(attemptedCodes)).willReturn(enabled);
+        given(persistencePort.findSettingsByCodes(USER_ID, attemptedCodes)).willReturn(existing);
+        RuntimeException error = new IllegalStateException("save failed");
+        doThrow(error).when(persistencePort).saveAll(anyList());
+        List<UpdatePriceAlertSettingCommand> updates = updateRequested
+                ? List.of(new UpdatePriceAlertSettingCommand("KRW-BTC", true, NEW_RATE))
+                : List.of();
+        ChangePriceAlertSettingsCommand command = new ChangePriceAlertSettingsCommand(
+                List.of(new CreatePriceAlertSettingCommand("KRW-ETH", true, NEW_RATE)), updates, List.of()
+        );
 
-            // when
-            sut.changeMySettings(userPublicId, command);
+        assertThatThrownBy(() -> sut.changeMySettings(USER_ID, command)).isSameAs(error);
 
-            // then
-            verify(priceAlertSettingPersistencePort)
-                    .deleteSettingsByCodes(userPublicId, deleteCodes);
-            verify(priceAlertSettingPersistencePort, never())
-                    .updateSettings(any(), any());
-            verify(priceAlertSettingPersistencePort, never())
-                    .createSettings(any(), any());
+        verify(persistencePort).findEnabledMarketIdsByCodes(attemptedCodes);
+        verify(persistencePort).findSettingsByCodes(USER_ID, attemptedCodes);
+        verify(persistencePort).saveAll(anyList());
+        verifyNoMoreInteractions(persistencePort);
+    }
 
-            verifyNoMoreInteractions(priceAlertSettingPersistencePort);
-        }
-
-        @Test
-        @DisplayName("수정 요청만 있으면 수정만 처리한다")
-        void changeMySettings_shouldUpdateOnly() {
-            // given
-            ChangePriceAlertSettingsCommand command =
-                    mock(ChangePriceAlertSettingsCommand.class);
-
-            List<ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand> updates =
-                    List.of(
-                            new ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand(
-                                    "KRW-BTC",
-                                    true,
-                                    BigDecimal.valueOf(3)
-                            )
-                    );
-
-            given(command.isEmpty()).willReturn(false);
-            given(command.hasDeletes()).willReturn(false);
-            given(command.hasUpdates()).willReturn(true);
-            given(command.hasCreates()).willReturn(false);
-            given(command.updates()).willReturn(updates);
-
-            // when
-            sut.changeMySettings(userPublicId, command);
-
-            // then
-            verify(priceAlertSettingPersistencePort, never())
-                    .deleteSettingsByCodes(any(), any());
-            verify(priceAlertSettingPersistencePort)
-                    .updateSettings(userPublicId, updates);
-            verify(priceAlertSettingPersistencePort, never())
-                    .createSettings(any(), any());
-
-            verifyNoMoreInteractions(priceAlertSettingPersistencePort);
-        }
-
-        @Test
-        @DisplayName("생성 요청만 있으면 생성만 처리한다")
-        void changeMySettings_shouldCreateOnly() {
-            // given
-            ChangePriceAlertSettingsCommand command =
-                    mock(ChangePriceAlertSettingsCommand.class);
-
-            List<ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand> creates =
-                    List.of(
-                            new ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand(
-                                    "KRW-BTC",
-                                    true,
-                                    BigDecimal.valueOf(5)
-                            )
-                    );
-
-            given(command.isEmpty()).willReturn(false);
-            given(command.hasDeletes()).willReturn(false);
-            given(command.hasUpdates()).willReturn(false);
-            given(command.hasCreates()).willReturn(true);
-            given(command.creates()).willReturn(creates);
-
-            // when
-            sut.changeMySettings(userPublicId, command);
-
-            // then
-            verify(priceAlertSettingPersistencePort, never())
-                    .deleteSettingsByCodes(any(), any());
-            verify(priceAlertSettingPersistencePort, never())
-                    .updateSettings(any(), any());
-            verify(priceAlertSettingPersistencePort)
-                    .createSettings(userPublicId, creates);
-
-            verifyNoMoreInteractions(priceAlertSettingPersistencePort);
-        }
-
-        @Test
-        @DisplayName("삭제 처리 중 예외가 발생하면 이후 작업을 수행하지 않고 예외를 전파한다")
-        void changeMySettings_shouldStopWhenDeleteFails() {
-            // given
-            ChangePriceAlertSettingsCommand command =
-                    mock(ChangePriceAlertSettingsCommand.class);
-
-            List<String> deleteCodes = List.of("KRW-BTC");
-            RuntimeException exception = new RuntimeException("delete failed");
-
-            given(command.isEmpty()).willReturn(false);
-            given(command.hasDeletes()).willReturn(true);
-            given(command.deleteCodes()).willReturn(deleteCodes);
-
-            doThrow(exception)
-                    .when(priceAlertSettingPersistencePort)
-                    .deleteSettingsByCodes(userPublicId, deleteCodes);
-
-            // when & then
-            assertThatThrownBy(() -> sut.changeMySettings(userPublicId, command))
-                    .isSameAs(exception);
-
-            verify(priceAlertSettingPersistencePort)
-                    .deleteSettingsByCodes(userPublicId, deleteCodes);
-            verify(priceAlertSettingPersistencePort, never())
-                    .updateSettings(any(), any());
-            verify(priceAlertSettingPersistencePort, never())
-                    .createSettings(any(), any());
-
-            verifyNoMoreInteractions(priceAlertSettingPersistencePort);
-        }
-
-        @Test
-        @DisplayName("수정 처리 중 예외가 발생하면 생성 작업을 수행하지 않고 예외를 전파한다")
-        void changeMySettings_shouldStopWhenUpdateFails() {
-            // given
-            ChangePriceAlertSettingsCommand command =
-                    mock(ChangePriceAlertSettingsCommand.class);
-
-            List<String> deleteCodes = List.of("KRW-BTC");
-
-            List<ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand> updates =
-                    List.of(
-                            new ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand(
-                                    "KRW-ETH",
-                                    true,
-                                    BigDecimal.valueOf(3)
-                            )
-                    );
-
-            RuntimeException exception = new RuntimeException("update failed");
-
-            given(command.isEmpty()).willReturn(false);
-            given(command.hasDeletes()).willReturn(true);
-            given(command.hasUpdates()).willReturn(true);
-            given(command.deleteCodes()).willReturn(deleteCodes);
-            given(command.updates()).willReturn(updates);
-
-            doThrow(exception)
-                    .when(priceAlertSettingPersistencePort)
-                    .updateSettings(userPublicId, updates);
-
-            // when & then
-            assertThatThrownBy(() -> sut.changeMySettings(userPublicId, command))
-                    .isSameAs(exception);
-
-            InOrder inOrder = inOrder(priceAlertSettingPersistencePort);
-
-            inOrder.verify(priceAlertSettingPersistencePort)
-                    .deleteSettingsByCodes(userPublicId, deleteCodes);
-            inOrder.verify(priceAlertSettingPersistencePort)
-                    .updateSettings(userPublicId, updates);
-
-            verify(priceAlertSettingPersistencePort, never())
-                    .createSettings(any(), any());
-
-            verifyNoMoreInteractions(priceAlertSettingPersistencePort);
-        }
-
-        @Test
-        @DisplayName("생성 처리 중 예외가 발생하면 예외를 그대로 전파한다")
-        void changeMySettings_shouldRethrowWhenCreateFails() {
-            // given
-            ChangePriceAlertSettingsCommand command =
-                    mock(ChangePriceAlertSettingsCommand.class);
-
-            List<String> deleteCodes = List.of("KRW-BTC");
-
-            List<ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand> updates =
-                    List.of(
-                            new ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand(
-                                    "KRW-ETH",
-                                    true,
-                                    BigDecimal.valueOf(3)
-                            )
-                    );
-
-            List<ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand> creates =
-                    List.of(
-                            new ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand(
-                                    "KRW-SOL",
-                                    true,
-                                    BigDecimal.valueOf(7)
-                            )
-                    );
-
-            RuntimeException exception = new RuntimeException("create failed");
-
-            given(command.isEmpty()).willReturn(false);
-            given(command.hasDeletes()).willReturn(true);
-            given(command.hasUpdates()).willReturn(true);
-            given(command.hasCreates()).willReturn(true);
-            given(command.deleteCodes()).willReturn(deleteCodes);
-            given(command.updates()).willReturn(updates);
-            given(command.creates()).willReturn(creates);
-
-            doThrow(exception)
-                    .when(priceAlertSettingPersistencePort)
-                    .createSettings(userPublicId, creates);
-
-            // when & then
-            assertThatThrownBy(() -> sut.changeMySettings(userPublicId, command))
-                    .isSameAs(exception);
-
-            InOrder inOrder = inOrder(priceAlertSettingPersistencePort);
-
-            inOrder.verify(priceAlertSettingPersistencePort)
-                    .deleteSettingsByCodes(userPublicId, deleteCodes);
-            inOrder.verify(priceAlertSettingPersistencePort)
-                    .updateSettings(userPublicId, updates);
-            inOrder.verify(priceAlertSettingPersistencePort)
-                    .createSettings(userPublicId, creates);
-
-            verifyNoMoreInteractions(priceAlertSettingPersistencePort);
-        }
+    private PriceAlertSetting existingSetting(long marketId) {
+        return PriceAlertSetting.rehydrate(marketId + 10L, USER_ID, marketId, true, INITIAL_RATE, CREATED_AT, CREATED_AT);
     }
 }

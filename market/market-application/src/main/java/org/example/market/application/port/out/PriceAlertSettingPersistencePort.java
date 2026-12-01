@@ -1,10 +1,11 @@
 package org.example.market.application.port.out;
 
-import org.example.market.application.service.command.ChangePriceAlertSettingsCommand;
 import org.example.market.domain.model.PriceAlertSetting;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public interface PriceAlertSettingPersistencePort {
@@ -13,9 +14,11 @@ public interface PriceAlertSettingPersistencePort {
 
     List<UUID> findReceiverIds(String marketCode, BigDecimal targetChangeRate);
 
-    void deleteSettingsByCodes(UUID userPublicId, List<String> codes);
+    Map<String, Long> findEnabledMarketIdsByCodes(Set<String> codes);
 
-    void updateSettings(UUID userPublicId, List<ChangePriceAlertSettingsCommand.UpdatePriceAlertSettingCommand> commands);
+    Map<String, PriceAlertSetting> findSettingsByCodes(UUID userPublicId, Set<String> codes);
 
-    void createSettings(UUID userPublicId, List<ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand> commands);
+    void saveAll(List<PriceAlertSetting> settings);
+
+    void deleteAllByIds(List<Long> ids);
 }

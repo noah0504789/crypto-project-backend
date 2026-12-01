@@ -17,7 +17,7 @@
 
 - **의존 방향 유지**: adapter-in/out → application → domain. `market-domain`은 프레임워크 비의존(코어만). 서비스에서 JPA Repository를 직접 주입하지 않고 `*PersistencePort`(`JpaMarketAdapter`/`JpaPriceAlertSettingAdapter`) 경유(→ `../.claude/rules/architecture.md`).
 - **Command/Query 분리 유지**: `MarketCommandService`/`MarketQueryService`, `PriceAlertSettingCommandService`/`PriceAlertSettingQueryService`. UseCase 인터페이스로만 어댑터가 호출한다.
-- **도메인 vs JPA 엔티티 역할 주의**: 이 모듈의 도메인 모델(`Market`/`PriceAlertSetting`)은 `rehydrate`만 있는 **얇은 읽기 모델**이고, 생성/수정 로직은 JPA 엔티티(`JpaMarket.create/update`, `JpaPriceAlertSetting.create/update`)에 있다. user/chat과 배치가 다르니 기존 패턴을 따른다(무리하게 도메인으로 옮기지 않는다). 상태 변경은 엔티티 `update()` 메서드로 하고 public setter를 열지 않는다.
+- **도메인 vs JPA 엔티티 역할**: 카탈로그의 `Market`은 `rehydrate`만 제공하고 `JpaMarket`이 생성·수정을 담당한다. `PriceAlertSetting`은 생성·변경과 변화율 범위를 관리한다. 활성 마켓과 기존 설정에 따른 처리 대상은 `PriceAlertSettingCommandService`가 판단하며, `JpaPriceAlertSetting`은 도메인 상태를 영속화한다.
 - **캐시 무효화 흐름 보존**: 활성 마켓은 Caffeine `@Cacheable("markets", key 'enabled')`로 서빙하고, 카탈로그 변경은 `MarketCatalogChangedBroadcastEvent`(Outbox → `market-broadcast-event`)로 발행 → 각 인스턴스가 `marketCatalogChangedBroadcastEventConsumer`(group `market-broadcast-${app.instance-id}`, 인스턴스마다 고유)로 받아 `@CacheEvict`한다. 이 **per-instance 그룹**을 공유 그룹으로 바꾸면 일부 인스턴스만 evict되어 캐시 불일치가 난다 — 변경 금지(→ `../.claude/rules/external-contracts.md`). 캐시 이름은 `MarketCacheNames.MARKETS` 상수로만.
 - **Outbox 발행 보존**: 카탈로그 쓰기는 `OutboxEventListPublishPort.publish`로 발행한다. 공용 `JpaOutbox`가 `catalog="event"`를 명시하므로 market datasource의 같은 connection으로 `market.*` 변경과 `event.outbox` 저장을 한 트랜잭션에 묶는다. market 계정에는 `event.outbox`의 `SELECT, INSERT` 권한이 필요하다. `MarketCatalogChangedBroadcastEvent`는 `getDomainType()=MARKET`, `getDispatchType()=BROADCAST`를 override한다 — 새 브로드캐스트 이벤트 추가 시 두 분류를 잊지 않는다.
 - **gRPC 계약(`market.v1`) 변경은 external-contracts 절차**: `../protobuf/.../market/v1/market-service.proto` 변경 시 소비자(`market-detection`, `notification`)를 함께 재빌드하고 field number 재사용을 금지한다. proto 재생성: `./gradlew :protobuf:build`. `FindReceiverIds`의 `target_change_rate`는 문자열로 전달되어 `BigDecimal` 정확 일치로 조회되니, 정밀도(스키마 `DECIMAL(5,4)`)와 매칭 규칙을 함께 본다.
@@ -39,7 +39,7 @@
 | [`market-application/.../service/MarketCommandService.java`](market-application/src/main/java/org/example/market/application/service/MarketCommandService.java) | 카탈로그 변경 + Outbox 발행 |
 | [`market-application/.../service/MarketEventService.java`](market-application/src/main/java/org/example/market/application/service/MarketEventService.java) | 카탈로그 변경 이벤트 → `@CacheEvict` |
 | [`market-application/.../service/PriceAlertSettingQueryService.java`](market-application/src/main/java/org/example/market/application/service/PriceAlertSettingQueryService.java) | 내 설정·수신자 조회 |
-| [`market-adapter-out/.../persistence/JpaPriceAlertSettingAdapter.java`](market-adapter-out/src/main/java/org/example/market/adapter/out/persistence/JpaPriceAlertSettingAdapter.java) | 설정 영속(코드→마켓 매핑, 배치 create/update/delete) |
+| [`market-adapter-out/.../persistence/JpaPriceAlertSettingAdapter.java`](market-adapter-out/src/main/java/org/example/market/adapter/out/persistence/JpaPriceAlertSettingAdapter.java) | 설정 영속(코드 묶음 조회, 일괄 저장·삭제) |
 | [`market-adapter-out/.../infra/config/DatasourceConfig.java`](market-adapter-out/src/main/java/org/example/market/infra/config/DatasourceConfig.java) | write 데이터소스 + `transactionManager` |
 | `../git-config-repo/dynamic/market-service.yml` | REST 경로·포트·DB·Kafka 설정(Config Server 원격) |
 | `../protobuf/src/main/proto/market/v1/market-service.proto` | gRPC `market.v1` 계약 |
