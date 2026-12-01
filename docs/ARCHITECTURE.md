@@ -188,7 +188,7 @@ graph TB
 | common-test | 테스트 픽스처 | testcontainers/embedded mysql·redis·mongo (직접 열람 안 함) |
 | common-arch-test | ArchUnit 규칙 | 모든 서비스 CI 게이트 (규칙 내용 직접 열람 안 함) |
 | common-actuator-core/webmvc/webflux | 모니터링 공통 | (직접 열람 안 함) |
-| common-util | 유틸리티 | 미분석 |
+| common-util | 기술 무관 유틸리티 | `EventIdUtils`, `SingleFlight` |
 
 ---
 

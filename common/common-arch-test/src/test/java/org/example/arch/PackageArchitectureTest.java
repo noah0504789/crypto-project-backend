@@ -149,6 +149,23 @@ class PackageArchitectureTest {
         checkAllowingEmpty(rule, importMainClasses(moduleDirectoriesEndingWith("-application")));
     }
 
+    /** 모듈 그래프 검사는 외부 라이브러리 의존을 못 잡는다. 기술 구현은 adapter-out 이 갖는다. */
+    @ArchTest
+    static void application_modules_must_not_depend_on_persistence_or_cache_technologies(
+            JavaClasses ignored) {
+        ArchRule rule =
+                noClasses()
+                        .should()
+                        .dependOnClassesThat()
+                        .resideInAnyPackage(
+                                "org.springframework.data..",
+                                "org.redisson..",
+                                "com.mongodb..",
+                                "jakarta.persistence..");
+
+        checkAllowingEmpty(rule, importMainClasses(moduleDirectoriesEndingWith("-application")));
+    }
+
     @ArchTest
     static void application_modules_must_not_depend_on_other_service_domain_packages(
             JavaClasses ignored) {

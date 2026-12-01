@@ -80,6 +80,7 @@ micrometer-core = { group = "io.micrometer", name = "micrometer-core" }
 micrometer-registry-prometheus = { group = "io.micrometer", name = "micrometer-registry-prometheus" }
 otel-javaagent = { module = "io.opentelemetry.javaagent:opentelemetry-javaagent", version.ref = "otel-agent" }
 ulid-creator = { group = "com.github.f4b6a3", name = "ulid-creator", version.ref = "ulid-creator" }
+slf4j-api = { group = "org.slf4j", name = "slf4j-api" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 
 grpc-bom        = { group = "io.grpc", name = "grpc-bom", version.ref = "grpc" }

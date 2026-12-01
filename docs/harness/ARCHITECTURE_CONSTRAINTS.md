@@ -53,6 +53,7 @@ Spotless는 기존 전체 코드를 한 번에 재포맷하지 않는다. `main`
 | domain → adapter/infra package 의존 금지 | P0 | 실제 `-domain` 모듈을 동적으로 탐색 |
 | domain/application/adapter → 다른 서비스 domain package 의존 금지 | P0 | `SERVICE_BOUNDARIES`에 등록된 서비스 경계별 package 의존 검사 |
 | application → adapter-in/adapter-out package 의존 금지 | P0 | 실제 `-application` 모듈을 동적으로 탐색 |
+| application → `org.springframework.data..`·`org.redisson..`·`com.mongodb..`·`jakarta.persistence..` 의존 금지 | P0 | 실제 `-application` 모듈의 모든 클래스(패키지 무관). 모듈 그래프 검사가 못 잡는 외부 라이브러리 의존을 막는다 |
 | bootstrap에는 `Main`만 존재 | P1 | 실제 `-bootstrap` 모듈을 동적으로 탐색하며 예외 없음 |
 
 ### 3.3 코드 스타일 규칙 (`CodeStyleArchitectureTest`)
