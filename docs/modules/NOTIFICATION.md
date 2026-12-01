@@ -174,7 +174,7 @@ graph TB
 
 ## 8. 도메인 모델
 
-- **`Notification`**(`notification-domain`): `id`(ObjectId hex), `type`, `title`, `message`, `messageParts:List<NotificationMessagePart>`, `link`, `payload:Map`, `deleted`/`deletedAt`, `createdAt`. 팩토리 `createPriceAlert(...)`가 변동률→방향(상승/하락)·`%.1f%%` 포맷과 **리치 텍스트 조각(messageParts)** 을 만든다. `rehydrate(...)`로 복원.
+- **`Notification`**(`notification-domain`): `id`(ObjectId hex), `type`, `title`, `message`, `messageParts:List<NotificationMessagePart>`, `link`, `payload:Map`, `deleted`/`deletedAt`, `createdAt`. 팩토리 `createPriceAlert(...)`는 `PriceAlertMessage`에서 제목과 본문을 받아 알림을 조립한다. `PriceAlertMessage`는 변화율·가격을 포맷해 리치 텍스트 조각을 만들고, 조각의 텍스트를 연결해 본문을 만든다. `rehydrate(...)`로 복원.
 - **`NotificationRecipient`**: `id`, `notificationId`, `receiverId`(UUID), `read`/`readAt`, `deliveredAt`. 알림 1건이 수신자 수만큼 fan-out된다.
 - **`NotificationMessagePart`**(record): `{ text, bold, lineBreakAfter }`. 정적 `plain`/`bold`. 프론트가 볼드 등 서식을 렌더링하도록 본문을 조각으로 표현.
 - **`NotificationType`**: `PRICE_ALERT`, `SYSTEM`(현재 생성 경로는 PRICE_ALERT만).
