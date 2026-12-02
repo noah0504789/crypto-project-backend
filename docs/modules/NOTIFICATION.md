@@ -150,14 +150,11 @@ graph TB
 |---|---|---|---|---|
 | **notification master 조회** | 불변·공유(fan-out)·키 많음(알림당 1키)·싼 reload(포인트) | 무거운 본문 N건 조회 제거 + 콜드 miss 최소 + 메모리 상한 | 강한 즉시 일관성(불변이라 무의미) + 만료 순간 소수 중복 조회(싸서 무해) | **생성 시 선적재 + 긴 TTL + LFU 축출** (PER·SWR·락 없음) |
 | **notification 정렬/커서** | 파생·가변 상태, 이미 Mongo 인덱싱됨(`idx_receiver_delivered`) | 조회 서비스 단순성·정합성(repair·dual-write 회피) | 가벼운 recipient 커서 쿼리 1회는 Mongo에 남김 | **인덱스 미캐싱**(Mongo 원본 유지) |
-| **chat 방 info 조회** | 가변·공유·**cache-first**·싼 reload(point)·miss 드묾 | 실시간 조회(락 대기 회피) + miss 폭풍 완화 | 전역 1회 보장 포기(인스턴스당 최악 1회 로드 감수, reload 싸서 무해) | **write-through + 미스는 `SingleFlight`** |
-| **chat 메시지 조회** | 가변·per-room·**cache-first**·TTL 없음(접근시간+지역성 축출)·최신순·무거운 reload(range)·동시 miss 드묾 | 무거운 중복 range 로드 방지(전역 1회) | 드문 miss의 락 대기 감수(드물어 실질 없음) | **write-through + 미스는 분산락** |
+| **chat 방·메시지 조회** | 가변·**cache-first**·방 info 는 싼 point reload, 메시지·목록은 무거운 range reload | miss 폭풍 완화 + 스케일아웃 시 서버 간 중복 조회 방지 | 락 실패·Redis 장애 시 서버 수만큼 중복 조회 감수(조회 실패보다 낫다) | **write-through + 미스는 2단 repair**(`SingleFlight` → 분산락 시도, 실패해도 락 없이 진행) |
 
-핵심 축: **불변/가변** → 무효화·SWR 필요 여부, **cache-first 여부** → SWR 성립 여부(DB가 진실이 아니면 불가), **reload 비용(point vs range)** → 전역 1회(분산락) 대 경량 dedup(SingleFlight) 선택, **키 카디널리티** → LFU 축출 필요 여부.
+핵심 축: **불변/가변** → 무효화·SWR 필요 여부, **cache-first 여부** → SWR 성립 여부(DB가 진실이 아니면 불가), **키 카디널리티** → LFU 축출 필요 여부.
 
-> **왜 방 info 는 SingleFlight, 메시지는 분산락으로 갈렸나**: chat 은 둘 다 **cache-first**(쓰기가 캐시 먼저·Mongo 는 async consumer 로 나중에)라 **캐시에 값이 있으면 최신이고, miss(evict/TTL/cold)에서만 Mongo 로드**가 필요하다. 따라서 유일한 결정 요인은 **miss reload 의 비용**이다(SingleFlight/분산락 **둘 다 동기 대기**이며, "즉답(no-wait)"이 아님에 유의).
-> - **방 info → `SingleFlight`**: reload 가 방 상세(`findByIdWithLatestMessage`) 중심으로 **싸고** miss 도 드물어 전역 1회 보장(분산락)의 이득이 작다 → 락 획득·대기·타임아웃·복구 왕복 없이 같은 key 동시 로드만 1회로 합치는 **경량 동기 dedup**. 대기는 짧은 로드 시간뿐.
-> - **메시지 → 분산락**: reload 가 **range 쿼리(무거움)** 라, 드물게라도 여러 인스턴스가 동시에 중복 range 를 로드하면 손해 → **전역 1회 보장(분산락)**이 중복 range 를 막아 이득. miss 가 드물어 락 대기 비용은 실질적으로 안 든다.
+> **chat 은 왜 방·메시지 모두 2단 repair 인가**: 둘 다 **cache-first**(쓰기가 캐시 먼저·Mongo 는 async consumer 로 나중에)라 캐시에 값이 있으면 최신이고, miss 에서만 Mongo 로드가 필요하다. 예전에는 reload 비용으로 갈라 방은 `SingleFlight`(서버마다 1회 조회), 메시지는 분산락(락 실패·Redis 장애가 곧 조회 실패)만 썼다. 스케일아웃을 앞두고 두 약점을 함께 막으려고, 인스턴스 안은 `SingleFlight` 로 합치고 그 대표만 분산락을 시도하며 못 잡으면 락 없이 진행하도록 통일했다.
 > 전환 내역·근거는 [`CHAT.md`](CHAT.md) 캐시 절.
 >
 > **SWR(Stale-While-Revalidate) 는 왜 안 쓰나**: SWR(만료값 즉시 반환 + 비동기 재조회)은 **"DB=진실·가변·read-through"** 캐시에서만 성립한다. 우리 캐시는 둘 다 그 전제가 아니다 — ①**notification master** 는 read-through지만 **불변**이라 stale 자체가 없고, ②**chat**(방·메시지)는 **cache-first**(캐시가 Mongo 보다 앞섬)라 DB 에 재검증할 "더 최신" 소스가 없다. 오히려 SWR 로 Mongo 재조회해 덮으면 **아직 Mongo 에 반영 안 된 최신 캐시를 뒤처진 값으로 되돌릴 위험**이 있다. → SWR 도입 안 함.

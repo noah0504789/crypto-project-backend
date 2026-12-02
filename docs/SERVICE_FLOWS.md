@@ -406,7 +406,7 @@ graph TB
     MREQ["메시지 목록 요청"]
     MQ["ChatMessageQueryService"]
     MCACHE[("Redis 메시지 ZSET")]
-    MREPAIR["ChatMessageQueryRepairService<br/>분산락 · double-check"]
+    MREPAIR["ChatMessageQueryRepairService<br/>2단 repair · double-check"]
     MMONGO[("Mongo 메시지 range 조회")]
     MRES["요청 페이지 반환"]
 
@@ -421,7 +421,7 @@ graph TB
     RREQ["내 방 목록 요청<br/>첫 페이지 · 커서 페이지"]
     RQ["ChatRoomQueryService"]
     ACTIVE[("Redis active-room ZSET")]
-    RREPAIR["ChatRoomQueryRepairService<br/>SingleFlight"]
+    RREPAIR["ChatRoomQueryRepairService<br/>2단 repair"]
     RMONGO["primary Mongo batch 조회<br/>membership 전체<br/>방 · 최신 메시지"]
     SCORE["전체 후보 점수 계산 · 정렬<br/>상위 rebuild-limit 적용"]
     REBUILD["active-room ZSET<br/>전체 재생성"]
