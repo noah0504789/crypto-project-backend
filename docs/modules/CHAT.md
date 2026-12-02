@@ -240,8 +240,8 @@ Mongo transaction 안에서 처리한다.
 `chat.my-room.rebuild-limit`개(기본 300개)만 Redis에 재생성한다. 조회 전에 상한을 적용하면
 오래된 방이 많을 때 최근 활동방이 복구 대상에서 빠질 수 있기 때문이다.
 
-방 상세 miss는 `SingleFlight`로 같은 인스턴스 안의 중복 로드를 합치고, 메시지 목록 miss는
-range query 비용이 커 `CACHE_WARM_UP` 분산락으로 클러스터 전역의 중복 복구를 줄인다. 서비스는 `ChatMessageRepairLockPort`만 알고, Redisson 구현과 락 정책은 `RedissonChatMessageRepairLockAdapter`(adapter-out)가 갖는다. 두 경로
+방·메시지 miss는 같은 2단 repair를 탄다(`CacheRepairPort` → `TwoStageCacheRepairAdapter`, adapter-out). 인스턴스 안에서는
+`SingleFlight`로 같은 키 요청을 하나로 합치고, 그 대표만 `CACHE_REPAIR` 분산락으로 다른 인스턴스와 조율한다(§8). 두 경로
 모두 cache-first이며, Mongo는 miss 복구 시에만 사용한다.
 
 #### 측정 결과
@@ -280,7 +280,7 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 | `KafkaChatRoomBinder` / `KafkaChatMessageBinder` | Kafka consumer 함수 빈(이벤트/DLQ) |
 | `ChatRoomCommandService` | 방 create/update/join/leave/activity/delete — Outbox 발행 + 캐시 동기 반영(§7) |
 | `ChatRoomQueryService` | 인기방/내 방/방 상세 조회(캐시-우선), lastRead·unread 계산 |
-| `ChatRoomQueryRepairService` | 캐시 미스 복구(`SingleFlight` 하에 Mongo 로드 + 워밍업) |
+| `ChatRoomQueryRepairService` | 캐시 미스 복구(`CacheRepairPort` 2단 repair 하에 Mongo 로드 + 워밍업) |
 | `ChatRoomActivityProjectionService` | dirty 방을 claim 해 내 방 정렬 projection 반영, 실패·유실 시 Mongo 기준 재생성(§5) |
 | `RedisChatRoomActivityProjectionAdapter` | `ChatRoomActivityProjectionPort` 구현(dirty/inflight ZSET + projection Lua) |
 | `ChatRoomActivityProjectionScheduler` | projector flush·reclaim 트리거(§15) |
@@ -288,8 +288,8 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 | `ChatRoomDlqService` | 방 DLQ 이벤트 재처리 |
 | `ChatMessageCommandService` | 메시지 save/hardDelete(§10), Outbox 3종 발행 + 캐시 |
 | `ChatMessageQueryService` | 메시지 목록 조회(캐시-우선, 미스 시 repair) |
-| `ChatMessageQueryRepairService` | 메시지 캐시 미스 복구(`ChatMessageRepairLockPort` 분산락 하에 range 로드 + 워밍업) |
-| `RedissonChatMessageRepairLockAdapter` | `ChatMessageRepairLockPort` 구현. `DistributedLockExecutor` + `CACHE_WARM_UP` 정책 |
+| `ChatMessageQueryRepairService` | 메시지 캐시 미스 복구(`CacheRepairPort` 2단 repair 하에 range 로드 + 워밍업) |
+| `TwoStageCacheRepairAdapter` | `CacheRepairPort` 구현. `SingleFlight` → `DistributedLockExecutor.tryExecute`(`CACHE_REPAIR`) → 실패해도 락 없이 진행 |
 | `ChatMessageEventService` | 메시지 이벤트 비동기 영속(멱등) + 방 `msgCnt`·`lastMsgSeq`·최신 메시지 시각 갱신. 멤버별 active-room score는 메시지 영속에서 갱신하지 않고 projector가 방 단위로 반영, →DLQ |
 | `MyChatRoomScoreCalculator` | 내 방 정렬 스코어(안읽음 가중치) |
 | `MongoChatMessageAdapter` / `MongoChatRoomAdapter` | `*PersistencePort` 구현(MongoDB) |
@@ -325,11 +325,11 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 
 | 조회 | 캐시에서 보는 것 | 미스 시 |
 |---|---|---|
-| 방 상세 `getRoom` | `cache.findById(roomId)` | `repairRoom`(`SingleFlight`) — Mongo `findByIdWithLatestMessage` + 워밍업. Mongo 에도 없으면 `ChatRoomNotFoundException` |
+| 방 상세 `getRoom` | `cache.findById(roomId)` | `repairRoom`(2단 repair) — Mongo `findByIdWithLatestMessage` + 워밍업. Mongo 에도 없으면 `ChatRoomNotFoundException` |
 | 내 방 상세 `getMyRoom` | 방 + `lastReadSeq` | 방 미스면 `repairRoom` 후 영속 lastRead 로 조립. lastRead 만 미스면 `refreshActiveCacheSafely` 로 재적재(unread 여부로 스코어 계산) |
 | 인기방 목록 `listPopularRooms` | 카테고리별 zset 인덱스(커서 유무로 first/next 분기) | 인덱스 자체 없음 → `repairPopularRooms`/`repairPopularRoomsAfter`. 부분 미스 → `repairRoomsByIds` 후 원래 순서로 merge |
 | 내 방 목록 `listMyRooms` | 내 활성 방 zset(커서 유무로 분기, 커서 스코어 계산) | 인덱스 자체 없음 → Mongo 재생성(아래). 부분 미스 → `repairRoomsByIds` 후 merge |
-| 메시지 목록 `listMessages` | 방별 메시지 zset(커서 유무로 latest/prev) | `repairLatest`/`repairPrev` — 분산락 → 캐시 재확인 → Mongo range + 워밍업 (아래 절) |
+| 메시지 목록 `listMessages` | 방별 메시지 zset(커서 유무로 latest/prev) | `repairLatest`/`repairPrev` — 2단 repair → 캐시 재확인 → Mongo range + 워밍업 (아래 절) |
 | 제목 중복 `existsByTitle` | `cache.existsByTitle` | `persistence.existsByTitle` 로 폴백 |
 
 **내 방 정렬 인덱스가 통째로 비면 Mongo 로 다시 만든다.** 정렬 키 `(unread, lastMsgCreatedAt, roomId)` 는 방 쪽 사실과 사용자 읽음 위치가 섞여 있어 Mongo 인덱스 하나로 정렬할 수 없다. 그래서 `ChatRoomQueryRepairService` 가 사용자의 membership 전체와 해당 방·최신 메시지를 primary에서 batch 조회하고, `MyChatRoomScoreCalculator` 로 계산·정렬한 **뒤** `chat.my-room.rebuild-limit`(기본 300)을 적용한다. 그 결과로 ZSET 을 통째로 심은 뒤 요청한 페이지만 잘라 돌려준다. 상한 밖의 낮은 점수 방은 cold miss 복구 인덱스에서 제외한다.
@@ -337,60 +337,54 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 - 목록 계열의 캐시 결과는 `ChatRoomCacheLookupResult` 가 세 갈래로 구분한다: `hasNoIndex()`(인덱스 자체 없음 → 전체 repair) / `isAllHit()` / 부분 히트(miss id 만 개별 repair 후 원래 순서로 merge).
 - 조회는 커서 페이지네이션이며, 컨트롤러가 `limit+1`로 조회한 뒤 `CursorPages.from(result, limit, mapper)`로 다음 커서 유무를 판정한다.
 
-### 미스 시 실제 동작 — 캐시를 두 번 본다
+### 미스 시 실제 동작 — 2단 repair
 
-동시 미스 100건이 메시지 목록에 몰렸을 때:
+같은 키로 동시 miss 가 몰렸을 때(서버 여러 대, 서버마다 요청 여러 건):
 
 ```mermaid
 sequenceDiagram
-  participant R1 as 요청 1
-  participant RN as 요청 2..100
+  participant A as 서버 A 요청들
+  participant B as 서버 B 요청들
   participant L as 분산락 (Redis)
   participant C as Redis 캐시
   participant M as MongoDB
 
-  R1->>C: 1차 확인 (락 밖)
-  C-->>R1: miss
-  RN->>C: 1차 확인 (락 밖)
-  C-->>RN: miss
-  R1->>L: tryLock
-  L-->>R1: 획득
-  RN->>L: tryLock (대기)
-  R1->>C: 2차 확인 (락 안)
-  C-->>R1: miss
-  R1->>M: range 조회
-  M-->>R1: 결과
-  R1->>C: 워밍업
-  R1->>L: unlock
-  L-->>RN: 획득 (한 번에 한 명씩)
-  RN->>C: 2차 확인 (락 안)
-  C-->>RN: hit — Mongo 로 가지 않는다
-  RN->>L: unlock
+  A->>A: SingleFlight — 대표 1건만 진행, 나머지는 결과 대기
+  B->>B: SingleFlight — 대표 1건만 진행, 나머지는 결과 대기
+  A->>L: tryLock (CACHE_REPAIR)
+  L-->>A: 획득
+  B->>L: tryLock (대기)
+  A->>C: 캐시 재확인
+  C-->>A: miss
+  A->>M: 조회
+  A->>C: 워밍업
+  A->>L: unlock
+  L-->>B: 획득
+  B->>C: 캐시 재확인
+  C-->>B: hit — Mongo 로 가지 않는다
 ```
 
-**repair 에 들어갔다고 항상 Mongo 를 타는 것이 아니다.** 캐시 조회가 두 번 있다.
+| 서버 N대 · 같은 키 요청 M건 | SingleFlight 만(이전 방) | 분산락만(이전 메시지) | 2단(현재) |
+|---|---|---|---|
+| DB 조회 | N | 1 | 1 (락 실패 시 최대 N) |
+| Redis 락 시도 | 0 | M | N |
+| 락 실패·Redis 장애 | 영향 없음 | 조회 실패 | 락 없이 진행 |
 
-1. **1차 (락/합류 밖)**: `ChatMessageQueryService.listMessages`·`ChatRoomQueryService.getRoom` 이 캐시를 먼저 본다. 히트면 repair 를 호출하지도 않는다.
-2. **2차 (락/합류 안)**: `*QueryRepairService` 가 락(또는 `SingleFlight`) 안에서 캐시를 **다시** 본다. 선행 요청이 워밍업을 끝냈으면 여기서 히트해 Mongo 를 타지 않는다.
+**캐시는 두 번 본다.** 1차는 `ChatMessageQueryService.listMessages`·`ChatRoomQueryService.getRoom` 등이 repair 전에, 2차는 repair 람다(`recheckAndLoad`) 안에서 본다. 다른 서버 대표가 먼저 채웠으면 2차에서 히트해 Mongo 를 타지 않는다. 대기 요청은 대표의 결과를 그대로 받는다. `cacheRepair.repair(key, () -> repairCachedMessages(cache.listLatestMessages(...), loader))` 에서 캐시 조회는 인자 자리에 있지만 람다 몸통이라 락 시도 뒤에 실행된다.
 
-그래서 위 그림에서 **Mongo range 는 1회이고 나머지 99건은 캐시로 회수된다.** 다만 캐시 히트여도 락은 잡아야 하므로 **통과는 직렬**이다(각자 Redis 조회 1회 분량). 방(`SingleFlight`)은 이 부분이 다르다 — 대기자가 `CompletableFuture` 결과를 그대로 받아 재획득·재조회 없이 **전원 동시에** 반환한다.
+### 락 정책과 실패 동작
 
-코드에서 2차는 `distributedLockExecutor.execute(key, () -> repairCachedMessages(cache.listLatestMessages(...), loader), CACHE_WARM_UP)` 형태다. 캐시 조회가 인자 자리에 있어 먼저 실행되는 것처럼 보이지만 **람다 몸통이라 락 획득 뒤에 실행된다.**
-
-### 락 정책과 실패 동작 (메시지 경로)
-
-`DistributedLockPolicy.CACHE_WARM_UP` 하나만 쓴다.
+`DistributedLockPolicy.CACHE_REPAIR` 를 `DistributedLockExecutor.tryExecute` 로 쓴다.
 
 | 파라미터 | 값 | 의미 |
 |---|---:|---|
-| `waitTimeMs` | 100 | `tryLock` 1회 대기 한도 |
+| `waitTimeMs` | 490 | 락 대기 예산. 이전 `CACHE_WARM_UP`(100ms×4회 + 30ms×3) 합계와 같다 |
 | `leaseTimeMs` | 3,000 | 보유 한도. 넘으면 자동 해제 |
-| `retryAttempts` | 3 | 획득 실패 시 추가 시도 |
-| `retryDelayMs` | 30 | 재시도 간격 |
-| (합계) | 약 490ms | 총 4회 시도 소진까지 |
 
-- **예산을 소진하면 `DistributedLockAcquireFailedException` 을 던진다.** 캐시로 폴백하거나 락 없이 로드하는 경로는 **없다** — 캐시에 값이 이미 있어도 조회 실패로 끝난다. 미스 폭주에 대해 DB 를 보호하는 대신 요청 일부를 실패시키는 선택이다.
-- 로드가 `leaseTimeMs`(3초)를 넘기면 보유자가 작업 중인 상태에서 락이 먼저 풀려 **전역 1회 보장이 깨질 수 있다**. 현재 range 크기에서 이 상황이 발생하는지는 측정하지 않았다(확인 필요).
+- **락을 못 잡아도 조회를 실패시키지 않는다.** 대기 예산 안에 못 잡거나(`lock_contended_proceed`) Redis 오류(`lock_error_proceed`)면 락 없이 캐시 재확인 후 조회한다. 최악은 서버 수만큼의 조회다. 경로별 횟수는 Micrometer `chat.cache.repair{path}` 로 본다.
+- 조회가 끝난 뒤 락 해제에서 Redis 오류가 나도 결과를 돌려준다(warn 로그). 못 푼 락은 `leaseTimeMs` 가 지나면 풀린다. 기존 `execute` 는 해제 실패를 그대로 던진다.
+- Redis 가 응답하지 않을 때 `tryLock` 이 Redisson 재시도(timeout 3s, 최대 4회)만큼 늘어지지 않게, 결과를 대기 예산 + 100ms 까지만 기다리고 오류로 처리한다. 그 뒤 늦게 잡힌 락은 바로 푼다.
+- 값은 측정 전 임시값이다. 예산이 repair 조회 시간보다 짧으면 다른 서버 대표가 기다리다 락 없이 진행해 조회가 다시 N회가 된다. 조회가 `leaseTimeMs`(3초)를 넘기면 락이 먼저 풀려 중복 조회가 생길 수 있다(확인 필요).
 
 ## 9. REST API 계약
 
