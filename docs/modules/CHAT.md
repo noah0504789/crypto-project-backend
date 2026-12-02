@@ -382,6 +382,7 @@ sequenceDiagram
 | `leaseTimeMs` | 3,000 | 보유 한도. 넘으면 자동 해제 |
 
 - **락을 못 잡아도 조회를 실패시키지 않는다.** 대기 예산 안에 못 잡거나(`lock_contended_proceed`) Redis 오류(`lock_error_proceed`)면 락 없이 캐시 재확인 후 조회한다. 최악은 서버 수만큼의 조회다. 경로별 횟수는 Micrometer `chat.cache.repair{path}` 로 본다.
+- 락 대기 중 스레드가 인터럽트되면(서버 강제 종료 등) 진행하지 않고 예외로 끝내며 `lock_interrupted` 로 센다. 네 경로 합이 락 시도 횟수다.
 - 조회가 끝난 뒤 락 해제에서 Redis 오류가 나도 결과를 돌려준다(warn 로그). 못 푼 락은 `leaseTimeMs` 가 지나면 풀린다.
 - Redis 가 응답하지 않을 때 `tryLock` 이 Redisson 재시도(timeout 3s, 최대 4회)만큼 늘어지지 않게, 결과를 대기 예산 + 100ms 까지만 기다리고 오류로 처리한다. 그 뒤 늦게 잡힌 락은 바로 푼다.
 - 값은 측정 전 임시값이다. 예산이 repair 조회 시간보다 짧으면 다른 서버 대표가 기다리다 락 없이 진행해 조회가 다시 N회가 된다. 조회가 `leaseTimeMs`(3초)를 넘기면 락이 먼저 풀려 중복 조회가 생길 수 있다(확인 필요).
