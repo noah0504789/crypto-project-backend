@@ -47,7 +47,7 @@
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
 | `chat-domain` | domain | `ChatRoom`, `ChatMessage`, `ChatRoomCategory`, `MyChatRoomScoreCalculator`(프레임워크 비의존) | `common-core` |
-| `chat-application` | application | UseCase/Service, Port(in/out), Command/Query/Result, 이벤트·DLQ 이벤트, 매퍼, 검증, 예외 | `chat-domain`(api), `chat-contract`, `common-outbox`, `common-redis`, `common-redisson`, data-jpa/data-mongodb, stream-kafka, caffeine |
+| `chat-application` | application | UseCase/Service, Port(in/out), Command/Query/Result, 이벤트·DLQ 이벤트, 매퍼, 검증, 예외 | `chat-domain`(api), `chat-contract`, `common-outbox`, `common-tx`, `common-util`. Spring Data·Redisson·Mongo 드라이버·JPA 를 직접 쓰지 않는다(ArchUnit). `@Transactional`·`@Retryable` 은 `common-outbox` 가 전이 노출하는 spring-tx·spring-retry 로 해결된다 |
 | `chat-adapter-in` | adapter-in | REST(`ChatRoom/ChatMessageController`), gRPC(`GrpcChatMessageService`), Kafka 바인더(`KafkaChatRoom/ChatMessageBinder`) | `common-web`, `common-grpc-server`, `common-outbox`, `protobuf`, `chat-application` |
 | `chat-adapter-out` | adapter-out | Mongo/Redis 어댑터, ObjectId 생성기, 스케줄러, infra config(Mongo/Redis/Retry/Schedule/Datasource) | `common-id`, `common-web`, `common-redis`, `common-mongo`, `chat-application`, aop, caffeine |
 | `chat-bootstrap` | 실행 | `Main`, `application.yml` | 위 4개 + actuator/config/eureka/bus/prometheus |
@@ -241,7 +241,7 @@ Mongo transaction 안에서 처리한다.
 오래된 방이 많을 때 최근 활동방이 복구 대상에서 빠질 수 있기 때문이다.
 
 방 상세 miss는 `SingleFlight`로 같은 인스턴스 안의 중복 로드를 합치고, 메시지 목록 miss는
-range query 비용이 커 `CACHE_WARM_UP` 분산락으로 클러스터 전역의 중복 복구를 줄인다. 두 경로
+range query 비용이 커 `CACHE_WARM_UP` 분산락으로 클러스터 전역의 중복 복구를 줄인다. 서비스는 `ChatMessageRepairLockPort`만 알고, Redisson 구현과 락 정책은 `RedissonChatMessageRepairLockAdapter`(adapter-out)가 갖는다. 두 경로
 모두 cache-first이며, Mongo는 miss 복구 시에만 사용한다.
 
 #### 측정 결과
@@ -288,12 +288,13 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 | `ChatRoomDlqService` | 방 DLQ 이벤트 재처리 |
 | `ChatMessageCommandService` | 메시지 save/hardDelete(§10), Outbox 3종 발행 + 캐시 |
 | `ChatMessageQueryService` | 메시지 목록 조회(캐시-우선, 미스 시 repair) |
-| `ChatMessageQueryRepairService` | 메시지 캐시 미스 복구(분산락 하에 range 로드 + 워밍업) |
+| `ChatMessageQueryRepairService` | 메시지 캐시 미스 복구(`ChatMessageRepairLockPort` 분산락 하에 range 로드 + 워밍업) |
+| `RedissonChatMessageRepairLockAdapter` | `ChatMessageRepairLockPort` 구현. `DistributedLockExecutor` + `CACHE_WARM_UP` 정책 |
 | `ChatMessageEventService` | 메시지 이벤트 비동기 영속(멱등) + 방 `msgCnt`·`lastMsgSeq`·최신 메시지 시각 갱신. 멤버별 active-room score는 메시지 영속에서 갱신하지 않고 projector가 방 단위로 반영, →DLQ |
 | `MyChatRoomScoreCalculator` | 내 방 정렬 스코어(안읽음 가중치) |
 | `MongoChatMessageAdapter` / `MongoChatRoomAdapter` | `*PersistencePort` 구현(MongoDB) |
 | `RedisChatMessageAdapter` / `RedisChatRoomAdapter` | `*CachePort` 구현(Redis Cluster) |
-| `RedisCollectionRegistry` | master/replica `RedisSet`/`RedisZSet` 캐싱 획득 |
+| `RedisCollectionRegistry`(adapter-out) | master/replica `RedisSet`/`RedisZSet` 캐싱 획득 |
 | `ChatMessageScheduler` | 매일 03:00 캐시에서 7일 초과 메시지 제거(§13) |
 | `ObjectIdChatRoomIdGeneratorAdapter` | 방 id = Mongo `ObjectId`(hex) 생성 |
 

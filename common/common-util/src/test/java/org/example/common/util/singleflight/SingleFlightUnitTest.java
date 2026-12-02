@@ -1,4 +1,4 @@
-package org.example.common.redisson.singleflight;
+package org.example.common.util.singleflight;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

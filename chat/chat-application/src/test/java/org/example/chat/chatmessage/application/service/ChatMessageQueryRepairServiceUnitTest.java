@@ -3,15 +3,13 @@ package org.example.chat.chatmessage.application.service;
 import org.example.chat.chatmessage.application.service.query.ListChatMessagesQuery;
 import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
+import org.example.chat.chatmessage.application.port.out.ChatMessageRepairLockPort;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
-import org.example.common.redisson.lock.DistributedLockExecutor;
-import org.example.common.redisson.lock.DistributedLockPolicy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -35,9 +33,8 @@ class ChatMessageQueryRepairServiceUnitTest {
     private ChatMessagePersistencePort persistence;
 
     @Mock
-    private DistributedLockExecutor distributedLockExecutor;
+    private ChatMessageRepairLockPort repairLock;
 
-    @InjectMocks
     private ChatMessageQueryRepairService sut;
 
     private final String roomId = "000000000000000000000001";
@@ -52,10 +49,11 @@ class ChatMessageQueryRepairServiceUnitTest {
 
     @BeforeEach
     void setUp() {
-        given(distributedLockExecutor.execute(
+        sut = new ChatMessageQueryRepairService(cache, persistence, repairLock);
+
+        given(repairLock.executeWithLock(
                 anyString(),
-                any(),
-                eq(DistributedLockPolicy.CACHE_WARM_UP)
+                any()
         )).willAnswer(invocation -> {
             Supplier<?> supplier = invocation.getArgument(1);
             return supplier.get();
@@ -94,10 +92,9 @@ class ChatMessageQueryRepairServiceUnitTest {
             verify(persistence, never()).listLatestMessages(anyString(), anyInt());
             verify(cache, never()).warmUpList(anyList(), anyString());
 
-            verify(distributedLockExecutor).execute(
+            verify(repairLock).executeWithLock(
                     eq("chatmessage:listLatest:" + roomId + ":" + limit),
-                    any(),
-                    eq(DistributedLockPolicy.CACHE_WARM_UP)
+                    any()
             );
         }
 
@@ -211,10 +208,9 @@ class ChatMessageQueryRepairServiceUnitTest {
             verify(persistence, never()).listMessagesBefore(anyString(), anyString(), anyLong(), anyInt());
             verify(cache, never()).warmUpList(anyList(), anyString());
 
-            verify(distributedLockExecutor).execute(
+            verify(repairLock).executeWithLock(
                     eq("chatmessage:listPrev:" + roomId + ":" + lastId + ":" + lastCreatedAtMillis + ":" + limit),
-                    any(),
-                    eq(DistributedLockPolicy.CACHE_WARM_UP)
+                    any()
             );
         }
 
@@ -325,10 +321,9 @@ class ChatMessageQueryRepairServiceUnitTest {
             verify(cache).listMessagesBefore(roomId, lastId, 0L, limit);
             verify(persistence).listMessagesBefore(roomId, lastId, 0L, limit);
 
-            verify(distributedLockExecutor).execute(
+            verify(repairLock).executeWithLock(
                     eq("chatmessage:listPrev:" + roomId + ":" + lastId + ":0:" + limit),
-                    any(),
-                    eq(DistributedLockPolicy.CACHE_WARM_UP)
+                    any()
             );
         }
     }

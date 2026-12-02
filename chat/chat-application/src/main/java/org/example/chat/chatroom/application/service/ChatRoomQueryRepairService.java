@@ -13,7 +13,7 @@ import org.example.chat.chatroom.domain.service.MyChatRoomScoreCalculator;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
-import org.example.common.redisson.singleflight.SingleFlight;
+import org.example.common.util.singleflight.SingleFlight;
 import org.springframework.stereotype.Service;
 
 import java.util.*;

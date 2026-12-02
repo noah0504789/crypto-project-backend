@@ -1,7 +1,6 @@
-package org.example.common.redisson.singleflight;
+package org.example.common.util.singleflight;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.stereotype.Component;
 
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -23,7 +22,6 @@ import java.util.function.Supplier;
  * 무거운 reload 를 전역 1회로 강제해야 하면 분산락을 쓴다.
  */
 @Slf4j
-@Component
 public class SingleFlight {
 
     private final ConcurrentMap<String, CompletableFuture<?>> inFlight = new ConcurrentHashMap<>();

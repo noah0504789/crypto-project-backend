@@ -8,7 +8,7 @@ import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
-import org.example.common.redisson.singleflight.SingleFlight;
+import org.example.common.util.singleflight.SingleFlight;
 import org.example.chat.chatroom.application.properties.MyChatRoomProperties;
 import org.example.chat.chatroom.application.service.result.MyChatRoomState;
 import org.example.chat.chatroom.domain.service.MyChatRoomScoreCalculator;

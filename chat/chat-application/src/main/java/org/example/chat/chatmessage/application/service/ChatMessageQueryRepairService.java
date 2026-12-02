@@ -4,10 +4,9 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
+import org.example.chat.chatmessage.application.port.out.ChatMessageRepairLockPort;
 import org.example.chat.chatmessage.application.service.query.ListChatMessagesQuery;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
-import org.example.common.redisson.lock.DistributedLockExecutor;
-import org.example.common.redisson.lock.DistributedLockPolicy;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -20,27 +19,25 @@ public class ChatMessageQueryRepairService {
 
     private final ChatMessageCachePort cache;
     private final ChatMessagePersistencePort persistence;
-    private final DistributedLockExecutor distributedLockExecutor;
+    private final ChatMessageRepairLockPort repairLock;
 
     public List<ChatMessage> repairLatest(String roomId, int limit) {
-        return distributedLockExecutor.execute(
+        return repairLock.executeWithLock(
                 "chatmessage:listLatest:" + roomId + ":" + limit,
                 () -> repairCachedMessages(
                         cache.listLatestMessages(roomId, limit),
                         () -> loadLatestAndWarmUp(roomId, limit)
-                ),
-                DistributedLockPolicy.CACHE_WARM_UP
+                )
         );
     }
 
     public List<ChatMessage> repairPrev(ListChatMessagesQuery query) {
-        return distributedLockExecutor.execute(
+        return repairLock.executeWithLock(
                 "chatmessage:listPrev:" + query.roomId() + ":" + query.lastMsgId() + ":" + query.cursorCreatedAtMs() + ":" + query.limit(),
                 () -> repairCachedMessages(
                         cache.listMessagesBefore(query.roomId(), query.lastMsgId(), query.cursorCreatedAtMs(), query.limit()),
                         () -> loadPrevAndWarmUp(query)
-                ),
-                DistributedLockPolicy.CACHE_WARM_UP
+                )
         );
     }
 
