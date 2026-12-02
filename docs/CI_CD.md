@@ -81,7 +81,7 @@ PR 태그 정리는 경로가 둘로 나뉜다. **머지는 `push`(main)와 `pul
 
 GitHub Actions 캐시는 브랜치 스코프라 **PR 이 만든 캐시를 머지 실행이 읽지는 못한다.** 캐시는 각 실행을 빠르게 할 뿐이고, 중복 제거는 §2.1 이 담당한다.
 
-**main 캐시는 `Warm Gradle dependency cache` 단계가 채운다.** 머지는 대부분 §2.1 승격 경로라 Gradle 을 돌리지 않고, 풀빌드도 영향 모듈 의존성만 받는다. 이대로면 main 이 빈·반쪽 캐시를 저장하고, 읽기 전용인 PR 이 의존성을 매번 Maven Central 에서 다시 받다가 rate limit(HTTP 429)에 걸린다. 그래서 `ci-merge.yml` 은 경로와 무관하게 루트 `resolveDependencies`(컴파일 없이 전 모듈의 외부 의존성만 해석)를 실행한다. 이 단계는 의존성 캐시(②)만 채우고 build cache(①)는 채우지 않는다. 7일간 main 실행이 없으면 GitHub 가 캐시를 지우므로, 그 뒤 첫 PR 은 다시 전부 받는다.
+**main 캐시는 `Warm Gradle dependency cache` 단계가 채운다.** 머지는 대부분 §2.1 승격 경로라 Gradle 을 돌리지 않고, 풀빌드도 영향 모듈 의존성만 받는다. 이대로면 main 이 빈·반쪽 캐시를 저장하고, 읽기 전용인 PR 이 의존성을 매번 Maven Central 에서 다시 받다가 rate limit(HTTP 429)에 걸린다. 그래서 `ci-merge.yml` 은 경로와 무관하게 루트 `resolveDependencies`(컴파일 없이 전 모듈의 외부 의존성만 해석)와 `spotlessCheck` 를 실행한다. Spotless 포맷터(`google-java-format`)는 프로젝트 의존성이 아니라 `spotlessJava` task 를 만들 때 따로 받으므로 `resolveDependencies` 에 잡히지 않는다. main 에서는 ratchet 기준이 자기 자신이라 검사할 파일이 없어 금방 끝나지만, task 를 만드는 과정에서 포맷터가 캐시에 들어간다. 이 단계는 의존성 캐시(②)만 채우고 build cache(①)는 채우지 않는다. 7일간 main 실행이 없으면 GitHub 가 캐시를 지우므로, 그 뒤 첫 PR 은 다시 전부 받는다.
 
 ### 2.3.1 캐시 종류 정리
 
