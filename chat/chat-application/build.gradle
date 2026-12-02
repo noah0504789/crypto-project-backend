@@ -11,6 +11,5 @@ dependencies {
     implementation project(':common:common-core')
     implementation project(':common:common-outbox')
     implementation project(':common:common-tx')
-    implementation project(':common:common-util')
     implementation project(':chat:chat-contract')
 }
