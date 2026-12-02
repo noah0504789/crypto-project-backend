@@ -454,7 +454,7 @@ membership 전체와 해당 방·최신 메시지를 primary에서 batch 조회�
 ```mermaid
 graph TB
   EV["각 서비스 도메인 이벤트"]
-  RAISE["EventUtils.raise"]
+  RAISE["OutboxEventListPublishPort.publish<br/>SpringOutboxEventListPublishAdapter"]
   LIS["OutboxEventListListener"]
   TBL[("MySQL<br/>Outbox / DLQ 테이블")]
 

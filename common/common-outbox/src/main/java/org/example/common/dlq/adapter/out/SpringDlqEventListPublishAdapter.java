@@ -1,15 +1,19 @@
 package org.example.common.dlq.adapter.out;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.dlq.application.port.out.DlqEventListPublishPort;
 import org.example.common.dlq.domain.event.AbstractDlqEventList;
 import org.example.common.dlq.exception.DlqPersistenceException;
-import org.example.common.event.EventUtils;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 @Slf4j
 @Component
+@RequiredArgsConstructor
 public class SpringDlqEventListPublishAdapter implements DlqEventListPublishPort {
+
+    private final ApplicationEventPublisher publisher;
 
     @Override
     public void publish(AbstractDlqEventList eventList) {
@@ -24,7 +28,7 @@ public class SpringDlqEventListPublishAdapter implements DlqEventListPublishPort
         }
 
         try {
-            EventUtils.raise(eventList);
+            publisher.publishEvent(eventList);
         } catch (DlqPersistenceException e) {
             throw e;
         } catch (Exception e) {

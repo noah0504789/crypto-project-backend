@@ -36,7 +36,7 @@ contract · client · common 은 계약/공통
 
 ### Domain Event → Outbox
 - 도메인 메서드는 외부 시스템을 직접 호출하지 않고 이벤트를 남긴다.
-- 발행은 `EventUtils.raise(list)` → `@EventListener OutboxEventListListener` → `OutboxService.saveAll` 흐름을 보존한다. Spring `ApplicationEventPublisher`를 직접 쓰지 않는다.
+- 발행은 `OutboxEventListPublishPort.publish(list)` → `SpringOutboxEventListPublishAdapter`(주입된 `ApplicationEventPublisher`) → `@EventListener OutboxEventListListener` → `OutboxService.saveAll` 흐름을 보존한다. 서비스 코드는 `ApplicationEventPublisher`를 직접 쓰지 않고 포트를 경유한다. 정적 publisher 홀더를 다시 만들지 않는다 — 기동 완료 전 발행이 조용히 버려진다.
 
 ### Outbox / DLQ
 - `Outbox`/`Dlq` 상태 변경은 도메인 메서드로만: `markPublished()`, `markFailed()`, `increaseRetryCnt()`, `isRetryExhausted(int)`, `markPublishFailed()`, `markCompleted()`.

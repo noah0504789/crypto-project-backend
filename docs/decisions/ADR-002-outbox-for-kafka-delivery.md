@@ -7,7 +7,7 @@
 
 도메인 변경과 외부 Kafka 발행을 분리해 전달 실패·재시도·추적을 관리한다. Kafka로 전달되는 도메인 이벤트는 직접 발행하지 않고 **Domain Event → Outbox 저장 → outbox-poller → Kafka** 흐름을 사용한다.
 
-현재 `EventUtils.raise(list)` → `OutboxEventListListener` → `OutboxService`가 Outbox를 기록하고, `outbox-poller`가 general/broadcast/DLQ를 폴링해 `KafkaEventPublisher`로 전달한다.
+현재 `OutboxEventListPublishPort` → `SpringOutboxEventListPublishAdapter`(주입된 `ApplicationEventPublisher`) → `OutboxEventListListener` → `OutboxService`가 Outbox를 기록하고, `outbox-poller`가 general/broadcast/DLQ를 폴링해 `KafkaEventPublisher`로 전달한다.
 
 ## 근거와 결과
 
