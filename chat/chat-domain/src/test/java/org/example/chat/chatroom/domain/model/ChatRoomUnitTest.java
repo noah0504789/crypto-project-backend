@@ -466,19 +466,6 @@ class ChatRoomUnitTest {
                     .isInstanceOf(ChatRoomMembershipNotFoundException.class);
         }
 
-        @Test
-        @DisplayName("memberIds가 null이면 ChatRoomMembershipNotFoundException이 발생한다")
-        void validateWritable_shouldThrow_whenMemberIdsIsNull() {
-            // given
-            ChatRoom chatRoom = ChatRoom.builder()
-                    .id(ROOM_ID)
-                    .memberIds(null)
-                    .build();
-
-            // when & then
-            assertThatThrownBy(() -> chatRoom.validateWritable(MEMBER_ID))
-                    .isInstanceOf(ChatRoomMembershipNotFoundException.class);
-        }
     }
 
     @Nested
@@ -616,19 +603,6 @@ class ChatRoomUnitTest {
                     .isInstanceOf(ChatRoomAccessDeniedException.class);
         }
 
-        @Test
-        @DisplayName("memberIds가 null이면 ChatRoomAccessDeniedException이 발생한다")
-        void validateMember_shouldThrow_whenMemberIdsIsNull() {
-            // given
-            ChatRoom chatRoom = ChatRoom.builder()
-                    .id(ROOM_ID)
-                    .memberIds(null)
-                    .build();
-
-            // when & then
-            assertThatThrownBy(() -> chatRoom.validateMember(MEMBER_ID))
-                    .isInstanceOf(ChatRoomAccessDeniedException.class);
-        }
     }
 
     @Nested
@@ -746,22 +720,6 @@ class ChatRoomUnitTest {
                     10L,
                     LocalDateTime.now()
             );
-
-            // when
-            boolean result = chatRoom.hasNoMembers();
-
-            // then
-            assertThat(result).isTrue();
-        }
-
-        @Test
-        @DisplayName("memberIds가 null이면 true를 반환한다")
-        void hasNoMembers_shouldReturnTrue_whenMemberIdsIsNull() {
-            // given
-            ChatRoom chatRoom = ChatRoom.builder()
-                    .id(ROOM_ID)
-                    .memberIds(null)
-                    .build();
 
             // when
             boolean result = chatRoom.hasNoMembers();
@@ -1082,13 +1040,8 @@ class ChatRoomUnitTest {
         @DisplayName("id가 null이면 같은 객체가 아닌 이상 같지 않다")
         void equals_shouldReturnFalse_whenIdIsNull() {
             // given
-            ChatRoom chatRoom1 = ChatRoom.builder()
-                    .id(null)
-                    .build();
-
-            ChatRoom chatRoom2 = ChatRoom.builder()
-                    .id(null)
-                    .build();
+            ChatRoom chatRoom1 = ChatRoom.rehydrate(null, category, CREATED_AT);
+            ChatRoom chatRoom2 = ChatRoom.rehydrate(null, category, CREATED_AT);
 
             // when & then
             assertThat(chatRoom1).isNotEqualTo(chatRoom2);
@@ -1144,5 +1097,35 @@ class ChatRoomUnitTest {
             // when & then
             assertThat(chatRoom).isNotEqualTo("room-1");
         }
+    }
+
+    @Test
+    @DisplayName("getMemberIds가 반환한 컬렉션은 수정할 수 없다")
+    void getMemberIds_returnsUnmodifiableSet() {
+        // given
+        ChatRoom chatRoom = ChatRoom.create(
+                ROOM_ID, HOST_ID, "title", "description", category, CREATED_AT
+        );
+
+        // when & then
+        assertThatThrownBy(() -> chatRoom.getMemberIds().add(MEMBER_ID))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThat(chatRoom.getMemberIds()).containsExactly(HOST_ID);
+    }
+
+    @Test
+    @DisplayName("memberCount는 현재 멤버 수를 반환한다")
+    void memberCount_returnsCurrentMemberCount() {
+        // given
+        ChatRoom chatRoom = ChatRoom.create(
+                ROOM_ID, HOST_ID, "title", "description", category, CREATED_AT
+        );
+        chatRoom.addMember(MEMBER_ID);
+
+        // when
+        int result = chatRoom.memberCount();
+
+        // then
+        assertThat(result).isEqualTo(2);
     }
 }

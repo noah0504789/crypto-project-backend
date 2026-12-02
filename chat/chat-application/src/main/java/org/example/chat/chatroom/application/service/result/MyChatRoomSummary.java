@@ -30,7 +30,7 @@ public record MyChatRoomSummary(
                 .title(chatRoom.getTitle())
                 .description(chatRoom.getDescription())
                 .category(chatRoom.getCategory())
-                .memberCnt(chatRoom.getMemberIds() == null ? 0 : chatRoom.getMemberIds().size())
+                .memberCnt(chatRoom.memberCount())
                 .lastMsgContent(chatRoom.getLastMsgContent())
                 .lastMsgCreatedAt(chatRoom.getLastMsgCreatedAt())
                 .unreadMsgCnt(Math.max(0, latestSeq - safeLastMsgSeq))

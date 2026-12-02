@@ -247,7 +247,7 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         args.addAll(infoArgs);
 
         args.add("0");
-        args.add(String.valueOf(domain.getMemberIds().size()));
+        args.add(String.valueOf(domain.memberCount()));
         args.addAll(domain.getMemberIds());
         args.add(chatRoomCacheTtlSeconds);
 

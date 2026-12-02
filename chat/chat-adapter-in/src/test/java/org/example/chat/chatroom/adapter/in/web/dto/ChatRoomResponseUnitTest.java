@@ -16,17 +16,17 @@ class ChatRoomResponseUnitTest {
     @DisplayName("보관 메시지 수와 읽음 위치 watermark를 별도 필드로 반환한다")
     void fromDomain_shouldExposeMessageCountAndLastMsgSeqSeparately() {
         // given
-        ChatRoom room = ChatRoom.builder()
-                .id("room-id")
-                .hostId("host-id")
-                .title("title")
-                .description("description")
-                .category(ChatRoomCategory.FREE)
-                .memberIds(Set.of("host-id"))
-                .msgCnt(5L)
-                .lastMsgSeq(8L)
-                .createdAt(LocalDateTime.now())
-                .build();
+        ChatRoom room = ChatRoom.rehydrate(
+                "room-id",
+                "host-id",
+                "title",
+                "description",
+                ChatRoomCategory.FREE,
+                Set.of("host-id"),
+                5L,
+                8L,
+                LocalDateTime.now()
+        );
 
         // when
         ChatRoomResponse response = ChatRoomResponse.fromDomain(room);
