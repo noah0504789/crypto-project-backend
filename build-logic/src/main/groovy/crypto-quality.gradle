@@ -3,7 +3,7 @@ plugins {
 }
 
 def ratchetReference = providers.environmentVariable('GITHUB_BASE_REF')
-        .map { baseRef -> "origin/${baseRef}" }
+        .map { baseRef -> baseRef ? "origin/${baseRef}" : null }
         .getOrElse('main')
 
 spotless {
