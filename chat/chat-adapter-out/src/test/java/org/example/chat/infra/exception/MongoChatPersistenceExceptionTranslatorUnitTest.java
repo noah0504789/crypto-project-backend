@@ -63,6 +63,26 @@ class MongoChatPersistenceExceptionTranslatorUnitTest {
         }
 
         @Test
+        @DisplayName("MongoTransactionException이 cause에 포함되어 있으면 TemporaryChatPersistenceException으로 변환한다")
+        void translateMongoTransactionExceptionCause() {
+            // given
+            MongoTransactionException cause =
+                    new MongoTransactionException("mongo transaction failure");
+
+            RuntimeException exception = new RuntimeException(new IllegalStateException(cause));
+
+            // when
+            ChatPersistenceException result =
+                    MongoChatPersistenceExceptionTranslator.translate(message, exception);
+
+            // then
+            assertThat(result)
+                    .isInstanceOf(TemporaryChatPersistenceException.class)
+                    .hasMessage(message)
+                    .hasCause(exception);
+        }
+
+        @Test
         @DisplayName("SQLTransientConnectionException이 cause에 포함되어 있으면 TemporaryChatPersistenceException으로 변환한다")
         void translateSqlTransientConnectionExceptionCause() {
             // given

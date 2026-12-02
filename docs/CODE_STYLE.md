@@ -392,6 +392,7 @@ enum을 우선 사용할 값:
 - 서비스별 예외는 새로 만들기보다 **`common`의 공통 베이스를 상속**한다: not-found는 `ResourceNotFoundException`(`ChatRoomNotFoundException`, `UserNotFoundException`), 잘못된 요청은 `InvalidRequestException`(`InvalidResourceRequestException`), 인프라 실패는 `InfrastructureException`(`ChatPersistenceException`). 상속 베이스로 REST/gRPC 응답 매핑이 일관되게 결정된다.
 - **재시도 여부를 예외 타입으로 표현**한다. 일시적 실패는 `Temporary*` 마커 예외를 계층으로 두고(`TemporaryChatPersistenceException extends ChatPersistenceException`) `@Retryable(retryFor = Temporary*.class)` 대상으로 삼는다. 재시도해도 소용없는 멱등 충돌(`DuplicateChatMessageException`)은 `@Retryable(noRetryFor = ...)`로 제외한다.
 - 인프라 예외를 서비스 경계에서 도메인/애플리케이션 예외로 **번역**한다(`MongoChatPersistenceExceptionTranslator`가 Mongo 예외를 `Temporary*`/`Duplicate*`로 변환). 원인 예외(cause)를 보존한다.
+- 무엇이 일시 장애인지는 번역기마다 복사하지 않고 `common-jpa`의 `TransientPersistenceFailures.isTransient`로 판정한다. 저장소 고유 예외(예: `MongoTransactionException`)만 번역기에서 더한다. 반환 예외 타입은 모듈마다 달라 번역기 자체는 합치지 않는다.
 
 ### 10.2 REST
 
