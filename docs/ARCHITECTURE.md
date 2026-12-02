@@ -272,7 +272,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 `common-core/RedisKey` enum이 `pattern` + `expectedArgCount`를 보유하고 `keyFor(...)`가 인자 개수를 검증. Hash Tag `{chat}`/`{auth}`/`{session}`/`{noti}`로 클러스터 슬롯 고정. 캐시 조회 실패는 `CacheFailOpen`으로 fail-open 처리 가능.
 
 ### 8.8 예외 처리
-- REST: `common-web/GlobalExceptionHandler`(`@RestControllerAdvice`) — 검증 실패→400, ResourceNotFound→204, InvalidRequest→404, Infrastructure→500 등.
+- REST: `common-web/GlobalExceptionHandler`(`@RestControllerAdvice`) — 검증 실패→400, ResourceNotFound→204, InvalidRequest→404, ServiceUnavailable→503(+`Retry-After`), Infrastructure→500 등.
 - gRPC: `common-grpc-server/AbstractGrpcExceptionAdvice`(`@GrpcExceptionHandler`) — 도메인 예외를 gRPC Status로 매핑. 서비스별 `@GrpcAdvice` 하위 클래스.
 
 ---
