@@ -1,5 +1,6 @@
 package org.example.chat.infra.exception;
 
+import com.mongodb.MongoExecutionTimeoutException;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.exception.ChatPersistenceException;
 import org.example.chat.exception.TemporaryChatPersistenceException;
@@ -52,9 +53,11 @@ public final class MongoChatPersistenceExceptionTranslator {
         return false;
     }
 
-    /** 공통 일시 장애 판정에 Mongo 트랜잭션 실패만 더한다. */
+    /** 공통 일시 장애 판정에 Mongo 트랜잭션 실패와 조회 시간 제한(maxTime) 초과를 더한다. */
     private static boolean isTemporaryFailure(Throwable t) {
-        return TransientPersistenceFailures.isTransient(t) || hasCause(t, MongoTransactionException.class);
+        return TransientPersistenceFailures.isTransient(t)
+                || hasCause(t, MongoTransactionException.class)
+                || hasCause(t, MongoExecutionTimeoutException.class);
     }
 
     private static boolean hasCause(Throwable t, Class<? extends Throwable> type) {

@@ -108,7 +108,7 @@ public class ChatRoomQueryRepairService {
             return cached.hits();
         }
 
-        List<ChatRoom> repaired = repairRoomsByIds(cached.misses());
+        List<ChatRoom> repaired = loadRoomsAndWarmUp(cached.misses());
 
         return mergeRoomsByOriginalOrder(
                 cached.orderedIds(),
@@ -125,6 +125,11 @@ public class ChatRoomQueryRepairService {
         warmUpSafely(stored);
 
         return stored;
+    }
+
+    /** 바깥 목록 repair 가 이미 락을 쥐고 있으므로 빠진 방마다 2단 repair 를 다시 타지 않고 한 번에 읽는다. */
+    private List<ChatRoom> loadRoomsAndWarmUp(List<String> roomIds) {
+        return warmUpAndReturn(persistence.listByIdsWithLatestMessage(roomIds));
     }
 
     private List<ChatRoom> loadPopularRoomsAndWarmUp(ChatRoomCategory category, int limit) {

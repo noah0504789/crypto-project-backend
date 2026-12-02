@@ -15,6 +15,8 @@ public interface ChatRoomPersistencePort {
 
     Optional<ChatRoom> findByIdWithLatestMessage(String id);
 
+    List<ChatRoom> listByIdsWithLatestMessage(List<String> ids);
+
     List<ChatRoom> listPopularRooms(ChatRoomCategory category, int limit);
 
     List<ChatRoom> listPopularRoomsAfter(

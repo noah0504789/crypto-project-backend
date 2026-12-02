@@ -101,9 +101,9 @@ class MongoChatRoomAdapterUnitTest {
                     messageCreatedAt1
             );
 
-            given(chatRoomRepository.findByIdAndDeletedFalse(roomId1))
+            given(chatRoomRepository.findByIdAndDeletedFalseFromPrimary(roomId1))
                     .willReturn(Optional.of(room));
-            given(chatMessageRepository.findTopByRoomIdAndDeletedFalseOrderByCreatedAtDescIdDesc(roomId1))
+            given(chatMessageRepository.findLatestByRoomIdFromPrimary(roomId1))
                     .willReturn(Optional.of(latest));
 
             Optional<ChatRoom> actual =
@@ -113,9 +113,9 @@ class MongoChatRoomAdapterUnitTest {
             assertThat(actual.orElseThrow().getId()).isEqualTo(roomId1.toHexString());
 
             then(chatRoomRepository).should()
-                    .findByIdAndDeletedFalse(roomId1);
+                    .findByIdAndDeletedFalseFromPrimary(roomId1);
             then(chatMessageRepository).should()
-                    .findTopByRoomIdAndDeletedFalseOrderByCreatedAtDescIdDesc(roomId1);
+                    .findLatestByRoomIdFromPrimary(roomId1);
 
             then(chatRoomRepository).should(never())
                     .findByIdAndDeletedFalseFromSecondary(any());

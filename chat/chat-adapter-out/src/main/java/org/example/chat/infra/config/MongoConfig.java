@@ -36,6 +36,8 @@ import java.util.concurrent.TimeUnit;
 @Configuration
 public class MongoConfig {
 
+    public static final long CONNECTION_POOL_MAX_WAIT_MS = 500L;
+
     @Value("${spring.data.mongodb.uri}")
     private String mongoUri;
 
@@ -64,7 +66,7 @@ public class MongoConfig {
         ConnectionPoolSettings poolSettings = ConnectionPoolSettings.builder()
                 .minSize(20)
                 .maxSize(200)
-                .maxWaitTime(500, TimeUnit.MILLISECONDS)
+                .maxWaitTime(CONNECTION_POOL_MAX_WAIT_MS, TimeUnit.MILLISECONDS)
                 .maxConnectionIdleTime(30, TimeUnit.MINUTES)
                 .maxConnectionLifeTime(4, TimeUnit.HOURS)
                 .build();

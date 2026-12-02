@@ -6,9 +6,6 @@ import org.example.chat.chatmessage.application.port.out.ChatMessagePersistenceP
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.exception.InvalidResourceRequestException;
 import org.example.chat.infra.exception.MongoChatPersistenceExceptionTranslator;
-import org.springframework.data.domain.PageRequest;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -27,20 +24,10 @@ public class MongoChatMessageAdapter implements ChatMessagePersistencePort {
     public List<ChatMessage> listLatestMessages(String roomId, int limit) {
         return execute(
                 "failed to list latest chat messages. roomId=" + roomId,
-                () -> {
-                    Sort sort = Sort.by(Sort.Direction.DESC, "createdAt")
-                            .and(Sort.by(Sort.Direction.DESC, "_id"));
-
-                    Pageable pageable = PageRequest.of(0, limit, sort);
-
-                    return repository.findByRoomIdAndDeletedFalse(
-                                    objectId(roomId, "roomId"),
-                                    pageable
-                            )
-                            .stream()
-                            .map(MongoChatMessage::toDomain)
-                            .toList();
-                }
+                () -> repository.listLatestMessages(objectId(roomId, "roomId"), limit)
+                        .stream()
+                        .map(MongoChatMessage::toDomain)
+                        .toList()
         );
     }
 
