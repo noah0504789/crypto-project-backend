@@ -1,6 +1,10 @@
 package org.example.chat.infra.cache;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import com.mongodb.MongoExecutionTimeoutException;
+import org.example.chat.cache.application.exception.ChatCacheRepairUnavailableException;
+import org.example.chat.exception.TemporaryChatPersistenceException;
+import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.example.common.exception.DistributedLockInterruptedException;
 import org.example.common.redisson.lock.DistributedLockAttempt;
 import org.example.common.redisson.lock.DistributedLockExecutor;
@@ -9,11 +13,14 @@ import org.example.common.util.singleflight.SingleFlight;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.data.mongodb.UncategorizedMongoDbException;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -48,7 +55,12 @@ class TwoStageCacheRepairAdapterUnitTest {
     void setUp() {
         distributedLockExecutor = mock(DistributedLockExecutor.class);
         registry = new SimpleMeterRegistry();
-        sut = new TwoStageCacheRepairAdapter(new SingleFlight(), distributedLockExecutor, registry);
+        sut = new TwoStageCacheRepairAdapter(
+                new SingleFlight(),
+                distributedLockExecutor,
+                registry,
+                new ChatCacheRepairProperties(Duration.ofMillis(400), Duration.ofSeconds(1))
+        );
     }
 
     @Test
@@ -115,6 +127,67 @@ class TwoStageCacheRepairAdapterUnitTest {
     }
 
     @Test
+    @DisplayName("조회가 시간 제한을 넘기면 Retry-After 를 실은 repair 일시 장애로 바꾼다")
+    void queryTimeoutBecomesUnavailable() {
+        // given
+        UncategorizedMongoDbException timeout = new UncategorizedMongoDbException(
+                "operation exceeded time limit",
+                new MongoExecutionTimeoutException(50, "operation exceeded time limit")
+        );
+        given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
+                .willThrow(timeout);
+
+        // when & then
+        assertThatThrownBy(() -> sut.repair(KEY, recheckAndLoad))
+                .isInstanceOfSatisfying(ChatCacheRepairUnavailableException.class, e -> {
+                    assertThat(e.getRetryAfterSeconds()).isEqualTo(1L);
+                    assertThat(e).hasCause(timeout);
+                });
+    }
+
+    @Test
+    @DisplayName("이미 번역된 일시 장애도 repair 일시 장애로 바꾼다")
+    void temporaryPersistenceBecomesUnavailable() {
+        // given
+        TemporaryChatPersistenceException temporary = new TemporaryChatPersistenceException("timeout", new RuntimeException());
+        given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
+                .willReturn(DistributedLockAttempt.error());
+        Supplier<String> failingLoad = () -> {
+            throw temporary;
+        };
+
+        // when & then
+        assertThatThrownBy(() -> sut.repair(KEY, failingLoad))
+                .isInstanceOf(ChatCacheRepairUnavailableException.class)
+                .hasCause(temporary);
+    }
+
+    @Test
+    @DisplayName("안쪽 repair 가 이미 바꾼 일시 장애는 다시 감싸지 않는다")
+    void unavailableIsNotWrappedAgain() {
+        // given
+        ChatCacheRepairUnavailableException inner =
+                new ChatCacheRepairUnavailableException("inner", 1L, new RuntimeException());
+        given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
+                .willThrow(inner);
+
+        // when & then
+        assertThatThrownBy(() -> sut.repair(KEY, recheckAndLoad)).isSameAs(inner);
+    }
+
+    @Test
+    @DisplayName("일시 장애가 아닌 실패는 그대로 전파한다")
+    void otherFailurePropagates() {
+        // given
+        IllegalStateException failure = new IllegalStateException("bug");
+        given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
+                .willThrow(failure);
+
+        // when & then
+        assertThatThrownBy(() -> sut.repair(KEY, recheckAndLoad)).isSameAs(failure);
+    }
+
+    @Test
     @DisplayName("락 시도에는 repair 키와 CACHE_REPAIR 정책을 그대로 넘긴다")
     void passesKeyAndPolicy() {
         // given
@@ -173,6 +246,65 @@ class TwoStageCacheRepairAdapterUnitTest {
         verify(distributedLockExecutor, times(1)).tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR));
         assertThat(loads).hasValue(1);
         assertThat(count("lock_acquired")).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("대표의 조회가 시간 제한을 넘기면 결과를 기다리던 요청도 같은 원인의 repair 일시 장애로 끝난다")
+    void waitersEndWithRepresentativeTimeout() throws Exception {
+        // given
+        int requests = 3;
+        CountDownLatch representativeEntered = new CountDownLatch(1);
+        CountDownLatch releaseRepresentative = new CountDownLatch(1);
+        UncategorizedMongoDbException timeout = new UncategorizedMongoDbException(
+                "operation exceeded time limit",
+                new MongoExecutionTimeoutException(50, "operation exceeded time limit")
+        );
+
+        given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
+                .willAnswer(invocation -> {
+                    representativeEntered.countDown();
+                    releaseRepresentative.await(5, TimeUnit.SECONDS);
+                    throw timeout;
+                });
+
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        List<Throwable> failures = new ArrayList<>();
+        try {
+            List<Future<String>> results = new ArrayList<>();
+            results.add(pool.submit(() -> sut.repair(KEY, recheckAndLoad)));
+            assertThat(representativeEntered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            List<Thread> waiters = new CopyOnWriteArrayList<>();
+            for (int i = 1; i < requests; i++) {
+                results.add(pool.submit(() -> {
+                    waiters.add(Thread.currentThread());
+                    return sut.repair(KEY, recheckAndLoad);
+                }));
+            }
+            awaitAllWaiting(waiters, requests - 1);
+
+            // when
+            releaseRepresentative.countDown();
+
+            for (Future<String> result : results) {
+                try {
+                    result.get(5, TimeUnit.SECONDS);
+                } catch (ExecutionException e) {
+                    failures.add(e.getCause());
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        // then
+        assertThat(failures)
+                .hasSize(requests)
+                .allSatisfy(failure -> assertThat(failure)
+                        .isInstanceOf(ChatCacheRepairUnavailableException.class)
+                        .hasCause(timeout));
+        verify(distributedLockExecutor, times(1)).tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR));
+        assertThat(loads).hasValue(0);
     }
 
     private void awaitAllWaiting(List<Thread> waiters, int expected) throws InterruptedException {

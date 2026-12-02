@@ -47,7 +47,7 @@ class RepairQueryTimeoutUnitTest {
     void setUp() {
         primary = mock(MongoTemplate.class);
         secondary = mock(MongoTemplate.class);
-        ChatCacheRepairProperties properties = new ChatCacheRepairProperties(QUERY_TIMEOUT);
+        ChatCacheRepairProperties properties = new ChatCacheRepairProperties(QUERY_TIMEOUT, Duration.ofSeconds(1));
 
         rooms = new MongoChatRoomRepositoryImpl(primary, secondary, mock(Clock.class), properties);
         memberships = new MongoChatRoomMembershipRepositoryImpl(primary, properties);

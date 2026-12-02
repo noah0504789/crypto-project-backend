@@ -54,7 +54,7 @@ public final class MongoChatPersistenceExceptionTranslator {
     }
 
     /** 공통 일시 장애 판정에 Mongo 트랜잭션 실패와 조회 시간 제한(maxTime) 초과를 더한다. */
-    private static boolean isTemporaryFailure(Throwable t) {
+    public static boolean isTemporaryFailure(Throwable t) {
         return TransientPersistenceFailures.isTransient(t)
                 || hasCause(t, MongoTransactionException.class)
                 || hasCause(t, MongoExecutionTimeoutException.class);

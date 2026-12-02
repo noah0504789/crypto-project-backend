@@ -70,7 +70,7 @@ public class TestMongoConfig {
 
     @Bean
     public ChatCacheRepairProperties chatCacheRepairProperties() {
-        return new ChatCacheRepairProperties(Duration.ofMillis(400));
+        return new ChatCacheRepairProperties(Duration.ofMillis(400), Duration.ofSeconds(1));
     }
 
     @Primary

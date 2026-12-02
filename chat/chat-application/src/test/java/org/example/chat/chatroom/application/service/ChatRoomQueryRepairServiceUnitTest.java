@@ -8,6 +8,7 @@ import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
+import org.example.chat.cache.application.exception.ChatCacheRepairUnavailableException;
 import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.chatroom.application.properties.MyChatRoomProperties;
 import org.example.chat.chatroom.application.service.result.MyChatRoomState;
@@ -205,6 +206,23 @@ class ChatRoomQueryRepairServiceUnitTest {
 
             verify(cache).warmUp(room);
             verify(cache, never()).warmUp(room2);
+        }
+
+        @Test
+        @DisplayName("방 하나라도 repair 일시 장애면 일부가 빠진 목록 대신 예외를 올린다")
+        void should_propagate_unavailable_instead_of_partial_list() {
+            // given
+            ChatCacheRepairUnavailableException unavailable =
+                    new ChatCacheRepairUnavailableException("chatroom:findById:slow-room", 1L, new RuntimeException());
+
+            when(cacheRepair.repair(eq("chatroom:findById:room-1"), any()))
+                    .thenReturn(room);
+            when(cacheRepair.repair(eq("chatroom:findById:slow-room"), any()))
+                    .thenThrow(unavailable);
+
+            // when & then
+            assertThatThrownBy(() -> sut.repairRoomsByIds(List.of("room-1", "slow-room")))
+                    .isSameAs(unavailable);
         }
 
         @Test
