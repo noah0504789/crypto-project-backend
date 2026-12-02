@@ -3,6 +3,7 @@ package org.example.chat.infra.cache;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.example.chat.cache.application.port.out.CacheRepairPort;
+import org.example.common.exception.DistributedLockInterruptedException;
 import org.example.common.redisson.lock.DistributedLockAttempt;
 import org.example.common.redisson.lock.DistributedLockExecutor;
 import org.example.common.redisson.lock.DistributedLockPolicy;
@@ -21,6 +22,7 @@ public class TwoStageCacheRepairAdapter implements CacheRepairPort {
     private final SingleFlight singleFlight;
     private final DistributedLockExecutor distributedLockExecutor;
     private final Map<DistributedLockAttempt.Outcome, Counter> counters;
+    private final Counter interruptedCounter;
 
     public TwoStageCacheRepairAdapter(
             SingleFlight singleFlight,
@@ -33,6 +35,7 @@ public class TwoStageCacheRepairAdapter implements CacheRepairPort {
         this.counters.put(DistributedLockAttempt.Outcome.ACQUIRED, counter(registry, "lock_acquired"));
         this.counters.put(DistributedLockAttempt.Outcome.CONTENDED, counter(registry, "lock_contended_proceed"));
         this.counters.put(DistributedLockAttempt.Outcome.ERROR, counter(registry, "lock_error_proceed"));
+        this.interruptedCounter = counter(registry, "lock_interrupted");
     }
 
     @Override
@@ -41,8 +44,13 @@ public class TwoStageCacheRepairAdapter implements CacheRepairPort {
     }
 
     private <T> T repairAcrossInstances(String key, Supplier<T> recheckAndLoad) {
-        DistributedLockAttempt<T> attempt =
-                distributedLockExecutor.tryExecute(key, recheckAndLoad, DistributedLockPolicy.CACHE_REPAIR);
+        DistributedLockAttempt<T> attempt;
+        try {
+            attempt = distributedLockExecutor.tryExecute(key, recheckAndLoad, DistributedLockPolicy.CACHE_REPAIR);
+        } catch (DistributedLockInterruptedException e) {
+            interruptedCounter.increment();
+            throw e;
+        }
         counters.get(attempt.outcome()).increment();
 
         if (attempt.isAcquired()) {

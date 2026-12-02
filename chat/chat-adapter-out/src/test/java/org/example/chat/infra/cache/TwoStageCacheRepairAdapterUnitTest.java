@@ -1,6 +1,7 @@
 package org.example.chat.infra.cache;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.example.common.exception.DistributedLockInterruptedException;
 import org.example.common.redisson.lock.DistributedLockAttempt;
 import org.example.common.redisson.lock.DistributedLockExecutor;
 import org.example.common.redisson.lock.DistributedLockPolicy;
@@ -21,6 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
@@ -95,6 +97,21 @@ class TwoStageCacheRepairAdapterUnitTest {
         assertThat(result).isEqualTo("loaded");
         assertThat(loads).hasValue(1);
         assertThat(count("lock_error_proceed")).isEqualTo(1.0);
+    }
+
+    @Test
+    @DisplayName("락 대기 중 인터럽트되면 진행하지 않고 예외를 전파하며 lock_interrupted 를 센다")
+    void interruptedIsCountedAndPropagated() {
+        // given
+        DistributedLockInterruptedException interrupted =
+                new DistributedLockInterruptedException(KEY, new InterruptedException());
+        given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
+                .willThrow(interrupted);
+
+        // when & then
+        assertThatThrownBy(() -> sut.repair(KEY, recheckAndLoad)).isSameAs(interrupted);
+        assertThat(loads).hasValue(0);
+        assertThat(count("lock_interrupted")).isEqualTo(1.0);
     }
 
     @Test
