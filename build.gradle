@@ -24,6 +24,24 @@ subprojects {
     }
 }
 
+allprojects {
+    tasks.register('resolveDependencies') {
+        group = 'build setup'
+        description = 'Downloads external dependencies of every resolvable configuration without compiling'
+
+        doLast {
+            project.configurations
+                    .findAll { it.canBeResolved }
+                    .each { configuration ->
+                        configuration.incoming.artifactView {
+                            lenient = true
+                            componentFilter { it instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                        }.files.files
+                    }
+        }
+    }
+}
+
 tasks.register('installGitHooks', Exec) {
     group = 'verification'
     description = 'Configures this clone to use the versioned Git hooks in .githooks'
