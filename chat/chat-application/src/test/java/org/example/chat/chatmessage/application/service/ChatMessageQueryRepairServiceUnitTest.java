@@ -1,9 +1,9 @@
 package org.example.chat.chatmessage.application.service;
 
 import org.example.chat.chatmessage.application.service.query.ListChatMessagesQuery;
+import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
-import org.example.chat.chatmessage.application.port.out.ChatMessageRepairLockPort;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -33,7 +33,7 @@ class ChatMessageQueryRepairServiceUnitTest {
     private ChatMessagePersistencePort persistence;
 
     @Mock
-    private ChatMessageRepairLockPort repairLock;
+    private CacheRepairPort cacheRepair;
 
     private ChatMessageQueryRepairService sut;
 
@@ -49,9 +49,9 @@ class ChatMessageQueryRepairServiceUnitTest {
 
     @BeforeEach
     void setUp() {
-        sut = new ChatMessageQueryRepairService(cache, persistence, repairLock);
+        sut = new ChatMessageQueryRepairService(cache, persistence, cacheRepair);
 
-        given(repairLock.executeWithLock(
+        given(cacheRepair.repair(
                 anyString(),
                 any()
         )).willAnswer(invocation -> {
@@ -92,7 +92,7 @@ class ChatMessageQueryRepairServiceUnitTest {
             verify(persistence, never()).listLatestMessages(anyString(), anyInt());
             verify(cache, never()).warmUpList(anyList(), anyString());
 
-            verify(repairLock).executeWithLock(
+            verify(cacheRepair).repair(
                     eq("chatmessage:listLatest:" + roomId + ":" + limit),
                     any()
             );
@@ -208,7 +208,7 @@ class ChatMessageQueryRepairServiceUnitTest {
             verify(persistence, never()).listMessagesBefore(anyString(), anyString(), anyLong(), anyInt());
             verify(cache, never()).warmUpList(anyList(), anyString());
 
-            verify(repairLock).executeWithLock(
+            verify(cacheRepair).repair(
                     eq("chatmessage:listPrev:" + roomId + ":" + lastId + ":" + lastCreatedAtMillis + ":" + limit),
                     any()
             );
@@ -321,7 +321,7 @@ class ChatMessageQueryRepairServiceUnitTest {
             verify(cache).listMessagesBefore(roomId, lastId, 0L, limit);
             verify(persistence).listMessagesBefore(roomId, lastId, 0L, limit);
 
-            verify(repairLock).executeWithLock(
+            verify(cacheRepair).repair(
                     eq("chatmessage:listPrev:" + roomId + ":" + lastId + ":0:" + limit),
                     any()
             );

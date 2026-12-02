@@ -8,7 +8,7 @@ import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
-import org.example.common.util.singleflight.SingleFlight;
+import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.chatroom.application.properties.MyChatRoomProperties;
 import org.example.chat.chatroom.application.service.result.MyChatRoomState;
 import org.example.chat.chatroom.domain.service.MyChatRoomScoreCalculator;
@@ -42,14 +42,14 @@ class ChatRoomQueryRepairServiceUnitTest {
     private ChatRoomPersistencePort persistence;
 
     @Mock
-    private SingleFlight singleFlight;
+    private CacheRepairPort cacheRepair;
 
     private ChatRoomQueryRepairService sut;
 
 
     @BeforeEach
     void setUp() {
-        sut = new ChatRoomQueryRepairService(cache, persistence, MY_CHAT_ROOM_PROPERTIES, singleFlight);
+        sut = new ChatRoomQueryRepairService(cache, persistence, MY_CHAT_ROOM_PROPERTIES, cacheRepair);
     }
 
     @Mock
@@ -77,7 +77,7 @@ class ChatRoomQueryRepairServiceUnitTest {
             // then
             assertThat(result).isSameAs(room);
 
-            verify(singleFlight).execute(
+            verify(cacheRepair).repair(
                     anyString(),
                     any()
             );
@@ -216,7 +216,7 @@ class ChatRoomQueryRepairServiceUnitTest {
             // then
             assertThat(result).isEmpty();
 
-            verify(singleFlight, never()).execute(anyString(), any());
+            verify(cacheRepair, never()).repair(anyString(), any());
         }
 
         @Test
@@ -228,7 +228,7 @@ class ChatRoomQueryRepairServiceUnitTest {
             // then
             assertThat(result).isEmpty();
 
-            verify(singleFlight, never()).execute(anyString(), any());
+            verify(cacheRepair, never()).repair(anyString(), any());
         }
     }
 
@@ -486,7 +486,7 @@ class ChatRoomQueryRepairServiceUnitTest {
                     cache,
                     persistence,
                     new MyChatRoomProperties(1),
-                    singleFlight
+                    cacheRepair
             );
             givenLockExecutorRunsSupplier();
             when(room2.lastMsgCreatedAtMs()).thenReturn(2_000L);
@@ -629,7 +629,7 @@ class ChatRoomQueryRepairServiceUnitTest {
     }
 
     private void givenLockExecutorRunsSupplier() {
-        when(singleFlight.execute(
+        when(cacheRepair.repair(
                 anyString(),
                 any()
         )).thenAnswer(invocation -> {

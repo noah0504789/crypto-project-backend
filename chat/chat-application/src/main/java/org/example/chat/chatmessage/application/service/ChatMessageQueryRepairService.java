@@ -2,9 +2,9 @@ package org.example.chat.chatmessage.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
-import org.example.chat.chatmessage.application.port.out.ChatMessageRepairLockPort;
 import org.example.chat.chatmessage.application.service.query.ListChatMessagesQuery;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.springframework.stereotype.Service;
@@ -19,10 +19,10 @@ public class ChatMessageQueryRepairService {
 
     private final ChatMessageCachePort cache;
     private final ChatMessagePersistencePort persistence;
-    private final ChatMessageRepairLockPort repairLock;
+    private final CacheRepairPort cacheRepair;
 
     public List<ChatMessage> repairLatest(String roomId, int limit) {
-        return repairLock.executeWithLock(
+        return cacheRepair.repair(
                 "chatmessage:listLatest:" + roomId + ":" + limit,
                 () -> repairCachedMessages(
                         cache.listLatestMessages(roomId, limit),
@@ -32,7 +32,7 @@ public class ChatMessageQueryRepairService {
     }
 
     public List<ChatMessage> repairPrev(ListChatMessagesQuery query) {
-        return repairLock.executeWithLock(
+        return cacheRepair.repair(
                 "chatmessage:listPrev:" + query.roomId() + ":" + query.lastMsgId() + ":" + query.cursorCreatedAtMs() + ":" + query.limit(),
                 () -> repairCachedMessages(
                         cache.listMessagesBefore(query.roomId(), query.lastMsgId(), query.cursorCreatedAtMs(), query.limit()),

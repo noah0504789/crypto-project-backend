@@ -2,6 +2,7 @@ package org.example.chat.chatroom.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.chatroom.application.service.query.ListMyChatRoomsQuery;
 import org.example.chat.chatroom.application.service.query.ListPopularChatRoomsQuery;
 import org.example.chat.chatroom.application.service.result.ChatRoomCacheLookupResult;
@@ -13,7 +14,6 @@ import org.example.chat.chatroom.domain.service.MyChatRoomScoreCalculator;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
-import org.example.common.util.singleflight.SingleFlight;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -30,10 +30,10 @@ public class ChatRoomQueryRepairService {
     private final ChatRoomCachePort cache;
     private final ChatRoomPersistencePort persistence;
     private final MyChatRoomProperties myChatRoomProperties;
-    private final SingleFlight singleFlight;
+    private final CacheRepairPort cacheRepair;
 
     public ChatRoom repairRoom(String roomId) {
-        return singleFlight.execute(
+        return cacheRepair.repair(
                 "chatroom:findById:" + roomId,
                 () -> cache.findById(roomId)
                         .orElseGet(() -> loadRoomAndWarmUp(roomId))
@@ -52,7 +52,7 @@ public class ChatRoomQueryRepairService {
     }
 
     public List<ChatRoom> repairPopularRooms(ChatRoomCategory category, int limit) {
-        return singleFlight.execute(
+        return cacheRepair.repair(
                 "chatroom:listMostPopular:" + category.name() + ":" + limit,
                 () -> repairCachedRooms(
                         cache.listPopularRooms(category, limit),
@@ -63,7 +63,7 @@ public class ChatRoomQueryRepairService {
     }
 
     public List<ChatRoom> repairPopularRoomsAfter(ListPopularChatRoomsQuery query) {
-        return singleFlight.execute(
+        return cacheRepair.repair(
                 "chatroom:listNextPopular:" + query.category().name() + ":" + query.lastRoomId() + ":" + query.lastPopularity() + ":" + query.limit(),
                 () -> repairCachedRooms(
                         cache.listPopularRoomsAfter(query.category(), query.lastRoomId(), query.lastPopularity(), query.limit()),
@@ -74,7 +74,7 @@ public class ChatRoomQueryRepairService {
     }
 
     public List<ChatRoom> repairMyRooms(String memberId, int limit) {
-        return singleFlight.execute(
+        return cacheRepair.repair(
                 "chatroom:listLatestActive:" + memberId + ":" + limit,
                 () -> repairCachedRooms(
                         cache.listLatestActiveRooms(memberId, limit),
@@ -85,7 +85,7 @@ public class ChatRoomQueryRepairService {
     }
 
     public List<ChatRoom> repairMyRoomsBefore(ListMyChatRoomsQuery query, Long score) {
-        return singleFlight.execute(
+        return cacheRepair.repair(
                 "chatroom:listActiveBefore:" + query.memberId() + ":" + query.lastMsgId() + ":" + score + ":" + query.limit(),
                 () -> repairCachedRooms(
                         cache.listActiveRoomsBefore(query.memberId(), query.lastMsgId(), score, query.limit()),
