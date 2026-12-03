@@ -7,6 +7,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -74,6 +75,37 @@ class SingleFlightUnitTest {
         })).isInstanceOf(IllegalStateException.class).hasMessage("boom");
 
         // 예외 후에도 같은 key로 정상 실행 가능(정리됨).
+        assertThat(sut.execute("k", () -> "ok")).isEqualTo("ok");
+    }
+
+    @Test
+    @DisplayName("loader 가 Error 로 끝나도 기다리던 호출이 멈추지 않고 같은 Error 를 받는다")
+    void waiterReceivesErrorInsteadOfHanging() throws Exception {
+        StackOverflowError failure = new StackOverflowError("boom");
+        CountDownLatch ownerEntered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<String> owner = pool.submit(() -> sut.execute("k", () -> {
+                ownerEntered.countDown();
+                await(release);
+                throw failure;
+            }));
+
+            await(ownerEntered);
+
+            Future<String> follower = pool.submit(() -> sut.execute("k", () -> "follower"));
+
+            Thread.sleep(100);
+            release.countDown();
+
+            assertThatThrownBy(() -> owner.get(5, TimeUnit.SECONDS)).hasCause(failure);
+            assertThatThrownBy(() -> follower.get(5, TimeUnit.SECONDS)).hasCause(failure);
+        } finally {
+            pool.shutdownNow();
+        }
+
         assertThat(sut.execute("k", () -> "ok")).isEqualTo("ok");
     }
 

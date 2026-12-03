@@ -42,9 +42,10 @@ public class SingleFlight {
             T value = loader.get();
             mine.complete(value);
             return value;
-        } catch (RuntimeException e) {
-            mine.completeExceptionally(e);
-            throw e;
+        } catch (Throwable t) {
+            // Error 로 끝나도 결과를 채워야 기다리던 요청이 상한 없는 join() 에서 풀려난다.
+            mine.completeExceptionally(t);
+            throw t;
         } finally {
             inFlight.remove(key, mine);
         }
@@ -57,6 +58,9 @@ public class SingleFlight {
             Throwable cause = e.getCause();
             if (cause instanceof RuntimeException runtimeException) {
                 throw runtimeException;
+            }
+            if (cause instanceof Error error) {
+                throw error;
             }
             throw e;
         }
