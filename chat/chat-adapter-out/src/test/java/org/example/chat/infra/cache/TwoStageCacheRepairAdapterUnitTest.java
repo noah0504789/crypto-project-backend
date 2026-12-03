@@ -4,7 +4,6 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import com.mongodb.MongoExecutionTimeoutException;
 import org.example.chat.cache.application.exception.ChatCacheRepairUnavailableException;
 import org.example.chat.exception.TemporaryChatPersistenceException;
-import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.example.common.exception.DistributedLockInterruptedException;
 import org.example.common.redisson.lock.DistributedLockAttempt;
 import org.example.common.redisson.lock.DistributedLockExecutor;
@@ -15,7 +14,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.mongodb.UncategorizedMongoDbException;
 
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -55,12 +53,7 @@ class TwoStageCacheRepairAdapterUnitTest {
     void setUp() {
         distributedLockExecutor = mock(DistributedLockExecutor.class);
         registry = new SimpleMeterRegistry();
-        sut = new TwoStageCacheRepairAdapter(
-                new SingleFlight(),
-                distributedLockExecutor,
-                registry,
-                new ChatCacheRepairProperties(Duration.ofMillis(400), Duration.ofSeconds(1))
-        );
+        sut = new TwoStageCacheRepairAdapter(new SingleFlight(), distributedLockExecutor, registry);
     }
 
     @Test
@@ -127,7 +120,7 @@ class TwoStageCacheRepairAdapterUnitTest {
     }
 
     @Test
-    @DisplayName("조회가 시간 제한을 넘기면 Retry-After 를 실은 repair 일시 장애로 바꾼다")
+    @DisplayName("조회가 시간 제한을 넘기면 repair 일시 장애로 바꾼다")
     void queryTimeoutBecomesUnavailable() {
         // given
         UncategorizedMongoDbException timeout = new UncategorizedMongoDbException(
@@ -139,10 +132,8 @@ class TwoStageCacheRepairAdapterUnitTest {
 
         // when & then
         assertThatThrownBy(() -> sut.repair(KEY, recheckAndLoad))
-                .isInstanceOfSatisfying(ChatCacheRepairUnavailableException.class, e -> {
-                    assertThat(e.getRetryAfterSeconds()).isEqualTo(1L);
-                    assertThat(e).hasCause(timeout);
-                });
+                .isInstanceOf(ChatCacheRepairUnavailableException.class)
+                .hasCause(timeout);
     }
 
     @Test
@@ -167,7 +158,7 @@ class TwoStageCacheRepairAdapterUnitTest {
     void unavailableIsNotWrappedAgain() {
         // given
         ChatCacheRepairUnavailableException inner =
-                new ChatCacheRepairUnavailableException("inner", 1L, new RuntimeException());
+                new ChatCacheRepairUnavailableException("inner", new RuntimeException());
         given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
                 .willThrow(inner);
 

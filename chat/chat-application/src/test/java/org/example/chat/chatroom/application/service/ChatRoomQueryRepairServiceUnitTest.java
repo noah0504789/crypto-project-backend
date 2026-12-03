@@ -213,7 +213,7 @@ class ChatRoomQueryRepairServiceUnitTest {
         void should_propagate_unavailable_instead_of_partial_list() {
             // given
             ChatCacheRepairUnavailableException unavailable =
-                    new ChatCacheRepairUnavailableException("chatroom:findById:slow-room", 1L, new RuntimeException());
+                    new ChatCacheRepairUnavailableException("chatroom:findById:slow-room", new RuntimeException());
 
             when(cacheRepair.repair(eq("chatroom:findById:room-1"), any()))
                     .thenReturn(room);

@@ -6,7 +6,6 @@ import org.example.chat.cache.application.exception.ChatCacheRepairUnavailableEx
 import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.exception.TemporaryChatPersistenceException;
 import org.example.chat.infra.exception.MongoChatPersistenceExceptionTranslator;
-import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.example.common.exception.DistributedLockInterruptedException;
 import org.example.common.redisson.lock.DistributedLockAttempt;
 import org.example.common.redisson.lock.DistributedLockExecutor;
@@ -27,17 +26,14 @@ public class TwoStageCacheRepairAdapter implements CacheRepairPort {
     private final DistributedLockExecutor distributedLockExecutor;
     private final Map<DistributedLockAttempt.Outcome, Counter> counters;
     private final Counter interruptedCounter;
-    private final ChatCacheRepairProperties properties;
 
     public TwoStageCacheRepairAdapter(
             SingleFlight singleFlight,
             DistributedLockExecutor distributedLockExecutor,
-            MeterRegistry registry,
-            ChatCacheRepairProperties properties
+            MeterRegistry registry
     ) {
         this.singleFlight = singleFlight;
         this.distributedLockExecutor = distributedLockExecutor;
-        this.properties = properties;
         this.counters = new EnumMap<>(DistributedLockAttempt.Outcome.class);
         this.counters.put(DistributedLockAttempt.Outcome.ACQUIRED, counter(registry, "lock_acquired"));
         this.counters.put(DistributedLockAttempt.Outcome.CONTENDED, counter(registry, "lock_contended_proceed"));
@@ -53,7 +49,7 @@ public class TwoStageCacheRepairAdapter implements CacheRepairPort {
             throw e;
         } catch (RuntimeException e) {
             if (isTemporary(e)) {
-                throw new ChatCacheRepairUnavailableException(key, properties.retryAfterSeconds(), e);
+                throw new ChatCacheRepairUnavailableException(key, e);
             }
             throw e;
         }

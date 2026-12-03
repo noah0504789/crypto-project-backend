@@ -133,8 +133,6 @@ chat:
     # 캐시 miss repair 의 Mongo 쿼리 하나의 시간 제한(측정 전 임시값).
     # 3 × (이 값 + 커넥션 풀 대기 500ms)가 CACHE_REPAIR lease(3s)보다 짧아야 기동한다
     query-timeout: 400ms
-    # repair 일시 장애로 503 을 내릴 때 Retry-After
-    retry-after: 1s
   popular-room:
     # Redis 인기방 zset 에 담는 상위 방 개수
     index-size: 100

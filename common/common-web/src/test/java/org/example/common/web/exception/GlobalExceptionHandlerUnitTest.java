@@ -5,7 +5,6 @@ import org.example.common.exception.InfrastructureException;
 import org.example.common.exception.ServiceUnavailableException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
@@ -16,16 +15,15 @@ class GlobalExceptionHandlerUnitTest {
     private final GlobalExceptionHandler sut = new GlobalExceptionHandler();
 
     @Test
-    @DisplayName("일시 장애는 503 과 Retry-After 로 내린다")
+    @DisplayName("일시 장애는 503 으로 내린다")
     void serviceUnavailable() {
         // when
         ResponseEntity<ErrorResponse> response = sut.handleServiceUnavailableException(
-                new ServiceUnavailableException("repair failed", 1L, new RuntimeException("timeout"))
+                new ServiceUnavailableException("repair failed", new RuntimeException("timeout"))
         );
 
         // then
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
     }
 
     @Test
@@ -38,6 +36,5 @@ class GlobalExceptionHandlerUnitTest {
 
         // then
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
-        assertThat(response.getHeaders().containsKey(HttpHeaders.RETRY_AFTER)).isFalse();
     }
 }
