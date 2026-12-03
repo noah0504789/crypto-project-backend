@@ -8,7 +8,6 @@ import lombok.ToString;
 import org.bson.types.ObjectId;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
-import org.example.chat.chatroom.domain.service.ChatRoomPopularityCalculator;
 import org.springframework.data.annotation.PersistenceCreator;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.Indexed;
@@ -42,7 +41,7 @@ public class MongoChatRoom {
     private Long lastMsgSeq;
     private Instant lastMsgCreatedAt;
 
-    // 인기방 정렬 스코어(denormalized). ChatRoomPopularityCalculator 산식의 반올림 값으로,
+    // 인기방 정렬 스코어(denormalized). ChatRoom.popularity() 산식의 반올림 값으로,
     // ChatRoomPopularityScheduler가 주기적으로 재계산해 갱신한다(실시간 아님). 정렬/커서는 이 필드로.
     private Long popularity;
 
@@ -79,13 +78,9 @@ public class MongoChatRoom {
                 .memberIds(domain.getMemberIds())
                 .msgCnt(domain.getMsgCnt())
                 .lastMsgSeq(domain.getLastMsgSeq())
-                .popularity(popularityOf(domain))
+                .popularity(Math.round(domain.popularity()))
                 .createdAt(domain.getCreatedAt())
                 .build();
-    }
-
-    private static Long popularityOf(ChatRoom domain) {
-        return Math.round(ChatRoomPopularityCalculator.calculate(domain));
     }
 
     public ChatRoom toDomain() {

@@ -48,8 +48,6 @@ public class MongoChatRoomRepositoryImpl implements MongoChatRoomRepositoryCusto
         this.repairProperties = repairProperties;
     }
 
-    // TODO: Popularity Spec
-
     @Override
     public Optional<MongoChatRoom> findByIdAndDeletedFalseFromPrimary(ObjectId id) {
         Query query = new Query(
