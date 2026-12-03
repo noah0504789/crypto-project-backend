@@ -1,6 +1,7 @@
 package org.example.chat.infra.cache;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.example.common.exception.DistributedLockInterruptedException;
 import org.example.common.redisson.lock.DistributedLockAttempt;
 import org.example.common.redisson.lock.DistributedLockExecutor;
 import org.example.common.redisson.lock.DistributedLockPolicy;
@@ -9,14 +10,24 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 class TwoStageCacheRepairAdapterUnitTest {
@@ -89,6 +100,21 @@ class TwoStageCacheRepairAdapterUnitTest {
     }
 
     @Test
+    @DisplayName("락 대기 중 인터럽트되면 진행하지 않고 예외를 전파하며 lock_interrupted 를 센다")
+    void interruptedIsCountedAndPropagated() {
+        // given
+        DistributedLockInterruptedException interrupted =
+                new DistributedLockInterruptedException(KEY, new InterruptedException());
+        given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
+                .willThrow(interrupted);
+
+        // when & then
+        assertThatThrownBy(() -> sut.repair(KEY, recheckAndLoad)).isSameAs(interrupted);
+        assertThat(loads).hasValue(0);
+        assertThat(count("lock_interrupted")).isEqualTo(1.0);
+    }
+
+    @Test
     @DisplayName("락 시도에는 repair 키와 CACHE_REPAIR 정책을 그대로 넘긴다")
     void passesKeyAndPolicy() {
         // given
@@ -100,6 +126,66 @@ class TwoStageCacheRepairAdapterUnitTest {
 
         // then
         verify(distributedLockExecutor).tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR));
+    }
+
+    @Test
+    @DisplayName("같은 서버에 같은 키로 동시 요청이 몰려도 락 시도와 조회는 대표 1회뿐이고 모두 같은 값을 받는다")
+    void concurrentRequestsShareOneAttempt() throws Exception {
+        // given
+        int requests = 5;
+        CountDownLatch representativeEntered = new CountDownLatch(1);
+        CountDownLatch releaseRepresentative = new CountDownLatch(1);
+
+        given(distributedLockExecutor.tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR)))
+                .willAnswer(invocation -> {
+                    representativeEntered.countDown();
+                    releaseRepresentative.await(5, TimeUnit.SECONDS);
+                    Supplier<String> supplier = invocation.getArgument(1);
+                    return DistributedLockAttempt.acquired(supplier.get());
+                });
+
+        ExecutorService pool = Executors.newFixedThreadPool(requests);
+        try {
+            List<Future<String>> results = new ArrayList<>();
+            results.add(pool.submit(() -> sut.repair(KEY, recheckAndLoad)));
+            assertThat(representativeEntered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            List<Thread> waiters = new CopyOnWriteArrayList<>();
+            for (int i = 1; i < requests; i++) {
+                results.add(pool.submit(() -> {
+                    waiters.add(Thread.currentThread());
+                    return sut.repair(KEY, recheckAndLoad);
+                }));
+            }
+            awaitAllWaiting(waiters, requests - 1);
+
+            // when
+            releaseRepresentative.countDown();
+
+            // then
+            for (Future<String> result : results) {
+                assertThat(result.get(5, TimeUnit.SECONDS)).isEqualTo("loaded");
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        verify(distributedLockExecutor, times(1)).tryExecute(eq(KEY), any(), eq(DistributedLockPolicy.CACHE_REPAIR));
+        assertThat(loads).hasValue(1);
+        assertThat(count("lock_acquired")).isEqualTo(1.0);
+    }
+
+    private void awaitAllWaiting(List<Thread> waiters, int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            boolean allWaiting = waiters.size() == expected
+                    && waiters.stream().allMatch(thread -> thread.getState() == Thread.State.WAITING);
+            if (allWaiting) {
+                return;
+            }
+            Thread.sleep(10);
+        }
+        throw new AssertionError("대기 요청이 대표의 결과를 기다리는 상태에 들어가지 않았다");
     }
 
     private double count(String path) {
