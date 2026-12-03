@@ -12,10 +12,6 @@ public enum GrpcFailureCode {
     RESOURCE_EXHAUSTED,
     UNKNOWN;
 
-    public boolean isRetryable() {
-        return this == UNAVAILABLE;
-    }
-
     public boolean isRecordable() {
         return this != UNKNOWN;
     }

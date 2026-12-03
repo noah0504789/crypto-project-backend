@@ -301,7 +301,7 @@ destination 상수는 `common-core/StompDestination`에서 관리한다.
 |---|---|---|
 | STOMP 입력 | `VALIDATION_ERROR`, `RATE_LIMIT_EXCEEDED`, `SERVER_ERROR` | 요청 검증 실패, 송신 제한, STOMP 처리 오류 |
 | gRPC 저장 | `NOT_FOUND`, `INVALID_ARGUMENT`, `FAILED_PRECONDITION` | 대상 없음, 잘못된 요청, 처리 조건 불충족 |
-| gRPC 저장 | `UNAVAILABLE` | 일시적으로 서비스에 닿을 수 없음. 정책상 재시도 가능 |
+| gRPC 저장 | `UNAVAILABLE` | 일시적으로 연결할 수 없음(서버 다운·연결 실패) |
 | gRPC 저장 | `INTERNAL`, `RESOURCE_EXHAUSTED` | 서버 내부 오류, 서버 자원 고갈 |
 | gRPC 저장 | `DEADLINE_EXCEEDED`, `CANCELLED` | 응답 시간 초과, 호출 취소. 시간 초과만 게이트웨이에서 보상 삭제 |
 | gRPC 저장 | `UNKNOWN` | 매핑되지 않은 상태 또는 분류할 수 없는 오류 |
