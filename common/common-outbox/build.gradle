@@ -10,4 +10,6 @@ dependencies {
     api(libs.jackson.annotations)
 
     implementation(libs.jackson.databind)
+
+    testImplementation project(':common:common-test')
 }
