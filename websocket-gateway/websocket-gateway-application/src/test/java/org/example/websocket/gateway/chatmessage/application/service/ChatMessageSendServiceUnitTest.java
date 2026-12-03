@@ -14,6 +14,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -120,24 +122,25 @@ class ChatMessageSendServiceUnitTest {
         verify(chatMessageAckPort, never()).success(any(), any());
     }
 
-    @Test
-    @DisplayName("save 중 CANCELLED 발생 시 save metric 기록, hardDelete 없이 실패 ACK를 전송한다")
-    void send_shouldRecordMetricAndSendFailureAck_whenSaveCancelled() {
+    @ParameterizedTest
+    @EnumSource(value = GrpcFailureCode.class, mode = EnumSource.Mode.EXCLUDE, names = {"DEADLINE_EXCEEDED", "UNKNOWN"})
+    @DisplayName("시간 초과 외의 알려진 저장 실패는 해당 코드로 기록하고 보상 없이 실패 ACK를 보낸다")
+    void send_shouldRecordCodeAndSendFailureAck_withoutCompensation(GrpcFailureCode code) {
         ChatMessageSendCommand command = command();
 
         when(chatMessageCommandPort.save(command))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.CANCELLED)));
+                .thenReturn(failedFuture(grpcException(code)));
 
         sut.send(command);
 
-        verify(chatMessageMetricsPort).recordSaveFailure(GrpcFailureCode.CANCELLED);
+        verify(chatMessageMetricsPort).recordSaveFailure(code);
 
         verify(chatMessageCommandPort, never()).hardDelete(any());
 
         verify(chatMessageAckPort).failure(
                 "writer-id",
                 "client-body-id",
-                GrpcFailureCode.CANCELLED.name()
+                code.name()
         );
 
         verify(chatMessageAckPort, never()).success(any(), any());
@@ -165,21 +168,22 @@ class ChatMessageSendServiceUnitTest {
         verify(chatMessageAckPort, never()).success(any(), any());
     }
 
-    @Test
-    @DisplayName("DEADLINE_EXCEEDED 보상 hardDelete 중 CANCELLED 발생 시 hardDelete metric을 기록한다")
-    void send_shouldRecordHardDeleteMetric_whenHardDeleteCancelled() {
+    @ParameterizedTest
+    @EnumSource(value = GrpcFailureCode.class, names = {"CANCELLED", "UNAVAILABLE", "INTERNAL"})
+    @DisplayName("보상 삭제 실패는 별도로 기록하고 ACK는 원래 저장 시간 초과를 알린다")
+    void send_shouldRecordHardDeleteFailure_withoutReplacingSaveFailure(GrpcFailureCode deleteFailure) {
         ChatMessageSendCommand command = command();
 
         when(chatMessageCommandPort.save(command))
                 .thenReturn(failedFuture(grpcException(GrpcFailureCode.DEADLINE_EXCEEDED)));
 
         when(chatMessageCommandPort.hardDelete(any()))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.CANCELLED)));
+                .thenReturn(failedFuture(grpcException(deleteFailure)));
 
         sut.send(command);
 
         verify(chatMessageMetricsPort).recordSaveFailure(GrpcFailureCode.DEADLINE_EXCEEDED);
-        verify(chatMessageMetricsPort).recordHardDeleteFailure(GrpcFailureCode.CANCELLED);
+        verify(chatMessageMetricsPort).recordHardDeleteFailure(deleteFailure);
 
         verify(chatMessageAckPort).failure(
                 "writer-id",

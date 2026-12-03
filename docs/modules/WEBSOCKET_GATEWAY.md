@@ -295,6 +295,19 @@ destination 상수는 `common-core/StompDestination`에서 관리한다.
 | outbound | `/user/queue/chat/badge` | `StompMyChatRoomBadgePayload`: `roomId`, `lastMsgContent`, `lastMsgCreatedAt` |
 | outbound | `/user/queue/notification` | `StompWebNotificationPayload`: `notificationId`, `type`, `title`, `body`, `createdAtMs`, `link`, `messageParts`, `data` |
 
+실패 ACK(`success=false`)의 `errorCode`는 문자열이다.
+
+| 발생 경로 | 코드 | 의미 |
+|---|---|---|
+| STOMP 입력 | `VALIDATION_ERROR`, `RATE_LIMIT_EXCEEDED`, `SERVER_ERROR` | 요청 검증 실패, 송신 제한, STOMP 처리 오류 |
+| gRPC 저장 | `NOT_FOUND`, `INVALID_ARGUMENT`, `FAILED_PRECONDITION` | 대상 없음, 잘못된 요청, 처리 조건 불충족 |
+| gRPC 저장 | `UNAVAILABLE` | 일시적으로 연결할 수 없음(서버 다운·연결 실패) |
+| gRPC 저장 | `INTERNAL`, `RESOURCE_EXHAUSTED` | 서버 내부 오류, 서버 자원 고갈 |
+| gRPC 저장 | `DEADLINE_EXCEEDED`, `CANCELLED` | 응답 시간 초과, 호출 취소. 시간 초과만 게이트웨이에서 보상 삭제 |
+| gRPC 저장 | `UNKNOWN` | 매핑되지 않은 상태 또는 분류할 수 없는 오류 |
+
+게이트웨이는 자동 재시도하지 않는다. 저장과 보상 삭제의 알려진 실패는 `ws.grpc.client.errors{target,method,code}`로 각각 기록한다. 보상 삭제 실패는 원래 저장 실패 ACK의 코드를 바꾸지 않는다.
+
 채팅 브로드캐스트는 단건 payload가 아니라 `messages[]`를 가진 봉투로 전송한다. 배열 순서는 서버가 받은 순서이며, 이 STOMP wire payload는 내부 Kafka `ChatMessageBroadcastEvent`와 다른 외부 표현이다.
 
 ### 8.4 destination별 전달 경로

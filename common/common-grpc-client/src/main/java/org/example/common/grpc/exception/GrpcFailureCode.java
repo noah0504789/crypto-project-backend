@@ -4,9 +4,15 @@ public enum GrpcFailureCode {
 
     DEADLINE_EXCEEDED,
     CANCELLED,
+    UNAVAILABLE,
+    NOT_FOUND,
+    INVALID_ARGUMENT,
+    FAILED_PRECONDITION,
+    INTERNAL,
+    RESOURCE_EXHAUSTED,
     UNKNOWN;
 
     public boolean isRecordable() {
-        return this == DEADLINE_EXCEEDED || this == CANCELLED;
+        return this != UNKNOWN;
     }
 }
