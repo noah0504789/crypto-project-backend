@@ -1,5 +1,6 @@
 package org.example.chat.chatroom.adapter.out.cache;
 
+import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.chatroom.application.service.result.ChatRoomCacheLookupResult;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
@@ -14,6 +15,9 @@ import org.example.common.redis.operation.StringRedisHashOperations;
 import org.example.common.redis.codec.RedisValueCodec;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.example.chat.exception.ChatCacheException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -24,6 +28,7 @@ import java.util.stream.Stream;
 
 import static org.example.common.enums.RedisKey.*;
 
+@Slf4j
 @Repository
 public class RedisChatRoomAdapter implements ChatRoomCachePort {
 
@@ -495,15 +500,19 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         }
     }
 
-    @CacheFailOpen
     private Optional<ChatMessage> findLastMessage(String roomId) {
         String infoKey = CHAT_MESSAGE_INFO.keyFor(roomId);
 
-        return registry.getMasterZSet(infoKey)
-                .reverseRange(0, 0)
-                .stream()
-                .findFirst()
-                .map(redisChatMessageCodec::read);
+        try {
+            return registry.getMasterZSet(infoKey)
+                    .reverseRange(0, 0)
+                    .stream()
+                    .findFirst()
+                    .map(redisChatMessageCodec::read);
+        } catch (RedisConnectionFailureException | RedisSystemException | QueryTimeoutException e) {
+            log.warn("[cache] latest message lookup failed. roomId={}", roomId, e);
+            return Optional.empty();
+        }
     }
 
     private ChatRoomCacheLookupResult lookupByOrderedIds(List<String> orderedIds) {
@@ -511,11 +520,10 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         List<String> misses = new ArrayList<>();
 
         for (String roomId : orderedIds) {
-            Optional<ChatRoom> chatRoom = findById(roomId);
-
-            if (chatRoom.isPresent()) {
-                hits.add(chatRoom.get());
-            } else {
+            try {
+                findById(roomId).ifPresentOrElse(hits::add, () -> misses.add(roomId));
+            } catch (RedisConnectionFailureException | RedisSystemException | QueryTimeoutException e) {
+                log.warn("[cache] room lookup failed. roomId={}", roomId, e);
                 misses.add(roomId);
             }
         }
