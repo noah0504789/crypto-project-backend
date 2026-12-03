@@ -5,6 +5,7 @@ import org.example.common.exception.ForbiddenException;
 import org.example.common.exception.InfrastructureException;
 import org.example.common.exception.InvalidRequestException;
 import org.example.common.exception.ResourceNotFoundException;
+import org.example.common.exception.ServiceUnavailableException;
 
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
@@ -97,6 +98,13 @@ public class GlobalExceptionHandler {
         log.warn("[rest] Method argument type mismatch: {}", e.getMessage());
         return ResponseEntity.badRequest()
                 .body(new ErrorResponse("파라미터 타입이 올바르지 않습니다: " + e.getName()));
+    }
+
+    @ExceptionHandler(ServiceUnavailableException.class)
+    public ResponseEntity<ErrorResponse> handleServiceUnavailableException(ServiceUnavailableException e) {
+        log.warn("[rest] Service temporarily unavailable: {}", e.getMessage(), e);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(new ErrorResponse("서비스 이용이 원활하지 않습니다. 잠시 후 다시 시도해주세요."));
     }
 
     @ExceptionHandler(InfrastructureException.class)

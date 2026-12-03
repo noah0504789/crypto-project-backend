@@ -385,7 +385,19 @@ sequenceDiagram
 - 락 대기 중 스레드가 인터럽트되면(서버 강제 종료 등) 진행하지 않고 예외로 끝내며 `lock_interrupted` 로 센다. 네 경로 합이 락 시도 횟수다.
 - 조회가 끝난 뒤 락 해제에서 Redis 오류가 나도 결과를 돌려준다(warn 로그). 못 푼 락은 `leaseTimeMs` 가 지나면 풀린다.
 - Redis 가 응답하지 않을 때 `tryLock` 이 Redisson 재시도(timeout 3s, 최대 4회)만큼 늘어지지 않게, 결과를 대기 예산 + 100ms 까지만 기다리고 오류로 처리한다. 그 뒤 늦게 잡힌 락은 바로 푼다.
-- 값은 측정 전 임시값이다. 예산이 repair 조회 시간보다 짧으면 다른 서버 대표가 기다리다 락 없이 진행해 조회가 다시 N회가 된다. 조회가 `leaseTimeMs`(3초)를 넘기면 락이 먼저 풀려 중복 조회가 생길 수 있다(확인 필요).
+- 값은 측정 전 임시값이다. 예산이 repair 조회 시간보다 짧으면 다른 서버 대표가 기다리다 락 없이 진행해 조회가 다시 N회가 된다. 조회가 `leaseTimeMs`(3초)를 넘기면 락이 먼저 풀리므로, repair 조회는 아래 시간 제한으로 lease 안에서 끊는다.
+
+### 조회 시간 제한과 503
+
+대표의 Mongo 조회가 늘어지면 SingleFlight 로 기다리는 요청도 같이 묶인다. 대표의 조회를 끊으면 대기 요청도 같은 예외를 받고 끝나므로, 대기 요청에 따로 타이머를 두지 않는다.
+
+- repair 가 부르는 조회(방 단건·인기방·커서·내 방 membership·방 목록, 최신 메시지 집계, 메시지 latest·prev)에 쿼리마다 `chat.cache-repair.query-timeout`(임시값 400ms, Mongo `maxTime`)을 건다. 전역 socket timeout 은 쓰기·다른 조회까지 바뀌어 쓰지 않는다.
+- repair 하나는 쿼리를 최대 3개 순서대로 실행하고(내 방 재생성: membership → 방 목록 → 최신 메시지 집계), `maxTime` 은 서버 실행 시간만 재므로 쿼리마다 커넥션 풀 대기(최대 500ms)가 더 붙는다. 그래서 `3 × (query-timeout + 500ms)` 가 `CACHE_REPAIR` lease(3s) 이상이면 `ChatCacheRepairProperties` 가 기동을 막는다. lease 를 지정하면 Redisson watchdog 이 꺼져, 조회 중 락이 풀리고 다른 서버 대표가 같은 조회를 하기 때문이다. 네트워크 왕복은 이 계산 밖이라 남는 300ms 가 그 여유다.
+- 목록 repair 에서 일부 방만 캐시에 없으면, 빠진 방을 방마다 2단 repair 로 다시 돌리지 않고 바깥 락 안에서 `listByIdsWithLatestMessage` 로 한 번에 읽는다. 방마다 락 왕복·대기가 붙으면 바깥 락을 쥔 시간과 대기 요청의 대기 시간이 빠진 방 수에 비례해 늘어나기 때문이다. 락 밖에서 부르는 `ChatRoomQueryService` 의 부분 miss 보충은 지금처럼 `repairRoomsByIds`(방마다 2단 repair)다.
+- 시간 초과(`MongoExecutionTimeoutException`)는 `MongoChatPersistenceExceptionTranslator` 에서 일시 장애다. `TwoStageCacheRepairAdapter` 는 일시 장애를 `ChatCacheRepairUnavailableException` 으로 바꾸고, `GlobalExceptionHandler` 가 503 으로 내린다. 대표가 시간 초과되면 결과를 기다리던 요청도 같은 원인으로 503 을 받는다. 다른 `InfrastructureException` 은 500 그대로다.
+- `repairRoomsByIds` 는 이 예외를 삼키지 않는다. 일부 방이 빠진 목록이 성공으로 나가지 않게 위로 올린다. 그 밖의 실패(방이 사라진 경우 등)는 지금처럼 그 방만 뺀다.
+- 시간 초과 때 Mongo 를 다시 부르거나(느린 DB 에 조회를 더 얹는다) 빈 결과로 대신하지 않는다("방 없음"은 틀린 데이터).
+- `findByIdWithLatestMessage` 는 이벤트·DLQ·projection 서비스도 함께 쓰므로 이 경로들의 방 단건 조회에도 같은 시간 제한이 걸린다. 번역은 바뀌지 않아 이 경로들의 예외 처리는 그대로다.
 
 ## 9. REST API 계약
 
@@ -405,6 +417,7 @@ sequenceDiagram
 | DELETE | `/api/v1/chat/room/{roomId}` | path `roomId` | 204 No Content |
 | GET | `/api/v1/chat/room/{roomId}/messages` | path `roomId`, `limit`(기본 20), 커서(`ChatMessageCursor`) | 200 `CursorPage<ChatMessageResponse>` |
 
+- GET 조회가 캐시 repair 일시 장애(조회 시간 초과 포함)로 끝나면 503, body 는 `ErrorResponse` 다(→ §8 조회 시간 제한과 503).
 - `X-User-Id`는 게이트웨이가 검증된 JWT의 `id` claim에서 주입(`common-core/HttpHeaderKey.USER_ID_VALUE`). 컨트롤러는 이 값을 그대로 신뢰한다.
 - **인가**: `create`는 인증된 사용자를 host로 방 생성(게이트웨이 `hasRole(USER)`), `update`/`delete`는 `X-User-Id` → `ChatRoom.validateHost`(소유자만), 메시지 목록 조회는 `ChatRoom.validateMember`(멤버만). **방 상세**(`GET /room/{roomId}`, `ChatRoomResponse`)는 방 레벨 공개 메타데이터(per-user 데이터 없음)라 멤버십 검사 없이 공개 열람이다 — 유저별 데이터는 `GET /room/{roomId}/me`(`MyChatRoomResponse`, `X-User-Id` 필수)로 분리돼 있다.
 - 검증 규칙(`ChatRoomCreateRequest`): `title` `@UniqueChatRoomTitle`+`@NotBlank`+`@Size(max=100)`, `description` `@NotBlank`+`@Size(max=2000)`, `category` `@NotNull`. 메시지는 `chat-bootstrap`이 아니라 `chat-service.yml`의 `spring.messages.basename: messages,common-validation-messages`.

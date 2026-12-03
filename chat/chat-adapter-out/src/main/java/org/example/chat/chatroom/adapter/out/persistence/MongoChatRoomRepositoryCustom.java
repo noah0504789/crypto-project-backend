@@ -8,7 +8,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.time.Instant;
 
+/** 캐시 repair 가 부르는 조회(FromPrimary·listByIds·listPopular*)는 {@code chat.cache-repair.query-timeout} 으로 끊는다. */
 public interface MongoChatRoomRepositoryCustom {
+
+    Optional<MongoChatRoom> findByIdAndDeletedFalseFromPrimary(ObjectId id);
 
     Optional<MongoChatRoom> findByIdAndDeletedFalseFromSecondary(ObjectId id);
 

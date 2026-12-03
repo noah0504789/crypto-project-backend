@@ -2,6 +2,7 @@ package org.example.chat.chatroom.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.example.chat.cache.application.exception.ChatCacheRepairUnavailableException;
 import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.chatroom.application.service.query.ListMyChatRoomsQuery;
 import org.example.chat.chatroom.application.service.query.ListPopularChatRoomsQuery;
@@ -108,7 +109,7 @@ public class ChatRoomQueryRepairService {
             return cached.hits();
         }
 
-        List<ChatRoom> repaired = repairRoomsByIds(cached.misses());
+        List<ChatRoom> repaired = loadRoomsAndWarmUp(cached.misses());
 
         return mergeRoomsByOriginalOrder(
                 cached.orderedIds(),
@@ -125,6 +126,11 @@ public class ChatRoomQueryRepairService {
         warmUpSafely(stored);
 
         return stored;
+    }
+
+    /** 바깥 목록 repair 가 이미 락을 쥐고 있으므로 빠진 방마다 2단 repair 를 다시 타지 않고 한 번에 읽는다. */
+    private List<ChatRoom> loadRoomsAndWarmUp(List<String> roomIds) {
+        return warmUpAndReturn(persistence.listByIdsWithLatestMessage(roomIds));
     }
 
     private List<ChatRoom> loadPopularRoomsAndWarmUp(ChatRoomCategory category, int limit) {
@@ -205,9 +211,12 @@ public class ChatRoomQueryRepairService {
         return rooms;
     }
 
+    /** 방 하나를 못 채우면 목록에서 빼되, 일시 장애는 일부가 빠진 목록을 성공으로 내보내지 않도록 위로 올린다. */
     private ChatRoom repairRoomSafely(String roomId) {
         try {
             return repairRoom(roomId);
+        } catch (ChatCacheRepairUnavailableException e) {
+            throw e;
         } catch (RuntimeException e) {
             log.warn(
                     "[chatroom cache partial repair skipped] roomId={}, reason={}",

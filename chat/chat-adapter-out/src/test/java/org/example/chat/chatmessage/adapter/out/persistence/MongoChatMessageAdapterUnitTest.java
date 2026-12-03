@@ -18,8 +18,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.TransientDataAccessResourceException;
-import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -70,7 +68,7 @@ class MongoChatMessageAdapterUnitTest {
     class ListLatestTest {
 
         @Test
-        @DisplayName("최신 메시지를 createdAt desc, _id desc 정렬로 조회한다")
+        @DisplayName("방의 최신 메시지를 limit 만큼 조회해 도메인으로 바꾼다")
         void listLatest() {
             // given
             int limit = 2;
@@ -78,7 +76,7 @@ class MongoChatMessageAdapterUnitTest {
             MongoChatMessage latest = mongoMessage(messageId3, CONTENT_3, time3);
             MongoChatMessage second = mongoMessage(messageId2, CONTENT_2, time2);
 
-            given(repository.findByRoomIdAndDeletedFalse(eq(roomId), any(Pageable.class)))
+            given(repository.listLatestMessages(eq(roomId), anyInt()))
                     .willReturn(List.of(latest, second));
 
             // when
@@ -92,26 +90,14 @@ class MongoChatMessageAdapterUnitTest {
             assertThat(result.get(0).getContent()).isEqualTo(CONTENT_3);
             assertThat(result.get(0).getCreatedAt()).isEqualTo(domainTime3);
 
-            ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
-
-            verify(repository).findByRoomIdAndDeletedFalse(eq(roomId), pageableCaptor.capture());
-
-            Pageable pageable = pageableCaptor.getValue();
-            assertThat(pageable.getPageNumber()).isEqualTo(0);
-            assertThat(pageable.getPageSize()).isEqualTo(limit);
-
-            Sort sort = pageable.getSort();
-            assertThat(sort.getOrderFor("createdAt")).isNotNull();
-            assertThat(Objects.requireNonNull(sort.getOrderFor("createdAt")).getDirection()).isEqualTo(Sort.Direction.DESC);
-            assertThat(sort.getOrderFor("_id")).isNotNull();
-            assertThat(Objects.requireNonNull(sort.getOrderFor("_id")).getDirection()).isEqualTo(Sort.Direction.DESC);
+            verify(repository).listLatestMessages(roomId, limit);
         }
 
         @Test
         @DisplayName("조회 결과가 없으면 빈 리스트를 반환한다")
         void listLatestEmpty() {
             // given
-            given(repository.findByRoomIdAndDeletedFalse(eq(roomId), any(Pageable.class)))
+            given(repository.listLatestMessages(eq(roomId), anyInt()))
                     .willReturn(List.of());
 
             // when
@@ -119,7 +105,7 @@ class MongoChatMessageAdapterUnitTest {
 
             // then
             assertThat(result).isEmpty();
-            verify(repository).findByRoomIdAndDeletedFalse(eq(roomId), any(Pageable.class));
+            verify(repository).listLatestMessages(eq(roomId), anyInt());
         }
 
         @Test
@@ -131,7 +117,7 @@ class MongoChatMessageAdapterUnitTest {
                     .hasMessageContaining("invalid ObjectId")
                     .hasMessageContaining("roomId");
 
-            verify(repository, never()).findByRoomIdAndDeletedFalse(any(), any(Pageable.class));
+            verify(repository, never()).listLatestMessages(any(), anyInt());
         }
 
         @Test
@@ -141,7 +127,7 @@ class MongoChatMessageAdapterUnitTest {
             TransientDataAccessResourceException exception =
                     new TransientDataAccessResourceException("temporary mongo failure");
 
-            given(repository.findByRoomIdAndDeletedFalse(eq(roomId), any(Pageable.class)))
+            given(repository.listLatestMessages(eq(roomId), anyInt()))
                     .willThrow(exception);
 
             // when & then
@@ -150,7 +136,7 @@ class MongoChatMessageAdapterUnitTest {
                     .hasMessageContaining("failed to list latest chat messages")
                     .hasCause(exception);
 
-            verify(repository).findByRoomIdAndDeletedFalse(eq(roomId), any(Pageable.class));
+            verify(repository).listLatestMessages(eq(roomId), anyInt());
         }
 
         @Test
@@ -159,7 +145,7 @@ class MongoChatMessageAdapterUnitTest {
             // given
             RuntimeException exception = new RuntimeException("unexpected mongo failure");
 
-            given(repository.findByRoomIdAndDeletedFalse(eq(roomId), any(Pageable.class)))
+            given(repository.listLatestMessages(eq(roomId), anyInt()))
                     .willThrow(exception);
 
             // when & then
@@ -169,7 +155,7 @@ class MongoChatMessageAdapterUnitTest {
                     .hasMessageContaining("failed to list latest chat messages")
                     .hasCause(exception);
 
-            verify(repository).findByRoomIdAndDeletedFalse(eq(roomId), any(Pageable.class));
+            verify(repository).listLatestMessages(eq(roomId), anyInt());
         }
     }
 

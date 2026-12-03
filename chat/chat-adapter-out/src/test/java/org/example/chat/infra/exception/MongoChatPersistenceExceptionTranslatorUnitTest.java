@@ -1,5 +1,6 @@
 package org.example.chat.infra.exception;
 
+import com.mongodb.MongoExecutionTimeoutException;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
 import org.example.chat.exception.ChatPersistenceException;
@@ -12,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.TransientDataAccessResourceException;
 import org.springframework.data.mongodb.MongoTransactionException;
+import org.springframework.data.mongodb.UncategorizedMongoDbException;
 
 import java.sql.SQLTransientConnectionException;
 import java.time.LocalDateTime;
@@ -41,6 +43,25 @@ class MongoChatPersistenceExceptionTranslatorUnitTest {
             assertThat(result)
                     .isInstanceOf(TemporaryChatPersistenceException.class)
                     .hasMessage(message)
+                    .hasCause(exception);
+        }
+
+        @Test
+        @DisplayName("조회 시간 제한(maxTime) 초과가 cause에 있으면 TemporaryChatPersistenceException으로 변환한다")
+        void translateMaxTimeExpired() {
+            // given
+            UncategorizedMongoDbException exception = new UncategorizedMongoDbException(
+                    "operation exceeded time limit",
+                    new MongoExecutionTimeoutException(50, "operation exceeded time limit")
+            );
+
+            // when
+            ChatPersistenceException result =
+                    MongoChatPersistenceExceptionTranslator.translate(message, exception);
+
+            // then
+            assertThat(result)
+                    .isInstanceOf(TemporaryChatPersistenceException.class)
                     .hasCause(exception);
         }
 

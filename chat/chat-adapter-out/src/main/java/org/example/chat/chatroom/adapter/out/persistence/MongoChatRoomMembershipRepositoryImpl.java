@@ -1,5 +1,6 @@
 package org.example.chat.chatroom.adapter.out.persistence;
 
+import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -12,11 +13,14 @@ import java.util.List;
 public class MongoChatRoomMembershipRepositoryImpl implements MongoChatRoomMembershipRepositoryCustom {
 
     private final MongoTemplate primaryMongoTemplate;
+    private final ChatCacheRepairProperties repairProperties;
 
     public MongoChatRoomMembershipRepositoryImpl(
-            @Qualifier("primaryMongoTemplate") MongoTemplate primaryMongoTemplate
+            @Qualifier("primaryMongoTemplate") MongoTemplate primaryMongoTemplate,
+            ChatCacheRepairProperties repairProperties
     ) {
         this.primaryMongoTemplate = primaryMongoTemplate;
+        this.repairProperties = repairProperties;
     }
 
     /**
@@ -26,7 +30,8 @@ public class MongoChatRoomMembershipRepositoryImpl implements MongoChatRoomMembe
     @Override
     public List<MongoChatRoomMembership> listMemberships(String memberId) {
         Query query = new Query(Criteria.where("memberId").is(memberId))
-                .withHint("my_rooms");
+                .withHint("my_rooms")
+                .maxTime(repairProperties.queryTimeout());
 
         return primaryMongoTemplate.find(query, MongoChatRoomMembership.class);
     }

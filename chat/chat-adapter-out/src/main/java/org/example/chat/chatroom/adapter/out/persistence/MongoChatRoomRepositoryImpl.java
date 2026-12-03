@@ -2,6 +2,7 @@ package org.example.chat.chatroom.adapter.out.persistence;
 
 import org.bson.types.ObjectId;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
+import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.example.common.time.Clock;
 import org.springframework.data.mongodb.MongoExpression;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -33,18 +34,33 @@ public class MongoChatRoomRepositoryImpl implements MongoChatRoomRepositoryCusto
     private final MongoTemplate primaryMongoTemplate;
     private final MongoTemplate secondaryMongoTemplate;
     private final Clock clock;
+    private final ChatCacheRepairProperties repairProperties;
 
     public MongoChatRoomRepositoryImpl(
             @Qualifier("primaryMongoTemplate") MongoTemplate primaryMongoTemplate,
             @Qualifier("secondaryMongoTemplate") MongoTemplate secondaryMongoTemplate,
-            Clock clock
+            Clock clock,
+            ChatCacheRepairProperties repairProperties
     ) {
         this.primaryMongoTemplate = primaryMongoTemplate;
         this.secondaryMongoTemplate = secondaryMongoTemplate;
         this.clock = clock;
+        this.repairProperties = repairProperties;
     }
 
     // TODO: Popularity Spec
+
+    @Override
+    public Optional<MongoChatRoom> findByIdAndDeletedFalseFromPrimary(ObjectId id) {
+        Query query = new Query(
+                Criteria.where("_id")
+                        .is(id)
+                        .and("deleted")
+                        .is(false)
+        ).maxTime(repairProperties.queryTimeout());
+
+        return Optional.ofNullable(primaryMongoTemplate.findOne(query, MongoChatRoom.class));
+    }
 
     @Override
     public Optional<MongoChatRoom> findByIdAndDeletedFalseFromSecondary(ObjectId id) {
@@ -78,7 +94,7 @@ public class MongoChatRoomRepositoryImpl implements MongoChatRoomRepositoryCusto
                         .in(ids)
                         .and("deleted")
                         .is(false)
-        );
+        ).maxTime(repairProperties.queryTimeout());
 
         return primaryMongoTemplate.find(query, MongoChatRoom.class);
     }
@@ -98,7 +114,8 @@ public class MongoChatRoomRepositoryImpl implements MongoChatRoomRepositoryCusto
                 .with(sortPopularityDesc().and(sortIdDesc()))
                 .skip(offset)
                 .limit(limit)
-                .withHint("idx_category_popularity");
+                .withHint("idx_category_popularity")
+                .maxTime(repairProperties.queryTimeout());
 
         return primaryMongoTemplate.find(query, MongoChatRoom.class);
     }
@@ -128,7 +145,8 @@ public class MongoChatRoomRepositoryImpl implements MongoChatRoomRepositoryCusto
         Query query = new Query(new Criteria().andOperator(base, cursor))
                 .with(sortPopularityDesc().and(sortIdDesc()))
                 .limit(limit)
-                .withHint("idx_category_popularity");
+                .withHint("idx_category_popularity")
+                .maxTime(repairProperties.queryTimeout());
 
         return secondaryMongoTemplate.find(query, MongoChatRoom.class);
     }

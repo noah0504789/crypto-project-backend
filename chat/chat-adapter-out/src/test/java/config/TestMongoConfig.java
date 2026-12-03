@@ -1,12 +1,14 @@
 package config;
 
 import com.mongodb.ReadPreference;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import org.example.chat.chatmessage.adapter.out.persistence.MongoChatMessageRepository;
 import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoomAdapter;
 import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoomMembershipRepository;
 import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoomRepository;
+import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.example.common.mongo.SnakeCaseFieldNamingStrategy;
 import org.example.common.time.Clock;
 import org.example.common.time.ServiceTimeConverter;
@@ -64,6 +66,11 @@ public class TestMongoConfig {
                 return NOW;
             }
         };
+    }
+
+    @Bean
+    public ChatCacheRepairProperties chatCacheRepairProperties() {
+        return new ChatCacheRepairProperties(Duration.ofMillis(400));
     }
 
     @Primary

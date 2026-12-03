@@ -2,7 +2,10 @@ package org.example.chat.infra.cache;
 
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import org.example.chat.cache.application.exception.ChatCacheRepairUnavailableException;
 import org.example.chat.cache.application.port.out.CacheRepairPort;
+import org.example.chat.exception.TemporaryChatPersistenceException;
+import org.example.chat.infra.exception.MongoChatPersistenceExceptionTranslator;
 import org.example.common.exception.DistributedLockInterruptedException;
 import org.example.common.redisson.lock.DistributedLockAttempt;
 import org.example.common.redisson.lock.DistributedLockExecutor;
@@ -40,7 +43,21 @@ public class TwoStageCacheRepairAdapter implements CacheRepairPort {
 
     @Override
     public <T> T repair(String key, Supplier<T> recheckAndLoad) {
-        return singleFlight.execute(key, () -> repairAcrossInstances(key, recheckAndLoad));
+        try {
+            return singleFlight.execute(key, () -> repairAcrossInstances(key, recheckAndLoad));
+        } catch (ChatCacheRepairUnavailableException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            if (isTemporary(e)) {
+                throw new ChatCacheRepairUnavailableException(key, e);
+            }
+            throw e;
+        }
+    }
+
+    private boolean isTemporary(RuntimeException e) {
+        return e instanceof TemporaryChatPersistenceException
+                || MongoChatPersistenceExceptionTranslator.isTemporaryFailure(e);
     }
 
     private <T> T repairAcrossInstances(String key, Supplier<T> recheckAndLoad) {

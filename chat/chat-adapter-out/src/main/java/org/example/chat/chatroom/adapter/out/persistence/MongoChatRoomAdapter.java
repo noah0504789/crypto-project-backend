@@ -39,6 +39,17 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
     }
 
     @Override
+    public List<ChatRoom> listByIdsWithLatestMessage(List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+
+        return attachLatestMessagesFromPrimary(
+                chatRoomRepository.listByIdsAndDeletedFalse(ids.stream().map(ObjectId::new).toList())
+        );
+    }
+
+    @Override
     public List<ChatRoom> listPopularRooms(ChatRoomCategory category, int limit) {
         List<MongoChatRoom> rooms = chatRoomRepository.listPopularRooms(category, 0, limit);
 
@@ -175,9 +186,9 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
     private Optional<ChatRoom> findByIdWithLatestMessageFromPrimary(String id) {
         ObjectId roomId = new ObjectId(id);
 
-        return chatRoomRepository.findByIdAndDeletedFalse(roomId)
+        return chatRoomRepository.findByIdAndDeletedFalseFromPrimary(roomId)
                 .map(room -> chatMessageRepository
-                        .findTopByRoomIdAndDeletedFalseOrderByCreatedAtDescIdDesc(roomId)
+                        .findLatestByRoomIdFromPrimary(roomId)
                         .map(latest -> room.toDomainWithLatest(
                                 latest.getId().toHexString(),
                                 latest.getContent(),

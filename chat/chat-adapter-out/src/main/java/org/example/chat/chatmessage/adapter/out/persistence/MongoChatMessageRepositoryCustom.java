@@ -7,7 +7,12 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+/** 캐시 repair 가 부르는 조회(FromPrimary·listLatest*·listMessagesBefore)는 {@code chat.cache-repair.query-timeout} 으로 끊는다. */
 public interface MongoChatMessageRepositoryCustom {
+
+    Optional<MongoChatMessage> findLatestByRoomIdFromPrimary(ObjectId roomId);
+
+    List<MongoChatMessage> listLatestMessages(ObjectId roomId, int limit);
 
     Optional<MongoChatMessage> findLatestMessageExcluding(String roomId, String excludedMsgId);
 

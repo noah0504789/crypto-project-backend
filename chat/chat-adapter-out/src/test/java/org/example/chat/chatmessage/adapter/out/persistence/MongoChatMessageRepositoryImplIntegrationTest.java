@@ -70,6 +70,38 @@ class MongoChatMessageRepositoryImplIntegrationTest {
     }
 
     @Nested
+    @DisplayName("listLatestMessages")
+    class ListLatestMessagesTest {
+
+        @Test
+        @DisplayName("삭제되지 않은 메시지를 createdAt desc, _id desc 로 limit 만큼 조회한다")
+        void listLatestMessages_shouldReturnLatestFirstWithinLimit() {
+            saveMessage(messageId1, roomId1, "first", time1, false);
+            saveMessage(messageId2, roomId1, "second", time2, false);
+            saveMessage(messageId3, roomId1, "same-time-lower-id", time3, false);
+            saveMessage(messageId4, roomId1, "same-time-higher-id", time3, false);
+            saveMessage(messageId5, roomId1, "deleted", time4, true);
+
+            List<MongoChatMessage> result = sut.listLatestMessages(roomId1, 3);
+
+            assertMessageIds(result, messageId4, messageId3, messageId2);
+        }
+
+        @Test
+        @DisplayName("findLatestByRoomIdFromPrimary 는 가장 최신 메시지 하나를 조회한다")
+        void findLatestByRoomIdFromPrimary_shouldReturnLatest() {
+            saveMessage(messageId1, roomId1, "old", time1, false);
+            saveMessage(messageId2, roomId1, "latest", time2, false);
+            saveMessage(messageId3, roomId2, "other-room", time3, false);
+
+            Optional<MongoChatMessage> result = sut.findLatestByRoomIdFromPrimary(roomId1);
+
+            assertThat(result).isPresent();
+            assertThat(result.orElseThrow().getId()).isEqualTo(messageId2);
+        }
+    }
+
+    @Nested
     @DisplayName("findLatestMessageExcluding")
     class FindLatestMessageExcludingTest {
 

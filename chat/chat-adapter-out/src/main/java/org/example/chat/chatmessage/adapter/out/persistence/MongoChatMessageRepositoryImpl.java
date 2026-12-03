@@ -2,10 +2,12 @@ package org.example.chat.chatmessage.adapter.out.persistence;
 
 import com.mongodb.client.result.DeleteResult;
 import org.bson.types.ObjectId;
+import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.Aggregation;
+import org.springframework.data.mongodb.core.aggregation.AggregationOptions;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.data.mongodb.core.query.Update;
@@ -21,13 +23,39 @@ public class MongoChatMessageRepositoryImpl implements MongoChatMessageRepositor
 
     private final MongoTemplate primaryMongoTemplate;
     private final MongoTemplate secondaryMongoTemplate;
+    private final ChatCacheRepairProperties repairProperties;
 
     public MongoChatMessageRepositoryImpl(
             @Qualifier("primaryMongoTemplate") MongoTemplate primaryMongoTemplate,
-            @Qualifier("secondaryMongoTemplate") MongoTemplate secondaryMongoTemplate
+            @Qualifier("secondaryMongoTemplate") MongoTemplate secondaryMongoTemplate,
+            ChatCacheRepairProperties repairProperties
     ) {
         this.primaryMongoTemplate = primaryMongoTemplate;
         this.secondaryMongoTemplate = secondaryMongoTemplate;
+        this.repairProperties = repairProperties;
+    }
+
+    @Override
+    public Optional<MongoChatMessage> findLatestByRoomIdFromPrimary(ObjectId roomId) {
+        return listLatestMessages(roomId, 1).stream().findFirst();
+    }
+
+    @Override
+    public List<MongoChatMessage> listLatestMessages(ObjectId roomId, int limit) {
+        Query query = new Query(
+                Criteria.where("roomId")
+                        .is(roomId)
+                        .and("deleted")
+                        .is(false)
+        )
+                .with(Sort.by(
+                        Sort.Order.desc("createdAt"),
+                        Sort.Order.desc("_id")
+                ))
+                .limit(limit)
+                .maxTime(repairProperties.queryTimeout());
+
+        return primaryMongoTemplate.find(query, MongoChatMessage.class);
     }
 
     @Override
@@ -119,7 +147,8 @@ public class MongoChatMessageRepositoryImpl implements MongoChatMessageRepositor
                         Sort.Order.desc("createdAt"),
                         Sort.Order.desc("_id")
                 ))
-                .limit(limit);
+                .limit(limit)
+                .maxTime(repairProperties.queryTimeout());
 
         return secondaryMongoTemplate.find(query, MongoChatMessage.class);
     }
@@ -165,7 +194,7 @@ public class MongoChatMessageRepositoryImpl implements MongoChatMessageRepositor
                         .first(Aggregation.ROOT)
                         .as("doc"),
                 Aggregation.replaceRoot("doc")
-        );
+        ).withOptions(AggregationOptions.builder().maxTime(repairProperties.queryTimeout()).build());
 
         return mongoTemplate.aggregate(
                 aggregation,

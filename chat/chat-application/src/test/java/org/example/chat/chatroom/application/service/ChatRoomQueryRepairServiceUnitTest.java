@@ -8,6 +8,7 @@ import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
+import org.example.chat.cache.application.exception.ChatCacheRepairUnavailableException;
 import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.chatroom.application.properties.MyChatRoomProperties;
 import org.example.chat.chatroom.application.service.result.MyChatRoomState;
@@ -208,6 +209,23 @@ class ChatRoomQueryRepairServiceUnitTest {
         }
 
         @Test
+        @DisplayName("방 하나라도 repair 일시 장애면 일부가 빠진 목록 대신 예외를 올린다")
+        void should_propagate_unavailable_instead_of_partial_list() {
+            // given
+            ChatCacheRepairUnavailableException unavailable =
+                    new ChatCacheRepairUnavailableException("chatroom:findById:slow-room", new RuntimeException());
+
+            when(cacheRepair.repair(eq("chatroom:findById:room-1"), any()))
+                    .thenReturn(room);
+            when(cacheRepair.repair(eq("chatroom:findById:slow-room"), any()))
+                    .thenThrow(unavailable);
+
+            // when & then
+            assertThatThrownBy(() -> sut.repairRoomsByIds(List.of("room-1", "slow-room")))
+                    .isSameAs(unavailable);
+        }
+
+        @Test
         @DisplayName("roomId 목록이 null이면 빈 목록을 반환한다")
         void should_return_empty_list_when_room_ids_is_null() {
             // when
@@ -281,7 +299,7 @@ class ChatRoomQueryRepairServiceUnitTest {
         }
 
         @Test
-        @DisplayName("부분 미스면 미스난 roomId만 복구하고 원래 순서대로 반환한다")
+        @DisplayName("부분 미스면 미스난 방만 락 안에서 한 번에 읽고 원래 순서대로 반환한다")
         void should_repair_only_missed_rooms_when_partially_misses() {
             // given
             givenLockExecutorRunsSupplier();
@@ -297,10 +315,8 @@ class ChatRoomQueryRepairServiceUnitTest {
 
             when(cache.listPopularRooms(ChatRoomCategory.FREE, 10))
                     .thenReturn(cached);
-            when(cache.findById("room-2"))
-                    .thenReturn(Optional.empty());
-            when(persistence.findByIdWithLatestMessage("room-2"))
-                    .thenReturn(Optional.of(room2));
+            when(persistence.listByIdsWithLatestMessage(List.of("room-2")))
+                    .thenReturn(List.of(room2));
 
             // when
             List<ChatRoom> result = sut.repairPopularRooms(ChatRoomCategory.FREE, 10);
@@ -309,8 +325,10 @@ class ChatRoomQueryRepairServiceUnitTest {
             assertThat(result).containsExactly(room, room2);
 
             verify(persistence, never()).listPopularRooms(any(), anyInt());
-            verify(persistence).findByIdWithLatestMessage("room-2");
-            verify(cache).warmUp(room2);
+            verify(persistence).listByIdsWithLatestMessage(List.of("room-2"));
+            verify(persistence, never()).findByIdWithLatestMessage(anyString());
+            verify(cache).warmUpList(List.of(room2));
+            verify(cacheRepair, times(1)).repair(anyString(), any());
         }
 
         @Test
@@ -389,7 +407,7 @@ class ChatRoomQueryRepairServiceUnitTest {
         }
 
         @Test
-        @DisplayName("부분 미스면 미스난 roomId만 복구하고 원래 순서대로 반환한다")
+        @DisplayName("부분 미스면 미스난 방만 락 안에서 한 번에 읽고 원래 순서대로 반환한다")
         void should_repair_only_missed_rooms_when_partially_misses() {
             // given
             givenLockExecutorRunsSupplier();
@@ -407,10 +425,8 @@ class ChatRoomQueryRepairServiceUnitTest {
 
             when(cache.listPopularRoomsAfter(ChatRoomCategory.FREE, "last-room", 100L, 10))
                     .thenReturn(cached);
-            when(cache.findById("room-2"))
-                    .thenReturn(Optional.empty());
-            when(persistence.findByIdWithLatestMessage("room-2"))
-                    .thenReturn(Optional.of(room2));
+            when(persistence.listByIdsWithLatestMessage(List.of("room-2")))
+                    .thenReturn(List.of(room2));
 
             // when
             List<ChatRoom> result = sut.repairPopularRoomsAfter(query);
@@ -419,8 +435,10 @@ class ChatRoomQueryRepairServiceUnitTest {
             assertThat(result).containsExactly(room, room2);
 
             verify(persistence, never()).listPopularRoomsAfter(any(), anyString(), anyLong(), anyInt());
-            verify(persistence).findByIdWithLatestMessage("room-2");
-            verify(cache).warmUp(room2);
+            verify(persistence).listByIdsWithLatestMessage(List.of("room-2"));
+            verify(persistence, never()).findByIdWithLatestMessage(anyString());
+            verify(cache).warmUpList(List.of(room2));
+            verify(cacheRepair, times(1)).repair(anyString(), any());
         }
     }
 
@@ -511,7 +529,7 @@ class ChatRoomQueryRepairServiceUnitTest {
         }
 
         @Test
-        @DisplayName("부분 미스면 미스난 roomId만 복구하고 원래 순서대로 반환한다")
+        @DisplayName("부분 미스면 미스난 방만 락 안에서 한 번에 읽고 원래 순서대로 반환한다")
         void should_repair_only_missed_rooms_when_partially_misses() {
             // given
             givenLockExecutorRunsSupplier();
@@ -527,10 +545,8 @@ class ChatRoomQueryRepairServiceUnitTest {
 
             when(cache.listLatestActiveRooms("member-1", 10))
                     .thenReturn(cached);
-            when(cache.findById("room-2"))
-                    .thenReturn(Optional.empty());
-            when(persistence.findByIdWithLatestMessage("room-2"))
-                    .thenReturn(Optional.of(room2));
+            when(persistence.listByIdsWithLatestMessage(List.of("room-2")))
+                    .thenReturn(List.of(room2));
 
             // when
             List<ChatRoom> result = sut.repairMyRooms("member-1", 10);
@@ -539,8 +555,10 @@ class ChatRoomQueryRepairServiceUnitTest {
             assertThat(result).containsExactly(room, room2);
 
             verify(persistence, never()).listMyRoomStates(anyString());
-            verify(persistence).findByIdWithLatestMessage("room-2");
-            verify(cache).warmUp(room2);
+            verify(persistence).listByIdsWithLatestMessage(List.of("room-2"));
+            verify(persistence, never()).findByIdWithLatestMessage(anyString());
+            verify(cache).warmUpList(List.of(room2));
+            verify(cacheRepair, times(1)).repair(anyString(), any());
         }
     }
 
@@ -581,7 +599,7 @@ class ChatRoomQueryRepairServiceUnitTest {
         }
 
         @Test
-        @DisplayName("부분 미스면 미스난 roomId만 복구하고 원래 순서대로 반환한다")
+        @DisplayName("부분 미스면 미스난 방만 락 안에서 한 번에 읽고 원래 순서대로 반환한다")
         void should_repair_only_missed_rooms_when_partially_misses() {
             // given
             givenLockExecutorRunsSupplier();
@@ -599,10 +617,8 @@ class ChatRoomQueryRepairServiceUnitTest {
 
             when(cache.listActiveRoomsBefore("member-1", "last-room", 1234L, 10))
                     .thenReturn(cached);
-            when(cache.findById("room-2"))
-                    .thenReturn(Optional.empty());
-            when(persistence.findByIdWithLatestMessage("room-2"))
-                    .thenReturn(Optional.of(room2));
+            when(persistence.listByIdsWithLatestMessage(List.of("room-2")))
+                    .thenReturn(List.of(room2));
 
             // when
             List<ChatRoom> result = sut.repairMyRoomsBefore(query, 1234L);
@@ -611,8 +627,10 @@ class ChatRoomQueryRepairServiceUnitTest {
             assertThat(result).containsExactly(room, room2);
 
             verify(persistence, never()).listMyRoomStates(anyString());
-            verify(persistence).findByIdWithLatestMessage("room-2");
-            verify(cache).warmUp(room2);
+            verify(persistence).listByIdsWithLatestMessage(List.of("room-2"));
+            verify(persistence, never()).findByIdWithLatestMessage(anyString());
+            verify(cache).warmUpList(List.of(room2));
+            verify(cacheRepair, times(1)).repair(anyString(), any());
         }
     }
 
