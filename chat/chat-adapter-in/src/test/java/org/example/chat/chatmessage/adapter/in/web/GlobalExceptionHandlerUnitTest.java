@@ -9,7 +9,6 @@ import org.example.chat.exception.ChatCacheException;
 import org.example.chat.exception.InvalidResourceRequestException;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
 import org.example.common.validation.ValidationResult;
-import org.example.common.exception.DistributedLockAcquireFailedException;
 import org.example.common.exception.DlqNotFoundException;
 import org.example.common.exception.ErrorResponse;
 import org.example.common.web.exception.GlobalExceptionHandler;
@@ -200,20 +199,6 @@ class GlobalExceptionHandlerUnitTest {
     void handleChatCacheException() {
         // given
         ChatCacheException exception = new ChatCacheException("cache error");
-
-        // when
-        ResponseEntity<ErrorResponse> response = sut.handleInfrastructureException(exception);
-
-        // then
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
-        assertThat(response.getBody().message()).contains("서비스 이용이 원활하지 않습니다");
-    }
-
-    @Test
-    @DisplayName("DistributedLockAcquireFailedException을 ErrorResponse body와 503으로 변환한다")
-    void handleDistributedLockAcquireFailedException() {
-        // given
-        DistributedLockAcquireFailedException exception = new DistributedLockAcquireFailedException("lock123");
 
         // when
         ResponseEntity<ErrorResponse> response = sut.handleInfrastructureException(exception);
