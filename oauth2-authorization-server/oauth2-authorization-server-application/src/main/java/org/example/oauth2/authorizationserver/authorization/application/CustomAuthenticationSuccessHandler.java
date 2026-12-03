@@ -6,7 +6,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.example.oauth2.authorizationserver.token.application.policy.RefreshTokenPolicy;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -37,18 +36,18 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
     private final Base64.Decoder base64UrlDecoder;
     private final HttpMessageConverter<OAuth2AccessTokenResponse> accessTokenResponseConverter;
     private final OAuth2AuthorizationService authorizationService;
-    private final RefreshTokenPolicy rotatingRefreshTokenPolicy;
+    private final RefreshTokenPolicy refreshTokenPolicy;
     private final ObjectMapper objectMapper;
 
     public CustomAuthenticationSuccessHandler(
             HttpMessageConverter<OAuth2AccessTokenResponse> accessTokenResponseConverter,
             OAuth2AuthorizationService authorizationService,
-            @Qualifier("rotatingRefreshTokenPolicy") RefreshTokenPolicy rotatingRefreshTokenPolicy,
+            RefreshTokenPolicy refreshTokenPolicy,
             ObjectMapper objectMapper) {
         this.base64UrlDecoder = Base64.getUrlDecoder();
         this.accessTokenResponseConverter = accessTokenResponseConverter;
         this.authorizationService = authorizationService;
-        this.rotatingRefreshTokenPolicy = rotatingRefreshTokenPolicy;
+        this.refreshTokenPolicy = refreshTokenPolicy;
         this.objectMapper = objectMapper;
     }
 
@@ -63,7 +62,7 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
         RegisteredClient registeredClient = tokenAuthentication.getRegisteredClient();
         OAuth2AccessToken accessToken = tokenAuthentication.getAccessToken();
         OAuth2RefreshToken refreshToken =
-                rotatingRefreshTokenPolicy.resolve(
+                refreshTokenPolicy.resolve(
                         request,
                         tokenAuthentication,
                         principal,
@@ -110,7 +109,7 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
             OAuth2RefreshToken refreshToken,
             Map<String, String> claims
     ) {
-        if (!rotatingRefreshTokenPolicy.shouldSave(request, tokenAuthentication)) {
+        if (!refreshTokenPolicy.shouldSave(request, tokenAuthentication)) {
             return;
         }
 
