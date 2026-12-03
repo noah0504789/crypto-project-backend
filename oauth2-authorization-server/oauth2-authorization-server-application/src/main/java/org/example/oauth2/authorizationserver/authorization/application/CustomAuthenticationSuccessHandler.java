@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.example.oauth2.authorizationserver.token.application.policy.RefreshTokenPolicy;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.converter.HttpMessageConverter;
 import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -42,7 +43,7 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
     public CustomAuthenticationSuccessHandler(
             HttpMessageConverter<OAuth2AccessTokenResponse> accessTokenResponseConverter,
             OAuth2AuthorizationService authorizationService,
-            RefreshTokenPolicy refreshTokenPolicy,
+            @Qualifier("rotatingRefreshTokenPolicy") RefreshTokenPolicy refreshTokenPolicy,
             ObjectMapper objectMapper) {
         this.base64UrlDecoder = Base64.getUrlDecoder();
         this.accessTokenResponseConverter = accessTokenResponseConverter;
