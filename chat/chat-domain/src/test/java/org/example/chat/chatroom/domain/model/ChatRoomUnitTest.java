@@ -251,12 +251,12 @@ class ChatRoomUnitTest {
     }
 
     @Nested
-    @DisplayName("getPopularity")
-    class GetPopularityTest {
+    @DisplayName("popularity")
+    class PopularityTest {
 
         @Test
         @DisplayName("msgCnt가 있으면 double 값으로 popularity를 반환한다")
-        void getPopularity_shouldReturnMsgCntAsDouble() {
+        void popularity_shouldReturnMsgCntAsDouble() {
             // given
             ChatRoom chatRoom = ChatRoom.rehydrate(
                     ROOM_ID,
@@ -266,7 +266,7 @@ class ChatRoomUnitTest {
                     category,
                     Set.of(HOST_ID),
                     15L,
-                    LocalDateTime.now()
+                    CREATED_AT
             );
 
             // when
@@ -277,8 +277,16 @@ class ChatRoomUnitTest {
         }
 
         @Test
+        @DisplayName("msgCnt가 0이면 popularity는 0이다")
+        void popularity_shouldReturnZero_whenMsgCntIsZero() {
+            ChatRoom chatRoom = ChatRoom.create(ROOM_ID, HOST_ID, "title", "description", category, CREATED_AT);
+
+            assertThat(chatRoom.popularity()).isZero();
+        }
+
+        @Test
         @DisplayName("msgCnt가 null이면 popularity는 0이다")
-        void getPopularity_shouldReturnZero_whenMsgCntIsNull() {
+        void popularity_shouldReturnZero_whenMsgCntIsNull() {
             // given
             ChatRoom chatRoom = ChatRoom.rehydrate(
                     ROOM_ID,
@@ -288,7 +296,7 @@ class ChatRoomUnitTest {
                     category,
                     Set.of(HOST_ID),
                     null,
-                    LocalDateTime.now()
+                    CREATED_AT
             );
 
             // when

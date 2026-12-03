@@ -5,7 +5,6 @@ import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.chatroom.domain.exception.ChatRoomAccessDeniedException;
 import org.example.chat.chatroom.domain.exception.ChatRoomHostMismatchException;
 import org.example.chat.chatroom.domain.exception.ChatRoomMembershipNotFoundException;
-import org.example.chat.chatroom.domain.service.ChatRoomPopularityCalculator;
 import org.example.common.time.ServiceTimeConverter;
 
 import java.time.Instant;
@@ -20,6 +19,8 @@ import java.util.Set;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class ChatRoom {
+
+    private static final double MSG_COUNT_WEIGHT = 1.0;
 
     private String id;
     private String hostId;
@@ -196,7 +197,8 @@ public class ChatRoom {
     }
 
     public Double popularity() {
-        return ChatRoomPopularityCalculator.calculate(this);
+        long count = msgCnt == null ? 0L : msgCnt;
+        return count * MSG_COUNT_WEIGHT;
     }
 
     public Set<String> getMemberIds() {

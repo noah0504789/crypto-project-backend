@@ -6,7 +6,6 @@ import org.example.chat.chatroom.application.service.result.ChatRoomCacheLookupR
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
-import org.example.chat.chatroom.domain.service.ChatRoomPopularityCalculator;
 import org.example.common.redis.failover.CacheFailOpen;
 import org.example.chat.infra.properties.ChatCacheProperties;
 import org.example.chat.infra.redis.RedisCollectionRegistry;
@@ -274,7 +273,7 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         List<String> args = new ArrayList<>();
         args.add(id);
         args.add(domain.getTitle());
-        args.add(String.valueOf(ChatRoomPopularityCalculator.calculate(domain)));
+        args.add(String.valueOf(domain.popularity()));
 
         List<String> infoArgs = toRoomInfoArgs(domain);
         args.add(String.valueOf(infoArgs.size() / 2));
@@ -304,7 +303,7 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
 
             args.add(id);
             args.add(domain.getTitle());
-            args.add(String.valueOf(ChatRoomPopularityCalculator.calculate(domain)));
+            args.add(String.valueOf(domain.popularity()));
 
             List<String> infoArgs = toRoomInfoArgs(domain);
             args.add(String.valueOf(infoArgs.size() / 2));
@@ -328,7 +327,7 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         args.add(String.valueOf(rooms.size()));
 
         for (ChatRoom room : rooms) {
-            args.add(String.valueOf(ChatRoomPopularityCalculator.calculate(room)));
+            args.add(String.valueOf(room.popularity()));
             args.add(room.getId());
         }
 
@@ -464,7 +463,7 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         args.add(id);
         args.add(oldTitle == null ? "" : oldTitle);
         args.add(chatRoom.getTitle());
-        args.add(ChatRoomPopularityCalculator.calculate(chatRoom)+"");
+        args.add(String.valueOf(chatRoom.popularity()));
 
         List<String> infoArgs = toRoomInfoArgs(chatRoom);
         args.add(String.valueOf(infoArgs.size() / 2));
