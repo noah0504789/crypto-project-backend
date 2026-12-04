@@ -3,7 +3,6 @@ package org.example.user.account.domain.model;
 import lombok.*;
 import org.example.common.time.ServiceTimeConverter;
 import org.example.user.account.domain.exception.UserAccessDeniedException;
-import org.example.user.role.domain.model.Role;
 import org.example.user.role.domain.model.RoleEnum;
 
 import java.time.Instant;
@@ -29,7 +28,7 @@ public class User {
     private String password;
 
     @Builder.Default
-    private Set<Role> roles = new HashSet<>();
+    private Set<RoleEnum> roles = new HashSet<>();
 
     protected LocalDateTime createdAt;
     protected LocalDateTime updatedAt;
@@ -61,7 +60,7 @@ public class User {
             String email,
             String nickname,
             String password,
-            Set<Role> roles,
+            Set<RoleEnum> roles,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {
@@ -83,35 +82,30 @@ public class User {
     }
 
     public List<String> getRoleNames() {
-        return roles.stream()
-                .map(role -> role.getName().getName())
+        return getRoles().stream()
+                .map(RoleEnum::getName)
                 .toList();
     }
 
-    public Set<Role> getRoles() {
+    public Set<RoleEnum> getRoles() {
         return roles == null ? Set.of() : Collections.unmodifiableSet(roles);
     }
 
-    public boolean hasRole(Role role) {
+    public boolean hasRole(RoleEnum role) {
         if (role == null || roles == null) {
             return false;
         }
 
-        return roles.stream()
-                .anyMatch(myRole -> myRole.getName() == role.getName());
+        return roles.contains(role);
     }
 
-    public void addRole(Role role) {
+    public void addRole(RoleEnum role) {
         if (role == null) {
             throw new IllegalArgumentException("role must not be null");
         }
 
         if (this.roles == null) {
             this.roles = new HashSet<>();
-        }
-
-        if (hasRole(role)) {
-            return;
         }
 
         this.roles.add(role);

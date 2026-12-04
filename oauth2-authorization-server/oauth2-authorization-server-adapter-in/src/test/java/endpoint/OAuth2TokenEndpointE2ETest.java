@@ -2,6 +2,8 @@ package endpoint;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Base64;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
@@ -15,6 +17,7 @@ import org.example.common.config.MessageConverterConfig;
 import org.example.oauth2.authorizationserver.adapter.in.config.SecurityFilterChainConfig;
 import org.example.oauth2.authorizationserver.adapter.in.config.TokenConfig;
 import org.example.common.enums.RedisKey;
+import org.example.contract.user.UserResponse;
 import org.example.common.properties.JwtProperties;
 import org.example.common.redis.operation.StringRedisHashOperations;
 import org.example.oauth2.authorizationserver.authorization.application.CustomAuthenticationSuccessHandler;
@@ -299,6 +302,26 @@ class OAuth2TokenEndpointE2ETest {
                         .param(OAuth2ParameterNames.REFRESH_TOKEN, OLD_REFRESH_TOKEN)
                 )
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("발급된 access token의 roles 클레임에 사용자 역할 문자열을 그대로 담는다")
+    void refreshTokenGrant_shouldPreserveRoleClaimValues() throws Exception {
+        given(userQueryService.findByEmail(EMAIL))
+                .willReturn(Optional.of(UserResponse.builder()
+                        .id("00000000-0000-0000-0000-000000000001")
+                        .roles(List.of("ROLE_USER", "ROLE_ADMIN"))
+                        .build()));
+        saveOldRefreshToken();
+
+        MvcResult result = performRefreshTokenGrant(OLD_REFRESH_TOKEN)
+                .andExpect(status().isOk())
+                .andReturn();
+
+        String accessToken = objectMapper.readTree(result.getResponse().getContentAsString()).get("access_token").asText();
+        byte[] payload = Base64.getUrlDecoder().decode(accessToken.split("[.]")[1]);
+        List<String> roles = objectMapper.convertValue(objectMapper.readTree(payload).get("roles"), new TypeReference<>() {});
+        assertThat(roles).containsExactly("ROLE_USER", "ROLE_ADMIN");
     }
 
     private void saveOldRefreshToken() {

@@ -8,10 +8,6 @@ import org.example.user.account.application.service.command.SignUpOauth2Command;
 import org.example.user.account.application.service.command.UpdateProfileCommand;
 import org.example.user.account.application.exception.UserNotFoundException;
 import org.example.user.account.domain.model.User;
-import org.example.user.role.application.port.out.RolePersistencePort;
-import org.example.user.role.application.exception.RoleNotFoundException;
-import org.example.user.role.domain.model.Role;
-import org.example.user.role.domain.model.RoleEnum;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,7 +21,6 @@ public class UserCommandService implements UserCommandUseCase {
     private static final String OAUTH2_NICKNAME_SUFFIX_SEPARATOR = "_";
 
     private final UserPersistencePort userRepository;
-    private final RolePersistencePort roleRepository;
     private final PasswordEncoder passwordEncoder;
 
     @Override
@@ -45,7 +40,6 @@ public class UserCommandService implements UserCommandUseCase {
     @Override
     @Transactional
     public User signUpOauth2(SignUpOauth2Command command) {
-        Role role = getDefaultRole();
         String nickname = resolveAvailableOauth2Nickname(command.nickname());
 
         User newUser = User.ofOAuth2(
@@ -54,7 +48,7 @@ public class UserCommandService implements UserCommandUseCase {
                 nickname
         );
 
-        newUser.addRole(role);
+        newUser.addRole(User.getDefaultRole());
 
         return userRepository.save(newUser);
     }
@@ -62,8 +56,6 @@ public class UserCommandService implements UserCommandUseCase {
     @Override
     @Transactional
     public User signUpLocal(SignUpLocalCommand command) {
-        Role role = getDefaultRole();
-
         String encodedPassword = passwordEncoder.encode(command.password());
 
         User newUser = User.ofLocal(
@@ -72,16 +64,9 @@ public class UserCommandService implements UserCommandUseCase {
                 encodedPassword
         );
 
-        newUser.addRole(role);
+        newUser.addRole(User.getDefaultRole());
 
         return userRepository.save(newUser);
-    }
-
-    private Role getDefaultRole() {
-        RoleEnum defaultRole = User.getDefaultRole();
-
-        return roleRepository.findByName(defaultRole)
-                .orElseThrow(() -> new RoleNotFoundException(defaultRole));
     }
 
     private String resolveAvailableOauth2Nickname(String nickname) {

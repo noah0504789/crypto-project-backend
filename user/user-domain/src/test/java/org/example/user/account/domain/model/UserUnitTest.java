@@ -2,7 +2,6 @@ package org.example.user.account.domain.model;
 
 import org.example.user.account.domain.exception.UserAccessDeniedException;
 import org.example.user.role.domain.model.RoleEnum;
-import org.example.user.role.domain.model.Role;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -103,7 +102,7 @@ class UserUnitTest {
     @DisplayName("addRole은 Role을 User에 추가한다")
     void addRole_addsRoleToUser() {
         // given
-        Role role = Role.ofName(RoleEnum.USER);
+        RoleEnum role = RoleEnum.USER;
 
         User user = User.ofOAuth2(
                 "oidc-sub",
@@ -128,7 +127,7 @@ class UserUnitTest {
         User user = User.ofOAuth2("oidc-sub", "noah@test.com", "noah");
 
         // when & then
-        assertThatThrownBy(() -> user.getRoles().add(Role.ofName(RoleEnum.USER)))
+        assertThatThrownBy(() -> user.getRoles().add(RoleEnum.USER))
                 .isInstanceOf(UnsupportedOperationException.class);
         assertThat(user.getRoles()).isEmpty();
     }
@@ -137,14 +136,14 @@ class UserUnitTest {
     @DisplayName("rehydrate는 전달받은 roles 컬렉션을 복사한다")
     void rehydrate_copiesRoles() {
         // given
-        Set<Role> roles = new HashSet<>();
-        roles.add(Role.ofName(RoleEnum.USER));
+        Set<RoleEnum> roles = new HashSet<>();
+        roles.add(RoleEnum.USER);
         User user = User.rehydrate(
                 1L, UUID.randomUUID(), "sub", "noah@test.com", "noah", null, roles, null, null
         );
 
         // when
-        roles.add(Role.ofName(RoleEnum.ADMIN));
+        roles.add(RoleEnum.ADMIN);
 
         // then
         assertThat(user.getRoleNames()).containsExactly(RoleEnum.USER.getName());
@@ -154,7 +153,7 @@ class UserUnitTest {
     @DisplayName("hasRole은 User가 해당 Role을 가지고 있으면 true를 반환한다")
     void hasRole_whenUserHasRole_returnsTrue() {
         // given
-        Role role = Role.ofName(RoleEnum.USER);
+        RoleEnum role = RoleEnum.USER;
 
         User user = User.ofLocal(
                 "noah@test.com",
@@ -175,8 +174,8 @@ class UserUnitTest {
     @DisplayName("hasRole은 User가 해당 Role을 가지고 있지 않으면 false를 반환한다")
     void hasRole_whenUserDoesNotHaveRole_returnsFalse() {
         // given
-        Role userRole = Role.ofName(RoleEnum.USER);
-        Role adminRole = Role.ofName(RoleEnum.ADMIN);
+        RoleEnum userRole = RoleEnum.USER;
+        RoleEnum adminRole = RoleEnum.ADMIN;
 
         User user = User.ofLocal(
                 "noah@test.com",
@@ -214,7 +213,7 @@ class UserUnitTest {
     @DisplayName("addRole은 이미 같은 Role이 있으면 중복 추가하지 않는다")
     void addRole_whenSameRoleAlreadyExists_doesNotAddDuplicate() {
         // given
-        Role role = Role.ofName(RoleEnum.USER);
+        RoleEnum role = RoleEnum.USER;
 
         User user = User.ofLocal(
                 "noah@test.com",
@@ -226,30 +225,6 @@ class UserUnitTest {
 
         // when
         user.addRole(role);
-
-        // then
-        assertThat(user.getRoles()).hasSize(1);
-        assertThat(user.getRoleNames())
-                .containsExactly(RoleEnum.USER.getName());
-    }
-
-    @Test
-    @DisplayName("addRole은 같은 이름의 Role이면 다른 객체여도 중복 추가하지 않는다")
-    void addRole_whenSameRoleNameAlreadyExists_doesNotAddDuplicate() {
-        // given
-        Role role1 = Role.ofName(RoleEnum.USER);
-        Role role2 = Role.ofName(RoleEnum.USER);
-
-        User user = User.ofLocal(
-                "noah@test.com",
-                "noah",
-                "encoded-password"
-        );
-
-        user.addRole(role1);
-
-        // when
-        user.addRole(role2);
 
         // then
         assertThat(user.getRoles()).hasSize(1);

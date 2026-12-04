@@ -7,7 +7,7 @@
 > - **재검증 조건**: 아래 중 하나라도 변경되면 이 문서를 다시 검증한다.
 >   - REST 경로(`git-config-repo/dynamic/user-service.yml`의 `api-path.user.*`) 또는 `UserController` 변경
 >   - gRPC 계약(`protobuf/src/main/proto/user/v1/user-service.proto`) 변경
->   - 도메인 모델(`User`, `Role`, `RoleEnum`) 변경
+>   - 도메인 모델(`User`, `RoleEnum`) 변경
 >   - 스키마(`user/user-bootstrap/.../sql/schema.sql`) 변경
 >   - 트랜잭션/데이터소스(`DataSourceConfig`, `UserQueryService`) 변경
 
@@ -37,10 +37,10 @@
 
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
-| `user-domain` | domain | `User`, `Role`, `RoleEnum` (프레임워크 비의존) | `common-core` |
+| `user-domain` | domain | `User`, `RoleEnum` (프레임워크 비의존) | `common-core` |
 | `user-application` | application | UseCase/Service, Port(in/out), Command, 검증, 예외 | `user-domain`(api), `common-jpa`, `spring-security-crypto` |
 | `user-adapter-in` | adapter-in | REST(`UserController`), gRPC(`GrpcUserService`), gRPC 예외 advice | `common-web`, `common-grpc-server`, `protobuf`, `user-application` |
-| `user-adapter-out` | adapter-out | JPA 영속성(`JpaUser*`, `JpaRole*`), infra config(DataSource, PasswordEncoder) | `common-id`, `common-jpa`, `user-application`, `spring-security-crypto` |
+| `user-adapter-out` | adapter-out | JPA 영속성(`JpaUser*`, `JpaRole*`), infra config(DataSource, PasswordEncoder) | `common-exception`, `common-id`, `common-jpa`, `user-application`, `spring-security-crypto` |
 | `user-bootstrap` | 실행 | `Main`, `application.yml`, `schema.sql`, messages | 위 4개 + config/eureka/bus/prometheus |
 | `user-client` | 클라이언트 | future stub 기반 gRPC 클라이언트(`UserClient`/`GrpcUserClient`) | `protobuf`, `common-grpc-client` |
 | `user-contract` | 계약 | 소비 서비스의 adapter가 매핑하는 application 응답 DTO(`contract.user.UserResponse`, record) | (없음) |
@@ -57,10 +57,8 @@
 | `UserCommandService` | `signUpLocal`/`signUpOauth2`/`updateProfile` (write, `@Transactional`) |
 | `UserQueryService` | `findByPublicId`/`findByEmailWithRoles` (`@Transactional(readOnly=true)`) |
 | `UserPersistencePort` | 영속성 아웃바운드 포트 |
-| `RolePersistencePort` | Role 조회 포트 |
 | `UniqueUserNicknameValidator` | 닉네임 중복 검증(`existsByNickname`) |
 | `JpaUserAdapter` | `UserPersistencePort` 구현, 도메인↔JPA 매핑 |
-| `JpaRoleAdapter` | `RolePersistencePort` 구현 |
 | `DataSourceConfig` | write/read Hikari + `ReplicationRoutingDataSource`(§10) |
 | `PasswordEncoderConfig` | `BCryptPasswordEncoder(5)` |
 | `GrpcUserClient` | `CompletableFuture<GrpcResponse>`를 제공하는 소비자용 gRPC 클라이언트(deadline 3500ms) |
@@ -103,15 +101,13 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 ## 8. 도메인 모델
 
 ### `User` (`User`)
-- 필드: `id`(내부 PK, Snowflake), `publicId`(UUID, 외부 식별자), `sub`(OAuth2 provider subject), `email`, `nickname`, `password`(로컬만), `roles: Set<Role>`, `createdAt`/`updatedAt`.
+- 필드: `id`(내부 PK, Snowflake), `publicId`(UUID, 외부 식별자), `sub`(OAuth2 provider subject), `email`, `nickname`, `password`(로컬만), `roles: Set<RoleEnum>`, `createdAt`/`updatedAt`.
 - 팩토리: `ofLocal(email,nickname,encodedPassword)`, `ofOAuth2(sub,email,nickname)`, `rehydrate(...)`(영속성 복원용).
 - 행위: `addRole`, `updateNickname`, `hasRole`, `getRoleNames`, `toInstant`(`ServiceZoneUtils.ZONE_ID` 기준), 정적 `getDefaultRole()=USER`.
-- `Permission` enum은 전체 주석 처리된 dead code다(현재 미사용).
 
-### `Role` / `RoleEnum`
-- `Role`: `{ id, RoleEnum name }`, 팩토리 `ofName`/`rehydrate`.
+### `RoleEnum`
 - `RoleEnum`: `USER`, `ADMIN`. `getName()`은 `RoleKey.PREFIX("ROLE_") + name` → `ROLE_USER`/`ROLE_ADMIN`.
-- 회원가입 시 항상 기본 role `USER`를 부여(`UserCommandService.getDefaultRole()` → `RolePersistencePort.findByName(USER)`, 없으면 `RoleNotFoundException`).
+- 회원가입 시 `User.getDefaultRole()`로 `USER` 값을 부여한다. `JpaUserAdapter.save`가 영속화할 때 역할 행을 조회하고, 행이 없으면 `RoleNotFoundException`을 던진다.
 
 ## 9. 영속성 · 스키마
 

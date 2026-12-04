@@ -3,7 +3,7 @@ package org.example.user.account.adapter.out;
 import org.example.user.account.domain.model.User;
 import org.example.user.role.adapter.out.JpaRole;
 import org.example.user.role.adapter.out.JpaRoleRepository;
-import org.example.user.role.domain.model.Role;
+import org.example.user.role.application.exception.RoleNotFoundException;
 import org.example.user.role.domain.model.RoleEnum;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,7 +51,7 @@ class JpaUserAdapterUnitTest {
                 "noah@test.com",
                 "updated-noah",
                 "encoded-password",
-                Set.of(Role.rehydrate(1L, RoleEnum.USER)),
+                Set.of(RoleEnum.USER),
                 null,
                 null
         );
@@ -73,10 +73,7 @@ class JpaUserAdapterUnitTest {
     @DisplayName("save(): User의 Role을 JpaRole로 변환해 저장하고 저장된 User를 반환한다")
     void save_persistsUserWithResolvedRoles() {
         // given
-        Role role = Role.rehydrate(
-                1L,
-                RoleEnum.USER
-        );
+        RoleEnum role = RoleEnum.USER;
 
         User user = User.ofLocal(
                 "noah@test.com",
@@ -90,7 +87,7 @@ class JpaUserAdapterUnitTest {
         given(roleRepository.findByName(RoleEnum.USER))
                 .willReturn(Optional.of(jpaRole));
 
-        given(jpaRole.toDomain())
+        given(jpaRole.getName())
                 .willReturn(role);
 
         given(userRepository.saveAndFlush(any(JpaUser.class)))
@@ -156,10 +153,7 @@ class JpaUserAdapterUnitTest {
     @DisplayName("save(): Role을 찾지 못하면 예외를 던지고 User를 저장하지 않는다")
     void save_whenRoleNotFound_throwsException() {
         // given
-        Role role = Role.rehydrate(
-                1L,
-                RoleEnum.USER
-        );
+        RoleEnum role = RoleEnum.USER;
 
         User user = User.ofLocal(
                 "noah@test.com",
@@ -173,7 +167,7 @@ class JpaUserAdapterUnitTest {
 
         // when & then
         assertThatThrownBy(() -> adapter.save(user))
-                .isInstanceOf(IllegalArgumentException.class)
+                .isInstanceOf(RoleNotFoundException.class)
                 .hasMessage("Role not found: " + RoleEnum.USER);
 
         then(roleRepository).should()

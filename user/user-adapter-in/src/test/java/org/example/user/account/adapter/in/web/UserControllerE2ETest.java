@@ -14,7 +14,6 @@ import org.example.user.account.application.service.command.SignUpLocalCommand;
 import org.example.user.account.application.service.command.UpdateProfileCommand;
 import org.example.user.account.application.validation.UniqueUserNicknameValidator;
 import org.example.user.account.domain.model.User;
-import org.example.user.role.domain.model.Role;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -449,7 +448,6 @@ class UserControllerE2ETest {
     }
 
     private User createUser(UUID publicId, String email, String nickname) {
-        Role role = Role.ofName(User.getDefaultRole());
 
         User user = User.ofLocal(
                 email,
@@ -457,7 +455,7 @@ class UserControllerE2ETest {
                 "encoded-password"
         );
 
-        user.addRole(role);
+        user.addRole(User.getDefaultRole());
 
         ReflectionTestUtils.setField(user, "publicId", publicId);
         ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.now());

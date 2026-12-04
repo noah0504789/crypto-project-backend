@@ -5,7 +5,7 @@ import lombok.*;
 import org.example.common.id.annotation.SnowflakeId;
 import org.example.common.jpa.BaseEntity;
 import org.example.user.role.adapter.out.JpaRole;
-import org.example.user.role.domain.model.Role;
+import org.example.user.role.domain.model.RoleEnum;
 
 @Entity
 @Table(name = "user_role")
@@ -37,7 +37,7 @@ public class JpaUserRole extends BaseEntity {
                 .build();
     }
 
-    public Role toDomainRole() {
-        return role.toDomain();
+    public RoleEnum toDomainRole() {
+        return role.getName();
     }
 }

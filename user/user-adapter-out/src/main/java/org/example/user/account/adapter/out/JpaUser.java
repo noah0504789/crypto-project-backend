@@ -6,7 +6,7 @@ import org.example.common.id.annotation.SnowflakeId;
 import org.example.common.jpa.BaseEntity;
 import org.example.user.account.domain.model.User;
 import org.example.user.role.adapter.out.JpaRole;
-import org.example.user.role.domain.model.Role;
+import org.example.user.role.domain.model.RoleEnum;
 
 import java.util.HashSet;
 import java.util.Set;
@@ -58,7 +58,7 @@ public class JpaUser extends BaseEntity {
 
     public static JpaUser fromDomain(
             User user,
-            Function<Role, JpaRole> roleResolver
+            Function<RoleEnum, JpaRole> roleResolver
     ) {
         JpaUser jpaUser = JpaUser.builder()
                 .id(user.getId())
@@ -70,12 +70,10 @@ public class JpaUser extends BaseEntity {
                 .roles(new HashSet<>())
                 .build();
 
-        if (user.getRoles() != null) {
-            user.getRoles().forEach(role -> {
-                JpaRole jpaRole = roleResolver.apply(role);
-                jpaUser.roles.add(JpaUserRole.of(jpaUser, jpaRole));
-            });
-        }
+        user.getRoles().forEach(role -> {
+            JpaRole jpaRole = roleResolver.apply(role);
+            jpaUser.roles.add(JpaUserRole.of(jpaUser, jpaRole));
+        });
 
         return jpaUser;
     }

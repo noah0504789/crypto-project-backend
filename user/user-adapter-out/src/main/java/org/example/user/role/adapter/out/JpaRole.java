@@ -5,7 +5,6 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import org.example.common.jpa.BaseEntity;
-import org.example.user.role.domain.model.Role;
 import org.example.user.role.domain.model.RoleEnum;
 
 @Entity
@@ -21,8 +20,4 @@ public class JpaRole extends BaseEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, unique = true)
     private RoleEnum name;
-
-    public Role toDomain() {
-        return Role.rehydrate(id, name);
-    }
 }

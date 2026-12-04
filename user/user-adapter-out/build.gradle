@@ -3,6 +3,7 @@ plugins {
 }
 
 dependencies {
+    implementation project(':common:common-exception')
     implementation project(':common:common-id')
     implementation project(':common:common-jpa')
     implementation project(':user:user-application')
