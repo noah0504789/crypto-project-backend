@@ -178,7 +178,7 @@ graph TB
 | common-jpa | JPA + Read Replica 라우팅 | `ReadReplica`, `ReadReplicaAspect`, `DataSourceContextHolder`, `ReplicationRoutingDataSource`, `BaseEntity` |
 | common-event | 이벤트 계약/메시지 생성 | `KafkaEvent`, `KafkaEventFactory`, `HandleableEvent`, `RecoverableEvent` |
 | common-inbox | Consumer Inbox 멱등 처리 | `AbstractInboxEvent`, `Inbox`, `InboxService`, `InboxException` |
-| common-tx | 트랜잭션 커밋 후 실행 | `AfterCommitExecutor` |
+| common-tx | 트랜잭션 커밋 후·롤백 후 실행 | `AfterCommitExecutor`, `AfterRollbackExecutor` |
 | common-web | REST 예외 처리 | `GlobalExceptionHandler`(`@RestControllerAdvice`) |
 | common-grpc-server | gRPC 서버 예외 처리 | `AbstractGrpcExceptionAdvice` |
 | common-grpc-client | gRPC client 비동기 연결·오류 처리 | `GrpcFutures`, `GrpcExceptionTranslator`, `GrpcClientException`, `GrpcFailureCode` |
