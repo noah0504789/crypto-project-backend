@@ -9,6 +9,7 @@ dependencies {
     api project(':common:common-util')
     api(libs.jackson.annotations)
 
+    implementation project(':common:common-time')
     implementation(libs.jackson.databind)
 
     testImplementation project(':common:common-test')

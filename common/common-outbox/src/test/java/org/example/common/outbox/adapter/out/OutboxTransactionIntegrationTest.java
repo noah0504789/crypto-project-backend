@@ -7,6 +7,7 @@ import org.example.common.outbox.application.service.OutboxService;
 import org.example.common.outbox.domain.OutboxDomainType;
 import org.example.common.outbox.domain.event.AbstractOutboxEvent;
 import org.example.common.outbox.domain.event.AbstractOutboxEventList;
+import org.example.common.time.ClockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -111,7 +112,7 @@ class OutboxTransactionIntegrationTest {
     @EnableAutoConfiguration
     @EntityScan(basePackageClasses = JpaOutbox.class)
     @EnableJpaRepositories(basePackageClasses = JpaOutboxRepository.class)
-    @Import({OutboxService.class, OutboxEventListListener.class, SpringOutboxEventListPublishAdapter.class})
+    @Import({OutboxService.class, OutboxEventListListener.class, SpringOutboxEventListPublishAdapter.class, ClockService.class})
     static class Config {
 
         @Bean

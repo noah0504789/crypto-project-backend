@@ -6,6 +6,7 @@ import org.example.common.outbox.adapter.out.JpaOutbox;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
 import org.example.common.outbox.domain.OutboxStatus;
+import org.example.common.time.Clock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
@@ -30,6 +33,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class OutboxServiceUnitTest {
 
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
+
     @Mock
     private JpaOutboxRepository jpaOutboxRepository;
 
@@ -39,11 +44,15 @@ class OutboxServiceUnitTest {
     @Mock
     private EventPublisherPort outboxPublisher;
 
+    @Mock
+    private Clock clock;
+
     private OutboxService sut;
 
     @BeforeEach
     void setUp() {
-        sut = new OutboxService(jpaOutboxRepository, outboxPublisherProvider);
+        lenient().when(clock.now()).thenReturn(NOW);
+        sut = new OutboxService(jpaOutboxRepository, outboxPublisherProvider, clock);
     }
 
     @Test
@@ -227,7 +236,7 @@ class OutboxServiceUnitTest {
         JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
         first.increaseRetryCnt();
-        ReflectionTestUtils.setField(first, "updatedAt", LocalDateTime.now());
+        ReflectionTestUtils.setField(first, "updatedAt", LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()));
         givenPending(first, next, other);
         when(outboxPublisher.publish(other)).thenReturn(CompletableFuture.completedFuture(null));
 
@@ -237,6 +246,16 @@ class OutboxServiceUnitTest {
         verify(outboxPublisher, never()).publish(next);
         assertThat(first.getRetryCnt()).isEqualTo(1);
         assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+
+        when(clock.now()).thenReturn(NOW.plusSeconds(30));
+        givenPending(first, next);
+        when(outboxPublisher.publish(first)).thenReturn(CompletableFuture.completedFuture(null));
+        when(outboxPublisher.publish(next)).thenReturn(CompletableFuture.completedFuture(null));
+
+        sut.publishPending(OutboxDispatchType.GENERAL, 10, 21, Duration.ofSeconds(30));
+
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
 
     @Test

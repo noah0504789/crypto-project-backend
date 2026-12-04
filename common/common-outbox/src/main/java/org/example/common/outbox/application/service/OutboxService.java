@@ -7,6 +7,7 @@ import org.example.common.outbox.adapter.out.JpaOutboxRepository;
 import org.example.common.outbox.application.port.out.EventPublisherPort;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxStatus;
+import org.example.common.time.Clock;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -30,6 +32,7 @@ public class OutboxService {
 
     private final JpaOutboxRepository jpaOutboxRepository;
     private final ObjectProvider<EventPublisherPort> outboxPublisherProvider;
+    private final Clock clock;
 
     @Transactional("transactionManager")
     public void save(JpaOutbox outbox) {
@@ -55,7 +58,8 @@ public class OutboxService {
             byKey.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(outbox);
         }
 
-        LocalDateTime retryCutoff = LocalDateTime.now().minus(retryDelay);
+        // Match the JVM time zone Hibernate uses for updatedAt.
+        LocalDateTime retryCutoff = LocalDateTime.ofInstant(clock.now(), ZoneId.systemDefault()).minus(retryDelay);
         BlockingQueue<PublishResult> completed = new LinkedBlockingQueue<>();
         int inFlight = 0;
         for (Queue<JpaOutbox> ordered : byKey.values()) {
