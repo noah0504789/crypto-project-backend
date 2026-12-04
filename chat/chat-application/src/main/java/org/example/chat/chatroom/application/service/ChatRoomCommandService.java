@@ -138,12 +138,16 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                     "chatroom leave"
             );
         } catch (RuntimeException e) {
-            try {
-                cache.invalidateRoomInfo(id);
-            } catch (RuntimeException invalidationError) {
-                e.addSuppressed(invalidationError);
-            }
+            invalidateRoomInfoAfterLeaveFailure(id, e);
             throw e;
+        }
+    }
+
+    private void invalidateRoomInfoAfterLeaveFailure(String roomId, RuntimeException publishError) {
+        try {
+            cache.invalidateRoomInfo(roomId);
+        } catch (RuntimeException invalidationError) {
+            publishError.addSuppressed(invalidationError);
         }
     }
 
