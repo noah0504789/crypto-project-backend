@@ -16,6 +16,7 @@
 ## 주요 변경 규칙
 
 - **의존 방향 유지**: adapter-in/out → application → domain. `market-domain`은 프레임워크 비의존(코어만). 서비스에서 JPA Repository를 직접 주입하지 않고 `*PersistencePort`(`JpaMarketAdapter`/`JpaPriceAlertSettingAdapter`) 경유(→ `../.claude/rules/architecture.md`).
+- **모델별 패키지**: `org.example.market.catalog`와 `org.example.market.alert` 아래에 각 계층을 둔다. `MarketCatalogChangedBroadcastEvent`는 `catalog.application.event`에 둔다. 클래스의 전체 이름은 Outbox와 Kafka 이벤트 타입에 쓰인다.
 - **Command/Query 분리 유지**: `MarketCommandService`/`MarketQueryService`, `PriceAlertSettingCommandService`/`PriceAlertSettingQueryService`. UseCase 인터페이스로만 어댑터가 호출한다.
 - **도메인 vs JPA 엔티티 역할**: 카탈로그의 `Market`은 `rehydrate`만 제공하고 `JpaMarket`이 생성·수정을 담당한다. `PriceAlertSetting`은 생성·변경과 변화율 범위를 관리한다. 활성 마켓과 기존 설정에 따른 처리 대상은 `PriceAlertSettingCommandService`가 판단하며, `JpaPriceAlertSetting`은 도메인 상태를 영속화한다.
 - **캐시 무효화 흐름 보존**: 활성 마켓은 Caffeine `@Cacheable("markets", key 'enabled')`로 서빙하고, 카탈로그 변경은 `MarketCatalogChangedBroadcastEvent`(Outbox → `market-broadcast-event`)로 발행 → 각 인스턴스가 `marketCatalogChangedBroadcastEventConsumer`(group `market-broadcast-${app.instance-id}`, 인스턴스마다 고유)로 받아 `@CacheEvict`한다. 이 **per-instance 그룹**을 공유 그룹으로 바꾸면 일부 인스턴스만 evict되어 캐시 불일치가 난다 — 변경 금지(→ `../.claude/rules/external-contracts.md`). 캐시 이름은 `MarketCacheNames.MARKETS` 상수로만.
@@ -31,15 +32,15 @@
 
 | 파일 | 역할 |
 |---|---|
-| [`market-adapter-in/.../web/MarketController.java`](market-adapter-in/src/main/java/org/example/market/adapter/in/web/MarketController.java) | `GET /markets` |
-| [`market-adapter-in/.../web/PriceAlertSettingController.java`](market-adapter-in/src/main/java/org/example/market/adapter/in/web/PriceAlertSettingController.java) | 내 설정 조회/변경 |
-| [`market-adapter-in/.../grpc/GrpcMarketService.java`](market-adapter-in/src/main/java/org/example/market/adapter/in/grpc/GrpcMarketService.java) | gRPC `GetEnabledMarkets` |
-| [`market-adapter-in/.../grpc/GrpcPriceAlertSettingService.java`](market-adapter-in/src/main/java/org/example/market/adapter/in/grpc/GrpcPriceAlertSettingService.java) | gRPC `FindReceiverIds` |
-| [`market-application/.../service/MarketQueryService.java`](market-application/src/main/java/org/example/market/application/service/MarketQueryService.java) | 활성 마켓 조회(`@ReadReplica`+`@Cacheable`) |
-| [`market-application/.../service/MarketCommandService.java`](market-application/src/main/java/org/example/market/application/service/MarketCommandService.java) | 카탈로그 변경 + Outbox 발행 |
-| [`market-application/.../service/MarketEventService.java`](market-application/src/main/java/org/example/market/application/service/MarketEventService.java) | 카탈로그 변경 이벤트 → `@CacheEvict` |
-| [`market-application/.../service/PriceAlertSettingQueryService.java`](market-application/src/main/java/org/example/market/application/service/PriceAlertSettingQueryService.java) | 내 설정·수신자 조회 |
-| [`market-adapter-out/.../persistence/JpaPriceAlertSettingAdapter.java`](market-adapter-out/src/main/java/org/example/market/adapter/out/persistence/JpaPriceAlertSettingAdapter.java) | 설정 영속(코드 묶음 조회, 일괄 저장·삭제) |
+| [`market-adapter-in/.../web/MarketController.java`](market-adapter-in/src/main/java/org/example/market/catalog/adapter/in/web/MarketController.java) | `GET /markets` |
+| [`market-adapter-in/.../web/PriceAlertSettingController.java`](market-adapter-in/src/main/java/org/example/market/alert/adapter/in/web/PriceAlertSettingController.java) | 내 설정 조회/변경 |
+| [`market-adapter-in/.../grpc/GrpcMarketService.java`](market-adapter-in/src/main/java/org/example/market/catalog/adapter/in/grpc/GrpcMarketService.java) | gRPC `GetEnabledMarkets` |
+| [`market-adapter-in/.../grpc/GrpcPriceAlertSettingService.java`](market-adapter-in/src/main/java/org/example/market/alert/adapter/in/grpc/GrpcPriceAlertSettingService.java) | gRPC `FindReceiverIds` |
+| [`market-application/.../service/MarketQueryService.java`](market-application/src/main/java/org/example/market/catalog/application/service/MarketQueryService.java) | 활성 마켓 조회(`@ReadReplica`+`@Cacheable`) |
+| [`market-application/.../service/MarketCommandService.java`](market-application/src/main/java/org/example/market/catalog/application/service/MarketCommandService.java) | 카탈로그 변경 + Outbox 발행 |
+| [`market-application/.../service/MarketEventService.java`](market-application/src/main/java/org/example/market/catalog/application/service/MarketEventService.java) | 카탈로그 변경 이벤트 → `@CacheEvict` |
+| [`market-application/.../service/PriceAlertSettingQueryService.java`](market-application/src/main/java/org/example/market/alert/application/service/PriceAlertSettingQueryService.java) | 내 설정·수신자 조회 |
+| [`market-adapter-out/.../persistence/JpaPriceAlertSettingAdapter.java`](market-adapter-out/src/main/java/org/example/market/alert/adapter/out/persistence/JpaPriceAlertSettingAdapter.java) | 설정 영속(코드 묶음 조회, 일괄 저장·삭제) |
 | [`market-adapter-out/.../infra/config/DatasourceConfig.java`](market-adapter-out/src/main/java/org/example/market/infra/config/DatasourceConfig.java) | write 데이터소스 + `transactionManager` |
 | `../git-config-repo/dynamic/market-service.yml` | REST 경로·포트·DB·Kafka 설정(Config Server 원격) |
 | `../protobuf/src/main/proto/market/v1/market-service.proto` | gRPC `market.v1` 계약 |

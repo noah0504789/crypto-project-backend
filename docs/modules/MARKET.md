@@ -50,6 +50,19 @@
 
 의존 방향: adapter-in/out → application → domain. `market-client`/`market-contract`는 **소비자용 산출물**로, market 자신이 아니라 `market-detection`·`notification`이 의존한다. (특이: `market-adapter-out`이 `market-client`에 의존 — gRPC 클라이언트를 어댑터에서 참조.)
 
+패키지 루트는 `org.example.market`이며, 각 Gradle 모듈 안에서 먼저 모델을 구분한다.
+
+| 모듈 | 마켓 카탈로그 | 가격 알림 설정 |
+|---|---|---|
+| domain | `catalog.domain.model` | `alert.domain.model` |
+| application | `catalog.application.{port,service,event,cache,exception}` | `alert.application.{port,service}` |
+| adapter-in | `catalog.adapter.in.{web,grpc,stream}` | `alert.adapter.in.{web,grpc}` |
+| adapter-out | `catalog.adapter.out.persistence` | `alert.adapter.out.persistence` |
+
+공통 설정과 예외는 `config`, `infra.config`, `exception`에 둔다. `JpaPriceAlertSetting`은 카탈로그의 `JpaMarket`과 기존 JPA 연관을 유지한다. Spring 컴포넌트와 JPA 엔티티·저장소는 기존 `org.example` 스캔 범위에 포함된다.
+
+`MarketCatalogChangedBroadcastEvent`의 클래스 이름은 Outbox 이벤트 타입과 Kafka `__TypeId__` 값으로 사용된다. 이벤트 클래스는 `org.example.market.catalog.application.event`에 있다. 패키지를 바꾸면 저장된 이벤트의 타입 이름과 역직렬화에 영향을 준다.
+
 ## 5. 주요 클래스와 책임
 
 | 클래스 | 책임 |
@@ -79,7 +92,7 @@
 | PUT | `/api/v1/price-alerts/me` | `X-User-Id`(UUID) + `PriceAlertSettingChangeRequest` | 204 No Content |
 
 - `X-User-Id`는 게이트웨이가 검증된 JWT의 `id` claim에서 주입(`common-core/HttpHeaderKey.USER_ID_VALUE`). 컨트롤러는 이 값을 `UUID`(publicId)로 그대로 신뢰한다.
-- **`MarketResponse`**(web, `adapter-in/.../web/dto`): `{ id, marketCode, symbol, koreanName, englishName }`(enabled 미노출 — 애초에 enabled=true만 조회).
+- **`MarketResponse`**(`catalog.adapter.in.web.dto`): `{ id, marketCode, symbol, koreanName, englishName }`(enabled 미노출 — 애초에 enabled=true만 조회).
 - **`PriceAlertSettingChangeRequest`**: `{ creates[], updates[], deletes[] }` 배치. 각 항목 검증 — `code` `@NotBlank`, `targetChangeRate` `@NotNull`+`@DecimalMin("0.00")`+`@DecimalMax("1.00")`. delete는 `code`만. 메시지는 `messages,common-validation-messages`(한국어).
 - 조회(`getMySettings`)는 **활성 마켓에 연결된 설정만** 반환한다(비활성/삭제된 마켓의 설정은 필터링). 변경(`changeMySettings`)도 활성 마켓 코드에 대해서만 create/update하고, 미존재/중복은 skip한다.
 
