@@ -95,7 +95,7 @@ class ChatRoomConcurrentWriteIntegrationTest {
         mongoTemplate.indexOps(MongoChatRoom.class).ensureIndex(new Index()
                 .on("title", Sort.Direction.ASC)
                 .unique()
-                .named("uk_title")
+                .named("title")
                 .partial(PartialIndexFilter.of(Criteria.where("deleted").is(false))));
         mongoTemplate.createCollection(MongoChatRoomMembership.class);
 

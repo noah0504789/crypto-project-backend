@@ -16,10 +16,13 @@ import org.example.chat.chatroom.application.event.payload.ChatRoomUpdatedPayloa
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
+import org.example.chat.exception.TemporaryChatPersistenceException;
 import org.example.common.time.Clock;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
 import org.example.common.tx.AfterCommitExecutor;
+import org.springframework.retry.annotation.Backoff;
+import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -39,6 +42,13 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     private final Clock clock;
 
     @Override
+    @Retryable(
+            retryFor = TemporaryChatPersistenceException.class,
+            maxAttemptsExpression = "${chat.retry.max-attempts}",
+            backoff = @Backoff(
+                    delayExpression = "${chat.retry.backoff-delay-ms}",
+                    multiplierExpression = "${chat.retry.backoff-multiplier}")
+    )
     @Transactional("chatMongoTransactionManager")
     public void create(ChatRoomCreateCommand command) {
         ChatRoom domain = ChatRoom.create(
