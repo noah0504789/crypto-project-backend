@@ -72,6 +72,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
     private static final PriceAlertPayload PRICE_ALERT_PAYLOAD =
             new PriceAlertPayload(CODE, PRICE, AVG_PRICE, AVG_INTERVAL, CHANGE_RATE, THRESHOLD, CREATED_AT_MS);
     private static final Duration MAX_EVENT_AGE = Duration.ofSeconds(10);
+    private static final int CHUNK_SIZE = 500;
 
     private static final Map<String, Object> PAYLOAD = Map.of(
             "code", CODE,
@@ -89,7 +90,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 priceAlertRecipientQueryPort,
                 outboxEventListPublishPort,
                 inboxService,
-                new PriceAlertNotificationProperties(MAX_EVENT_AGE)
+                new PriceAlertNotificationProperties(MAX_EVENT_AGE, CHUNK_SIZE)
         );
     }
 
@@ -173,6 +174,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 eventListStatic.when(() -> NotificationEventList.forPriceAlert(
                         eq(notification),
                         any(),
+                        eq(CHUNK_SIZE),
                         eq(PRICE_ALERT_PAYLOAD)
                 )).thenReturn(eventList);
 
@@ -203,6 +205,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 eventListStatic.verify(() -> NotificationEventList.forPriceAlert(
                         eq(notification),
                         recipientsCaptor.capture(),
+                        eq(CHUNK_SIZE),
                         eq(PRICE_ALERT_PAYLOAD)
                 ));
 
@@ -377,6 +380,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 eventListStatic.when(() -> NotificationEventList.forPriceAlert(
                         eq(notification),
                         any(),
+                        eq(CHUNK_SIZE),
                         eq(PRICE_ALERT_PAYLOAD)
                 )).thenThrow(exception);
 
@@ -410,6 +414,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
         eventListStatic.when(() -> NotificationEventList.forPriceAlert(
                 eq(notification),
                 any(),
+                eq(CHUNK_SIZE),
                 eq(PRICE_ALERT_PAYLOAD)
         )).thenReturn(eventList);
     }

@@ -16,6 +16,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class NotificationEventListUnitTest {
 
     private static final String NOTIFICATION_ID = "notification-1";
+    private static final int CHUNK_SIZE = 500;
     private static final LocalDateTime CREATED_AT = LocalDateTime.of(2026, 1, 1, 10, 0);
     private static final UUID RECEIVER_1 = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID RECEIVER_2 = UUID.fromString("00000000-0000-0000-0000-000000000002");
@@ -28,7 +29,7 @@ class NotificationEventListUnitTest {
         List<NotificationRecipientPayload> recipients = recipientPayloads();
 
         NotificationEventList eventList =
-                NotificationEventList.forPriceAlert(notification(), recipients, PRICE_ALERT_PAYLOAD);
+                NotificationEventList.forPriceAlert(notification(), recipients, CHUNK_SIZE, PRICE_ALERT_PAYLOAD);
 
         assertThat(eventList.getEventList()).hasSize(3);
         assertThat(eventList.getEventList().get(0)).isInstanceOf(NotificationSaveEvent.class);
@@ -40,7 +41,7 @@ class NotificationEventListUnitTest {
     @DisplayName("전달 이벤트의 partitionKey 는 게이트웨이가 읽는 수신자 id 다")
     void forPriceAlert_shouldRouteWebEventByReceiverId() {
         NotificationEventList eventList =
-                NotificationEventList.forPriceAlert(notification(), recipientPayloads(), PRICE_ALERT_PAYLOAD);
+                NotificationEventList.forPriceAlert(notification(), recipientPayloads(), CHUNK_SIZE, PRICE_ALERT_PAYLOAD);
 
         assertThat(eventList.getEventList().subList(1, 3))
                 .extracting(event -> ((WebNotificationBroadcastEvent) event).getPartitionKey())
@@ -51,7 +52,7 @@ class NotificationEventListUnitTest {
     @DisplayName("전달 이벤트는 알림 본문과 탐지 원본을 함께 싣는다")
     void forPriceAlert_shouldCarryNotificationBodyAndDetectionData() {
         NotificationEventList eventList =
-                NotificationEventList.forPriceAlert(notification(), recipientPayloads(), PRICE_ALERT_PAYLOAD);
+                NotificationEventList.forPriceAlert(notification(), recipientPayloads(), CHUNK_SIZE, PRICE_ALERT_PAYLOAD);
 
         WebNotificationBroadcastEvent webEvent =
                 (WebNotificationBroadcastEvent) eventList.getEventList().get(1);
@@ -63,6 +64,39 @@ class NotificationEventListUnitTest {
         assertThat(webEvent.getPayload().messageParts().get(0).text()).isEqualTo("KRW-BTC");
         assertThat(webEvent.getPayload().messageParts().get(0).bold()).isTrue();
         assertThat(webEvent.getPayload().data()).isEqualTo(PRICE_ALERT_PAYLOAD);
+    }
+
+    @Test
+    @DisplayName("저장 이벤트는 수신자를 묶음 크기만큼 나눠 여러 건으로 내고, 묶음마다 키가 다르다")
+    void forPriceAlert_shouldSplitSaveEventsByChunk() {
+        List<NotificationRecipientPayload> recipients = java.util.stream.IntStream.range(0, 5)
+                .mapToObj(i -> NotificationRecipientPayload.of(
+                        "recipient-" + i, NOTIFICATION_ID, new UUID(0, i + 1), CREATED_AT))
+                .toList();
+
+        NotificationEventList eventList =
+                NotificationEventList.forPriceAlert(notification(), recipients, 2, PRICE_ALERT_PAYLOAD);
+
+        List<NotificationSaveEvent> saveEvents = eventList.getEventList().stream()
+                .filter(NotificationSaveEvent.class::isInstance)
+                .map(NotificationSaveEvent.class::cast)
+                .toList();
+        assertThat(saveEvents)
+                .extracting(event -> event.getRecipients().size())
+                .containsExactly(2, 2, 1);
+        assertThat(saveEvents)
+                .extracting(NotificationSaveEvent::getChunkIndex)
+                .containsExactly(0, 1, 2);
+        assertThat(saveEvents)
+                .extracting(NotificationSaveEvent::getPartitionKey)
+                .containsExactly(NOTIFICATION_ID + ":0", NOTIFICATION_ID + ":1", NOTIFICATION_ID + ":2");
+        assertThat(saveEvents)
+                .flatExtracting(NotificationSaveEvent::getRecipients)
+                .extracting(NotificationRecipientPayload::id)
+                .containsExactly("recipient-0", "recipient-1", "recipient-2", "recipient-3", "recipient-4");
+        assertThat(eventList.getEventList())
+                .filteredOn(WebNotificationBroadcastEvent.class::isInstance)
+                .hasSize(5);
     }
 
     private Notification notification() {

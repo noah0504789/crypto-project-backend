@@ -84,6 +84,7 @@ public class PriceAlertNotificationCommandService implements PriceAlertNotificat
         publishNotificationEvents(NotificationEventList.forPriceAlert(
                 notification,
                 recipientPayloads,
+                properties.recipientChunkSize(),
                 command.toPriceAlertPayload()
         ));
     }

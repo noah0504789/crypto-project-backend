@@ -77,6 +77,8 @@ notification:
   price-alert:
     # 실시간 가격 알림으로 처리할 수 있는 이벤트 최대 지연 시간
     max-event-age: 10s
+    # 저장 이벤트 한 건에 담는 수신자 수. 이벤트 크기 상한(약 200B × N)이자 병렬 저장 단위
+    recipient-chunk-size: 500
   cache:
     # 알림 정보 hash 의 Redis TTL(콜드 항목 상한. 실제 교체는 서버 LFU 축출)
     ttl: 7d

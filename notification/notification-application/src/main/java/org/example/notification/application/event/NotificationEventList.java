@@ -23,17 +23,25 @@ public class NotificationEventList extends AbstractOutboxEventList {
         return AbstractOutboxEventList.of(NotificationEventList::new, events);
     }
 
-    /** 영속 이벤트는 수신자 전체를 담아 1건, 전달 이벤트는 게이트웨이가 수신자별로 라우팅하도록 수신자마다 1건이다. */
+    /**
+     * 저장 이벤트는 수신자를 recipientChunkSize 명씩 나눠 여러 건으로 낸다. 묶음마다 키가 달라 파티션에 흩어져 병렬로 저장된다.
+     * 전달 이벤트는 게이트웨이가 수신자별로 라우팅하도록 수신자마다 1건이다.
+     */
     public static NotificationEventList forPriceAlert(
             Notification notification,
             List<NotificationRecipientPayload> recipientPayloads,
+            int recipientChunkSize,
             PriceAlertPayload priceAlertPayload
     ) {
         WebNotificationPayload webNotificationPayload =
                 WebNotificationPayloadMapper.from(notification, priceAlertPayload);
 
         List<AbstractOutboxEvent> events = new ArrayList<>();
-        events.add(NotificationSaveEvent.from(NotificationPayload.from(notification), recipientPayloads));
+        NotificationPayload notificationPayload = NotificationPayload.from(notification);
+        for (int from = 0, chunkIndex = 0; from < recipientPayloads.size(); from += recipientChunkSize, chunkIndex++) {
+            int to = Math.min(from + recipientChunkSize, recipientPayloads.size());
+            events.add(NotificationSaveEvent.from(notificationPayload, recipientPayloads.subList(from, to), chunkIndex));
+        }
         recipientPayloads.stream()
                 .map(NotificationRecipientPayload::receiverId)
                 .map(receiverId -> WebNotificationBroadcastEvent.of(
