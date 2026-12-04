@@ -25,7 +25,8 @@ public record OutboxPollerProperties(
             @NotNull Boolean enabled,
             @Positive Integer fixedDelayMs,
             @Positive Integer batchSize,
-            @Positive Integer maxRetryCnt
+            @Positive Integer maxRetryCnt,
+            @NotNull @Positive Long retryDelayMs
     ) {
     }
 }

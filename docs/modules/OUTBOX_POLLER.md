@@ -35,25 +35,25 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 
 ## 4. 폴링 동작
 
-`@EnableScheduling` + `@Scheduled(fixedDelayString=...)`. 정책은 `outbox-poller.yml`의 `poller.*`.
+`@EnableScheduling` + `@Scheduled(fixedDelayString=...)`. 정책은 `outbox-poller.yml`의 `poller.*`. 스케줄러 풀은 3개 스레드로 GENERAL, BROADCAST, DLQ 작업을 각각 실행할 수 있다.
 
 `OutboxPollerProperties`는 `@Validated`로 바인딩하며 `general`/`broadcast` 중첩 객체는 `@Valid @NotNull`, 각 숫자 정책은 박싱 타입 + `@Positive`로 검증한다. 코드 기본값은 두지 않으므로 dispatch 설정 전체·일부가 누락되거나 0/음수이면 ApplicationContext 생성이 실패해 폴러가 잘못된 값으로 기동하지 않는다.
 
-| 스케줄러 · 메서드 | 대상 | fixed-delay | batch | max-retry | 게이트 |
-|---|---|---|---|---|---|
-| `OutboxEventScheduler.pollGeneral` | Outbox `GENERAL` | 5000ms | 1000 | 3 | `poller.outbox.general.enabled` |
-| `OutboxEventScheduler.pollBroadcast` | Outbox `BROADCAST` | 300ms | 1000 | 3 | `poller.outbox.broadcast.enabled` |
-| `DlqEventScheduler.poll` | DLQ | 10000ms | 100 | — | `DlqPollerState.isEnabled()` |
+| 스케줄러 · 메서드 | 대상 | fixed-delay | batch | max-retry | 재시도 간격 | 게이트 |
+|---|---|---|---|---|---|---|
+| `OutboxEventScheduler.pollGeneral` | Outbox `GENERAL` | 5000ms | 1000 | 21 | 30s | `poller.outbox.general.enabled` |
+| `OutboxEventScheduler.pollBroadcast` | Outbox `BROADCAST` | 300ms | 1000 | 21 | 30s | `poller.outbox.broadcast.enabled` |
+| `DlqEventScheduler.poll` | DLQ | 10000ms | 100 | — | — | `DlqPollerState.isEnabled()` |
 
-- **dispatchType 분리**: 실시간성이 중요한 `BROADCAST`(chat/notification push 등)는 300ms로 빠르게, 일반 `GENERAL`은 5s로 폴링한다. `OutboxService.publishPending(dispatchType)`가 `findByDispatchTypeAndStatusOrderByCreatedAtAsc(dispatchType, PENDING, batchSize)`로 오래된 것부터 조회.
-- **Outbox 발행 결과**(`OutboxService.publishPending`, `@Transactional("transactionManager")`): 성공 → `markPublished()`; 실패 → `increaseRetryCnt()`, `retryCnt >= maxRetryCnt`면 `markFailed()`. 상태 전이는 같은 트랜잭션에서 영속된다.
+- **dispatchType 분리**: 실시간성이 중요한 `BROADCAST`(chat/notification push 등)는 300ms로 빠르게, 일반 `GENERAL`은 5s로 폴링한다. `OutboxService.publishPending(dispatchType)`가 `createdAt` 오름차순으로 PENDING 배치를 조회한다.
+- **Outbox 발행 결과**(`OutboxService.publishPending`, `@Transactional("transactionManager")`): 브로커 ACK를 받은 행은 `markPublished()`로 전이한다. 실패한 행은 `retryCnt`를 늘리고 한도에 도달하면 `markFailed()`로 전이한다. 상태 전이는 같은 JPA 트랜잭션에서 영속된다. 즉시 실패해도 첫 실패부터 재시도 소진까지 최소 10분이 걸린다.
 - **DLQ 발행 결과**(`DlqService.publishPending`): 성공 → `markPublished()`; 실패 → `markPublishFailed()`(재시도 카운트 개념 없음). PENDING을 `createdAt asc`로 batch 조회.
 
 ## 5. 발행 · DLQ 제어
 
 ### KafkaEventPublisher (`EventPublisherPort` 구현)
-- 메시지 조립은 common-event의 `KafkaEventFactory`에 위임하고, Publisher는 목적지 선택·`StreamBridge.send`·실패 변환만 담당한다.
-- `publish(Outbox)`: Factory 입력은 payload = `outbox.getPayload()`(JSON), `KEY=partitionKey`, `event_id=outbox.id`, `transaction_id`, `__TypeId__=eventType`. 목적지 = `outbox.getDestination()`(= `aggregateType` = 토픽명). `StreamBridge.send` 실패 시 `OutboxPollerInfrastructureException` → 상위(`OutboxService`)가 잡아 retry/fail 처리.
+- 메시지 조립은 common-event의 `KafkaEventFactory`에 위임하고, Publisher는 목적지 선택과 `StreamBridge.send`를 담당한다. Outbox 발행은 Kafka 생산자 핸들러가 전달한 전송 future로 결과를 확인한다.
+- `publish(Outbox)`: Factory 입력은 payload = `outbox.getPayload()`(JSON), `KEY=partitionKey`, `event_id=outbox.id`, `transaction_id`, `__TypeId__=eventType`. 목적지 = `outbox.getDestination()`(= `aggregateType` = 토픽명). `OutboxService`는 배치를 먼저 전송하고 각 ACK 결과를 반영한다. 전송 실패 또는 ACK 실패를 재시도로 처리한다.
 - `publish(Dlq)`: Factory 입력은 payload = `dlq.getPayload()`, `KEY=aggregateId`, `event_id=dlq.id`, `dlq_id`, `transaction_id`, `__TypeId__=eventType`. 목적지 = `dlq.getDestination()`.
 - 헤더 계약(`event_id`, `transaction_id`, `dlq_id`, `__TypeId__`, `KafkaHeaders.KEY`)은 외부 계약 — 소비자(각 서비스의 DLQ consumer 등)와 함께 본다(→ `../../.claude/rules/external-contracts.md`).
 
@@ -64,7 +64,7 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 
 ### 트랜잭션 경계와 보장 수준
 
-이 모듈은 **Kafka 다중 레코드 원자성보다 at-least-once 전달과 최종 수렴을 선택**한다. 같은 요청에서 파생된 Outbox 이벤트는 `transaction_id`로 논리적으로 묶이지만, poller는 `transaction_id` 단위가 아니라 `dispatchType + PENDING` 조건으로 조회하고 각 레코드를 `StreamBridge.send`로 개별 발행한다.
+poller는 `dispatchType + PENDING` 조건으로 조회하고 각 레코드를 `StreamBridge.send`로 개별 발행한다. 같은 요청에서 파생된 이벤트는 `transaction_id`로 추적한다. Kafka ACK와 DB 커밋 사이에 장애가 나면 재발행할 수 있으므로 소비자는 중복을 처리한다.
 
 | 단계 | 트랜잭션·보장 | 보장하지 않는 것 |
 |---|---|---|

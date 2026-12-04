@@ -1,37 +1,83 @@
 package org.example.outboxpoller;
 
-import org.example.common.test.testcontainer.KafkaTestContainerInitializer;
+import org.example.common.outbox.adapter.out.JpaOutbox;
+import org.example.common.outbox.adapter.out.JpaOutboxRepository;
+import org.example.common.outbox.application.service.OutboxService;
+import org.example.common.outbox.domain.OutboxDispatchType;
+import org.example.common.outbox.domain.OutboxDomainType;
+import org.example.common.outbox.domain.OutboxStatus;
+import org.example.common.test.testcontainer.KafkaTestContainer;
 import org.example.common.test.testcontainer.ReadWriteMysqlTestContainerInitializer;
+import org.example.outboxpoller.outbox.OutboxEventScheduler;
+import org.example.outboxpoller.outbox.OutboxPollerProperties;
+import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.TopicPartition;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.TaskScheduler;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
 
-/**
- * 부팅 스모크: Config Server 없이 실제 git-config-repo 설정 + Testcontainers(mysql R/W, kafka)로
- * Outbox/DLQ 릴레이 폴러 ApplicationContext가 부팅되는지 검증한다. 스키마는 Hibernate가 생성한다.
- */
-@SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = {
-                "spring.sql.init.mode=never",
-                "spring.jpa.hibernate.ddl-auto=create-drop"
-        })
-@ContextConfiguration(initializers = {
-        ReadWriteMysqlTestContainerInitializer.class,
-        KafkaTestContainerInitializer.class
+@Testcontainers
+@DirtiesContext
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "spring.sql.init.mode=never",
+        "spring.jpa.hibernate.ddl-auto=create-drop",
+        "poller.outbox.general.enabled=false",
+        "poller.outbox.broadcast.enabled=false",
+        "spring.cloud.stream.kafka.binder.producer-properties[request.timeout.ms]=1500",
+        "spring.cloud.stream.kafka.binder.producer-properties[delivery.timeout.ms]=6000"
 })
+@ContextConfiguration(initializers = ReadWriteMysqlTestContainerInitializer.class)
 class BootSmokeTest {
+
+    private static final String TOPIC = "outbox-broker-test";
+
+    @Container
+    private static final KafkaTestContainer KAFKA = new KafkaTestContainer();
 
     @Autowired
     private TestRestTemplate restTemplate;
+
+    @Autowired
+    private OutboxService outboxService;
+
+    @Autowired
+    private JpaOutboxRepository repository;
+
+    @Autowired
+    private TaskScheduler taskScheduler;
+
+    @DynamicPropertySource
+    static void kafkaProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.cloud.stream.kafka.binder.brokers", KAFKA::getBootstrapServers);
+        registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+    }
 
     @Test
     @DisplayName("ApplicationContext가 정상 부팅된다")
@@ -40,5 +86,108 @@ class BootSmokeTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).containsEntry("status", "UP");
+    }
+
+    @Test
+    @DisplayName("GENERAL이 ACK를 기다리는 동안 BROADCAST 폴링을 시작한다")
+    void scheduling_canRunBroadcastWhileGeneralWaitsForAck() throws Exception {
+        OutboxService blockedOutboxService = mock(OutboxService.class);
+        OutboxPollerProperties.Item policy = new OutboxPollerProperties.Item(true, 300, 1000, 21, 30_000L);
+        OutboxEventScheduler poller = new OutboxEventScheduler(
+                blockedOutboxService, new OutboxPollerProperties(policy, policy)
+        );
+        CountDownLatch generalStarted = new CountDownLatch(1);
+        CountDownLatch releaseGeneral = new CountDownLatch(1);
+        CountDownLatch broadcastStarted = new CountDownLatch(1);
+        doAnswer(invocation -> {
+            generalStarted.countDown();
+            releaseGeneral.await();
+            return null;
+        }).when(blockedOutboxService).publishPending(OutboxDispatchType.GENERAL, 1000, 21, Duration.ofSeconds(30));
+        doAnswer(invocation -> {
+            broadcastStarted.countDown();
+            return null;
+        }).when(blockedOutboxService).publishPending(OutboxDispatchType.BROADCAST, 1000, 21, Duration.ofSeconds(30));
+
+        var general = taskScheduler.schedule(poller::pollGeneral, Instant.now());
+        try {
+            assertThat(generalStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            taskScheduler.schedule(poller::pollBroadcast, Instant.now());
+
+            assertThat(broadcastStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(general.isDone()).isFalse();
+        } finally {
+            releaseGeneral.countDown();
+        }
+        general.get(5, TimeUnit.SECONDS);
+    }
+
+    @Test
+    @DisplayName("1000건은 브로커에서 확인하고 브로커 중지 후에는 PUBLISHED로 기록하지 않는다")
+    void publishPending_waitsForBrokerAcknowledgement() throws Exception {
+        repository.saveAndFlush(pending("warmup", "room"));
+        poll();
+
+        List<JpaOutbox> batch = IntStream.range(0, 1000)
+                .mapToObj(i -> pending("batch-%04d".formatted(i), "room-" + i % 100))
+                .toList();
+        repository.saveAllAndFlush(batch);
+
+        long started = System.nanoTime();
+        poll();
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+        System.out.printf("confirmed batch: keys=100 records=1000 pollMs=%d%n", elapsedMs);
+
+        assertThat(repository.findAll()).hasSize(1001)
+                .allSatisfy(row -> assertThat(row.getStatus()).isEqualTo(OutboxStatus.PUBLISHED));
+        assertBrokerRecords();
+
+        KAFKA.stop();
+        repository.saveAndFlush(pending("broker-down", "room"));
+
+        CompletableFuture<Void> poll = CompletableFuture.runAsync(this::poll);
+        assertThat(repository.findById("broker-down").orElseThrow().getStatus()).isEqualTo(OutboxStatus.PENDING);
+        poll.get(20, TimeUnit.SECONDS);
+
+        JpaOutbox failed = repository.findById("broker-down").orElseThrow();
+        assertThat(failed.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(failed.getRetryCnt()).isEqualTo(1);
+
+        poll();
+        assertThat(repository.findById("broker-down").orElseThrow().getRetryCnt()).isEqualTo(1);
+    }
+
+    private void assertBrokerRecords() {
+        try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of(
+                "bootstrap.servers", KAFKA.getBootstrapServers()
+        ), new StringDeserializer(), new StringDeserializer())) {
+            TopicPartition partition = new TopicPartition(TOPIC, 0);
+            consumer.assign(List.of(partition));
+            consumer.seekToBeginning(List.of(partition));
+
+            List<String> eventIds = new ArrayList<>();
+            long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+            while (eventIds.size() < 1001 && System.nanoTime() < deadline) {
+                ConsumerRecords<String, String> records = consumer.poll(Duration.ofMillis(250));
+                records.forEach(record -> {
+                    assertThat(record.value()).isEqualTo("{}");
+                    assertThat(record.headers().lastHeader("kafka_futureToken")).isNull();
+                    assertThat(new String(record.headers().lastHeader("__TypeId__").value(), StandardCharsets.UTF_8))
+                            .isEqualTo("outbox-broker-test-event");
+                    eventIds.add(new String(record.headers().lastHeader("event_id").value(), StandardCharsets.UTF_8));
+                });
+            }
+
+            assertThat(eventIds).hasSize(1001).doesNotHaveDuplicates();
+        }
+    }
+
+    private void poll() {
+        outboxService.publishPending(OutboxDispatchType.GENERAL, 1000, 21, Duration.ofSeconds(30));
+    }
+
+    private JpaOutbox pending(String id, String key) {
+        return JpaOutbox.ofPending(id, "outbox-test", "room", TOPIC, key, "{}",
+                "outbox-broker-test-event", OutboxDomainType.CHAT, OutboxDispatchType.GENERAL);
     }
 }

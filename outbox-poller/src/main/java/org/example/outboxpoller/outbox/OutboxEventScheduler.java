@@ -6,6 +6,8 @@ import org.example.common.outbox.domain.OutboxDispatchType;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+
 @Component
 @RequiredArgsConstructor
 public class OutboxEventScheduler {
@@ -18,7 +20,8 @@ public class OutboxEventScheduler {
         OutboxPollerProperties.Item item = outboxPollerProperties.general();
         if (!item.enabled()) return;
 
-        outboxPollerService.publishPending(OutboxDispatchType.GENERAL, item.batchSize(), item.maxRetryCnt());
+        outboxPollerService.publishPending(OutboxDispatchType.GENERAL, item.batchSize(), item.maxRetryCnt(),
+                Duration.ofMillis(item.retryDelayMs()));
     }
 
     @Scheduled(fixedDelayString = "${poller.outbox.broadcast.fixed-delay-ms}")
@@ -26,6 +29,7 @@ public class OutboxEventScheduler {
         OutboxPollerProperties.Item item = outboxPollerProperties.broadcast();
         if (!item.enabled()) return;
 
-        outboxPollerService.publishPending(OutboxDispatchType.BROADCAST, item.batchSize(), item.maxRetryCnt());
+        outboxPollerService.publishPending(OutboxDispatchType.BROADCAST, item.batchSize(), item.maxRetryCnt(),
+                Duration.ofMillis(item.retryDelayMs()));
     }
 }
