@@ -340,36 +340,13 @@ class ChatRoomCommandServiceUnitTest {
         }
 
         @Test
-        @DisplayName("메서드가 끝난 뒤 Mongo 커밋이 실패해도 방 정보 캐시를 무효화한다")
-        void leave_shouldInvalidateCache_whenCommitFails() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
-            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
-
-            inTransaction(() -> sut.leave(id, memberId), TransactionSynchronization.STATUS_UNKNOWN);
-
-            then(cache).should().invalidateRoomInfo(id);
-        }
-
-        @Test
-        @DisplayName("커밋되면 방 정보 캐시를 무효화하지 않는다")
-        void leave_shouldNotInvalidateCache_whenCommitted() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
-            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
-
-            inTransaction(() -> sut.leave(id, memberId), TransactionSynchronization.STATUS_COMMITTED);
-
-            then(cache).should(never()).invalidateRoomInfo(anyString());
-        }
-
-        @Test
         @DisplayName("Mongo 퇴장이 실패하면 먼저 바꾼 방 정보 캐시를 무효화하고 예외를 올린다")
         void leave_shouldInvalidateCache_whenPersistFails() {
             given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
             given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
             doThrow(new RuntimeException("mongo down")).when(persistence).leaveMembership(id, memberId);
 
-            assertThatThrownBy(() -> inTransaction(() -> sut.leave(id, memberId), TransactionSynchronization.STATUS_ROLLED_BACK))
-                    .hasMessage("mongo down");
+            assertThatThrownBy(() -> sut.leave(id, memberId)).hasMessage("mongo down");
 
             then(cache).should().invalidateRoomInfo(id);
         }
@@ -381,8 +358,7 @@ class ChatRoomCommandServiceUnitTest {
             given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(0));
             doThrow(new RuntimeException("mongo down")).when(persistence).deleteById(id);
 
-            assertThatThrownBy(() -> inTransaction(() -> sut.leave(id, memberId), TransactionSynchronization.STATUS_ROLLED_BACK))
-                    .hasMessage("mongo down");
+            assertThatThrownBy(() -> sut.leave(id, memberId)).hasMessage("mongo down");
 
             then(cache).should().invalidateRoomInfo(id);
             then(cache).should(never()).deleteRoom(any(), any(), any(), any());
@@ -476,18 +452,6 @@ class ChatRoomCommandServiceUnitTest {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.clearSynchronization();
         }
-    }
-
-    /** 트랜잭션 프록시를 대신해 동기화를 열고, 호출이 끝나면 주어진 결과로 트랜잭션을 마친다(예외가 나면 롤백). */
-    private void inTransaction(Runnable call, int status) {
-        TransactionSynchronizationManager.initSynchronization();
-        try {
-            call.run();
-        } catch (RuntimeException e) {
-            complete(TransactionSynchronization.STATUS_ROLLED_BACK);
-            throw e;
-        }
-        complete(status);
     }
 
     private void complete(int status) {

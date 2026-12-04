@@ -20,7 +20,6 @@ import org.example.common.time.Clock;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
 import org.example.common.tx.AfterCommitExecutor;
-import org.example.common.tx.AfterRollbackExecutor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,7 +59,6 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     }
 
     @Override
-    @Transactional("chatMongoTransactionManager")
     public void update(ChatRoomUpdateCommand command) {
         String id = command.roomId();
 
@@ -73,11 +71,10 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
 
         String oldTitle = domain.getTitle();
 
-        AfterCommitExecutor.run(() -> cacheUpdateSafely(id, updatedPayload, oldTitle));
+        cacheUpdateSafely(id, updatedPayload, oldTitle);
     }
 
     @Override
-    @Transactional("chatMongoTransactionManager")
     public boolean join(String id, String memberId) {
         ChatRoom domain = persistence.findById(id)
                 .orElseThrow(() -> new ChatRoomNotFoundException(id));
@@ -90,13 +87,12 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
 
         persistence.joinMembership(id, memberId);
 
-        AfterCommitExecutor.run(() -> cacheJoinSafely(id, memberId));
+        cacheJoinSafely(id, memberId);
 
         return true;
     }
 
     @Override
-    @Transactional("chatMongoTransactionManager")
     public void leave(String id, String memberId) {
         ChatRoom domain = chatRoomQueryUseCase.getRoom(id);
 
@@ -105,21 +101,24 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
             return;
         }
 
-        AfterRollbackExecutor.run(() -> invalidateRoomInfoAfterLeaveFailure(id));
+        try {
+            if (remainingCount.getAsLong() == 0) {
+                delete(domain);
+                return;
+            }
 
-        if (remainingCount.getAsLong() == 0) {
-            delete(domain);
-            return;
+            persistence.leaveMembership(id, memberId);
+        } catch (RuntimeException e) {
+            invalidateRoomInfoAfterLeaveFailure(id, e);
+            throw e;
         }
-
-        persistence.leaveMembership(id, memberId);
     }
 
-    private void invalidateRoomInfoAfterLeaveFailure(String roomId) {
+    private void invalidateRoomInfoAfterLeaveFailure(String roomId, RuntimeException leaveError) {
         try {
             cache.invalidateRoomInfo(roomId);
-        } catch (RuntimeException e) {
-            log.warn("[cache] chatroom info invalidate after leave failure failed. roomId={}", roomId, e);
+        } catch (RuntimeException invalidationError) {
+            leaveError.addSuppressed(invalidationError);
         }
     }
 
@@ -142,7 +141,6 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     }
 
     @Override
-    @Transactional("chatMongoTransactionManager")
     public void delete(String id, String myUserId) {
         ChatRoom domain = persistence.findById(id)
                 .orElseThrow(() -> new ChatRoomNotFoundException(id));
@@ -159,7 +157,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
 
         persistence.deleteById(id);
 
-        AfterCommitExecutor.run(() -> cacheDeleteSafely(id, category, title, memberIds));
+        cacheDeleteSafely(id, category, title, memberIds);
     }
 
     private void publishChatRoomEvents(

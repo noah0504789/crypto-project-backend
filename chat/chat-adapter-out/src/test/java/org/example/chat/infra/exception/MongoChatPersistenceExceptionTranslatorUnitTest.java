@@ -1,5 +1,6 @@
 package org.example.chat.infra.exception;
 
+import com.mongodb.MongoException;
 import com.mongodb.MongoExecutionTimeoutException;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
@@ -54,6 +55,24 @@ class MongoChatPersistenceExceptionTranslatorUnitTest {
                     "operation exceeded time limit",
                     new MongoExecutionTimeoutException(50, "operation exceeded time limit")
             );
+
+            // when
+            ChatPersistenceException result =
+                    MongoChatPersistenceExceptionTranslator.translate(message, exception);
+
+            // then
+            assertThat(result)
+                    .isInstanceOf(TemporaryChatPersistenceException.class)
+                    .hasCause(exception);
+        }
+
+        @Test
+        @DisplayName("TransientTransactionError 라벨(트랜잭션 쓰기 충돌 등)이 원인에 있으면 TemporaryChatPersistenceException으로 변환한다")
+        void translateTransientTransactionErrorLabel() {
+            // given
+            MongoException writeConflict = new MongoException(112, "WriteConflict");
+            writeConflict.addLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL);
+            UncategorizedMongoDbException exception = new UncategorizedMongoDbException("write conflict", writeConflict);
 
             // when
             ChatPersistenceException result =

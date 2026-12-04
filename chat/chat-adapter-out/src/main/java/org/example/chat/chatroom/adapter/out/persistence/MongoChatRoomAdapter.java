@@ -11,6 +11,8 @@ import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.chatroom.domain.exception.ChatRoomMembershipNotFoundException;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
+import org.example.chat.chatroom.application.exception.DuplicateChatRoomTitleException;
+import org.example.chat.exception.ChatPersistenceException;
 import org.example.chat.infra.exception.MongoChatPersistenceExceptionTranslator;
 import org.springframework.stereotype.Repository;
 
@@ -133,7 +135,7 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
 
     @Override
     public ChatRoom create(ChatRoom domain) {
-        write("failed to create chat room. roomId=" + domain.getId(), () -> {
+        writeRoom("failed to create chat room. roomId=" + domain.getId(), () -> {
             chatRoomRepository.save(MongoChatRoom.fromDomain(domain));
             membershipRepository.advanceLastReadSeq(domain.getId(), domain.getHostId(), 0L);
         });
@@ -143,7 +145,7 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
 
     @Override
     public ChatRoom updateRoomAndReturn(String id, Map<String, Object> updates) {
-        return write("failed to update chat room. roomId=" + id, () ->
+        return writeRoom("failed to update chat room. roomId=" + id, () ->
                 chatRoomRepository.updateRoomAndReturn(new ObjectId(id), updates)
                         .map(MongoChatRoom::toDomain)
                         .orElseThrow(() -> new ChatRoomNotFoundException(id))
@@ -180,8 +182,8 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
     @Override
     public void leaveMembership(String id, String memberId) {
         write("failed to leave chat room. roomId=" + id + ", memberId=" + memberId, () -> {
-            chatRoomRepository.removeMember(new ObjectId(id), memberId);
             membershipRepository.deleteByRoomIdAndMemberId(new ObjectId(id), memberId);
+            chatRoomRepository.removeMember(new ObjectId(id), memberId);
         });
     }
 
@@ -189,9 +191,27 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
     public void deleteById(String id) {
         write("failed to delete chat room. roomId=" + id, () -> {
             ObjectId id_ = new ObjectId(id);
-            chatRoomRepository.softDeleteById(id_);
-            membershipRepository.deleteByRoomId(id_);
             chatMessageRepository.softDeleteByRoomId(id_);
+            membershipRepository.deleteByRoomId(id_);
+            chatRoomRepository.softDeleteById(id_);
+        });
+    }
+
+    private <T> T writeRoom(String message, Supplier<T> work) {
+        try {
+            return write(message, work);
+        } catch (ChatPersistenceException e) {
+            if (MongoChatPersistenceExceptionTranslator.isDuplicateKey(e)) {
+                throw new DuplicateChatRoomTitleException(e);
+            }
+            throw e;
+        }
+    }
+
+    private void writeRoom(String message, Runnable work) {
+        writeRoom(message, () -> {
+            work.run();
+            return null;
         });
     }
 

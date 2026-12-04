@@ -1,5 +1,6 @@
 package org.example.common.web.exception;
 
+import org.example.common.exception.ConflictException;
 import org.example.common.exception.ErrorResponse;
 import org.example.common.exception.ForbiddenException;
 import org.example.common.exception.InfrastructureException;
@@ -55,6 +56,13 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleForbiddenException(ForbiddenException e) {
         log.warn("[rest] Forbidden: {}", e.getMessage());
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ErrorResponse(e.getMessage()));
+    }
+
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ErrorResponse> handleConflictException(ConflictException e) {
+        log.warn("[rest] Conflict: {}", e.getMessage());
+        return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(new ErrorResponse(e.getMessage()));
     }
 

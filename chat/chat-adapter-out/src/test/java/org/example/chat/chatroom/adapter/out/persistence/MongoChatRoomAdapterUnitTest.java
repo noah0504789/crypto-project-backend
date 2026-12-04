@@ -1,6 +1,7 @@
 package org.example.chat.chatroom.adapter.out.persistence;
 
 import org.bson.types.ObjectId;
+import org.mockito.InOrder;
 import org.example.chat.chatmessage.adapter.out.persistence.MongoChatMessage;
 import org.example.chat.chatmessage.adapter.out.persistence.MongoChatMessageRepository;
 import org.example.chat.chatroom.application.service.result.MyChatRoomState;
@@ -27,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
@@ -61,6 +63,32 @@ class MongoChatRoomAdapterUnitTest {
 
     private final Instant messageCreatedAt2 =
             Instant.parse("2026-01-01T02:00:00Z");
+
+    @Nested
+    @DisplayName("write order")
+    class WriteOrderTest {
+
+        @Test
+        @DisplayName("퇴장은 멤버십 문서를 먼저 지우고 방 멤버에서 뺀다 — 중간에 실패해도 다시 퇴장하면 끝까지 반영된다")
+        void leaveDeletesMembershipBeforePull() {
+            sut.leaveMembership(roomId1.toHexString(), memberId);
+
+            InOrder order = inOrder(membershipRepository, chatRoomRepository);
+            order.verify(membershipRepository).deleteByRoomIdAndMemberId(roomId1, memberId);
+            order.verify(chatRoomRepository).removeMember(roomId1, memberId);
+        }
+
+        @Test
+        @DisplayName("삭제는 메시지·멤버십을 먼저 지우고 방을 마지막에 지운다 — 중간에 실패해도 방이 남아 다시 삭제할 수 있다")
+        void deleteSoftDeletesRoomLast() {
+            sut.deleteById(roomId1.toHexString());
+
+            InOrder order = inOrder(chatMessageRepository, membershipRepository, chatRoomRepository);
+            order.verify(chatMessageRepository).softDeleteByRoomId(roomId1);
+            order.verify(membershipRepository).deleteByRoomId(roomId1);
+            order.verify(chatRoomRepository).softDeleteById(roomId1);
+        }
+    }
 
     @Nested
     @DisplayName("findById")
