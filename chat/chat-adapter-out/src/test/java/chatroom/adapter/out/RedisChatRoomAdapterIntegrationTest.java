@@ -2,15 +2,25 @@ package chatroom.adapter.out;
 
 import config.TestRedisConfig;
 import org.example.chat.chatroom.adapter.out.cache.RedisChatRoomAdapter;
+import org.example.chat.chatroom.application.event.ChatRoomDeletedEvent;
+import org.example.chat.chatroom.application.event.ChatRoomLeavedEvent;
+import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
+import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
+import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
+import org.example.chat.chatroom.application.service.ChatRoomCommandService;
 import org.example.chat.chatroom.application.service.result.ChatRoomCacheLookupResult;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
+import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
+import org.example.common.outbox.domain.event.AbstractOutboxEventList;
 import org.example.common.test.config.TestBootApplication;
+import org.example.common.time.Clock;
 import org.example.common.test.testcontainer.RedisTestContainerInitializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.data.redis.DataRedisTest;
 import org.springframework.data.redis.connection.RedisConnection;
@@ -21,9 +31,18 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @DataRedisTest(properties = {"spring.data.redis.repositories.enabled=false"})
 @ContextConfiguration(
@@ -50,6 +69,48 @@ class RedisChatRoomAdapterIntegrationTest {
         try (RedisConnection connection = redisConnectionFactory.getConnection()) {
             connection.serverCommands().flushAll();
         }
+    }
+
+    @Test
+    @DisplayName("두 멤버가 같은 방 상태를 읽고 동시에 퇴장해도 방이 삭제된다")
+    void leave_shouldDeleteRoomAfterConcurrentDepartures() throws Exception {
+        sut.save(newRoom(ROOM_ID, "동시 퇴장방"));
+        sut.joinMembership(ROOM_ID, MEMBER_ID);
+        CountDownLatch bothRead = new CountDownLatch(2);
+        ChatRoomQueryUseCase query = mock(ChatRoomQueryUseCase.class);
+        when(query.getRoom(ROOM_ID)).thenAnswer(invocation -> {
+            ChatRoom room = sut.findById(ROOM_ID).orElseThrow();
+            bothRead.countDown();
+            if (!bothRead.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("두 퇴장 요청이 방을 읽지 못했다");
+            }
+            return room;
+        });
+        OutboxEventListPublishPort outbox = mock(OutboxEventListPublishPort.class);
+        ChatRoomCommandService commands = new ChatRoomCommandService(
+                sut, mock(ChatRoomPersistencePort.class), query, mock(ChatRoomIdGeneratorPort.class), outbox, mock(Clock.class)
+        );
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> first = executor.submit(() -> commands.leave(ROOM_ID, HOST_ID));
+            Future<?> second = executor.submit(() -> commands.leave(ROOM_ID, MEMBER_ID));
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(sut.findById(ROOM_ID))
+                .withFailMessage("두 퇴장 후 방이 삭제되어야 합니다. 남은 멤버: %s",
+                        sut.findById(ROOM_ID).map(ChatRoom::getMemberIds).orElse(Set.of()))
+                .isEmpty();
+        ArgumentCaptor<AbstractOutboxEventList> events = ArgumentCaptor.forClass(AbstractOutboxEventList.class);
+        verify(outbox, times(2)).publish(events.capture());
+        assertThat(events.getAllValues().stream()
+                .flatMap(list -> list.getEventList().stream())
+                .map(Object::getClass)
+                .toList()).containsExactlyInAnyOrder(ChatRoomLeavedEvent.class, ChatRoomDeletedEvent.class);
     }
 
     @Nested
@@ -405,10 +466,11 @@ class RedisChatRoomAdapterIntegrationTest {
                     .contains(ROOM_ID);
 
             // when
-            boolean result = sut.leaveMembership(ROOM_ID, MEMBER_ID);
+            var remainingCount = sut.leaveMembership(ROOM_ID, MEMBER_ID);
 
             // then
-            assertThat(result).isTrue();
+            assertThat(remainingCount).hasValue(1L);
+            assertThat(sut.leaveMembership(ROOM_ID, MEMBER_ID)).isEmpty();
 
             ChatRoom found = sut.findById(ROOM_ID).orElseThrow();
 

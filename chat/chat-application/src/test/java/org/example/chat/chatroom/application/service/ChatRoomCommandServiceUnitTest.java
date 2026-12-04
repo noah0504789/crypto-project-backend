@@ -8,7 +8,9 @@ import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
 import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
 import org.example.chat.chatroom.application.service.command.ChatRoomCreateCommand;
+import org.example.chat.chatroom.application.event.ChatRoomDeletedEvent;
 import org.example.chat.chatroom.application.event.ChatRoomEventList;
+import org.example.chat.chatroom.application.event.ChatRoomLeavedEvent;
 import org.example.chat.chatroom.application.event.payload.ChatRoomUpdatedPayload;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
@@ -26,12 +28,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -468,166 +469,87 @@ class ChatRoomCommandServiceUnitTest {
     class LeaveTest {
 
         @Test
-        @DisplayName("마지막 멤버가 나가면 삭제 이벤트를 발행하고 캐시에서 채팅방을 삭제한다")
-        void leave_shouldDelete_whenMemberIsLastMember() {
-            // given
-            ChatRoom domain = ChatRoom.rehydrate(
-                    id,
-                    hostId,
-                    oldTitle,
-                    "description",
-                    category,
-                    Set.of(memberId),
-                    0L,
-                    LocalDateTime.now()
-            );
-
+        @DisplayName("캐시에서 멤버 제거 후 남은 수가 0이면 기존 방 삭제 흐름을 탄다")
+        void leave_shouldDelete_whenNoMemberRemains() {
+            ChatRoom domain = roomWithTwoMembers();
             given(chatRoomQueryUseCase.getRoom(id)).willReturn(domain);
+            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(0));
 
-            // when
             sut.leave(id, memberId);
 
-            // then
-            InOrder inOrder = inOrder(
-                    chatRoomQueryUseCase,
-                    outboxEventListPublishPort,
-                    cache
-            );
-
-            inOrder.verify(chatRoomQueryUseCase)
-                    .getRoom(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .deleteRoom(id, category, oldTitle, domain.getMemberIds());
+            InOrder order = inOrder(cache, outboxEventListPublishPort);
+            order.verify(cache).leaveMembership(id, memberId);
+            order.verify(outboxEventListPublishPort).publish(argThat(list ->
+                    list.getEventList().size() == 1 && list.getEventList().get(0) instanceof ChatRoomDeletedEvent));
+            order.verify(cache).deleteRoom(id, category, oldTitle, domain.getMemberIds());
+            order.verifyNoMoreInteractions();
         }
 
         @Test
-        @DisplayName("멤버가 나가면 이벤트를 발행하고 캐시 멤버십을 제거한다")
-        void leave_shouldRemoveMemberPublishEventAndUpdateCache() {
-            // given
-            ChatRoom domain = ChatRoom.rehydrate(
-                    id,
-                    hostId,
-                    oldTitle,
-                    "description",
-                    category,
-                    Set.of(hostId, memberId),
-                    0L,
-                    LocalDateTime.now()
-            );
+        @DisplayName("멤버가 남아 있으면 기존 퇴장 이벤트를 발행한다")
+        void leave_shouldPublishLeaveEvent_whenMembersRemain() {
+            given(chatRoomQueryUseCase.getRoom(id)).willReturn(roomWithTwoMembers());
+            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
 
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(domain);
-
-            // when
             sut.leave(id, memberId);
 
-            // then
-            assertThat(domain.getMemberIds()).doesNotContain(memberId);
-
-            InOrder inOrder = inOrder(
-                    chatRoomQueryUseCase,
-                    outboxEventListPublishPort,
-                    cache
-            );
-
-            inOrder.verify(chatRoomQueryUseCase)
-                    .getRoom(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .leaveMembership(id, memberId);
+            InOrder order = inOrder(cache, outboxEventListPublishPort);
+            order.verify(cache).leaveMembership(id, memberId);
+            order.verify(outboxEventListPublishPort).publish(argThat(list ->
+                    list.getEventList().size() == 1 && list.getEventList().get(0) instanceof ChatRoomLeavedEvent));
+            order.verifyNoMoreInteractions();
         }
 
         @Test
-        @DisplayName("채팅방 멤버가 아니면 아무 작업도 하지 않는다")
+        @DisplayName("캐시에서 제거한 멤버가 없으면 이벤트를 발행하지 않는다")
         void leave_shouldDoNothing_whenMemberDoesNotExist() {
-            // given
-            ChatRoom domain = ChatRoom.rehydrate(
-                    id,
-                    hostId,
-                    oldTitle,
-                    "description",
-                    category,
-                    Set.of(hostId),
-                    0L,
-                    LocalDateTime.now()
-            );
+            given(chatRoomQueryUseCase.getRoom(id)).willReturn(roomWithTwoMembers());
+            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.empty());
 
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(domain);
-
-            // when
             sut.leave(id, memberId);
 
-            // then
-            then(chatRoomQueryUseCase)
-                    .should()
-                    .getRoom(id);
-
-            then(outboxEventListPublishPort)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
+            then(cache).should().leaveMembership(id, memberId);
+            then(cache).shouldHaveNoMoreInteractions();
         }
 
         @Test
         @DisplayName("채팅방이 없으면 ChatRoomNotFoundException이 발생한다")
         void leave_shouldThrow_whenChatRoomNotFound() {
-            // given
-            given(chatRoomQueryUseCase.getRoom(id))
-                    .willThrow(new ChatRoomNotFoundException(id));
+            given(chatRoomQueryUseCase.getRoom(id)).willThrow(new ChatRoomNotFoundException(id));
 
-            // when & then
-            assertThatThrownBy(() -> sut.leave(id, memberId))
-                    .isInstanceOf(ChatRoomNotFoundException.class);
+            assertThatThrownBy(() -> sut.leave(id, memberId)).isInstanceOf(ChatRoomNotFoundException.class);
 
-            then(outboxEventListPublishPort)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
+            then(cache).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("cache leave 실패 시 cache info invalidate 이벤트를 발행한다")
-        void leave_shouldPublishCacheInfoInvalidateEvent_whenCacheLeaveFails() {
-            // given
-            ChatRoom domain = ChatRoom.rehydrate(
-                    id,
-                    hostId,
-                    oldTitle,
-                    "description",
-                    category,
-                    Set.of(hostId, memberId),
-                    0L,
-                    LocalDateTime.now()
-            );
+        @DisplayName("캐시에서 제거 결과를 얻지 못하면 방 삭제나 퇴장 이벤트를 발행하지 않는다")
+        void leave_shouldNotPublish_whenCacheLeaveFails() {
+            given(chatRoomQueryUseCase.getRoom(id)).willReturn(roomWithTwoMembers());
+            given(cache.leaveMembership(id, memberId)).willThrow(new IllegalStateException("cache leave failed"));
 
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(domain);
+            assertThatThrownBy(() -> sut.leave(id, memberId)).hasMessage("cache leave failed");
 
-            doThrow(new RuntimeException("cache leave failed"))
-                    .when(cache)
-                    .leaveMembership(id, memberId);
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
+        }
 
-            // when
-            sut.leave(id, memberId);
+        @Test
+        @DisplayName("퇴장 이벤트 발행에 실패하면 먼저 변경한 방 정보 캐시를 무효화한다")
+        void leave_shouldInvalidateCache_whenPublishFails() {
+            given(chatRoomQueryUseCase.getRoom(id)).willReturn(roomWithTwoMembers());
+            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
+            doThrow(new IllegalStateException("publish failed")).when(outboxEventListPublishPort).publish(any());
 
-            // then
-            InOrder inOrder = inOrder(
-                    chatRoomQueryUseCase,
-                    outboxEventListPublishPort,
-                    cache
-            );
+            assertThatThrownBy(() -> sut.leave(id, memberId)).isInstanceOf(ChatRoomEventPublishException.class);
 
-            inOrder.verify(chatRoomQueryUseCase)
-                    .getRoom(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .leaveMembership(id, memberId);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
+            then(cache).should().invalidateRoomInfo(id);
+            then(cache).should(never()).deleteRoom(any(), any(), any(), any());
+        }
+
+        private ChatRoom roomWithTwoMembers() {
+            return ChatRoom.rehydrate(id, hostId, oldTitle, "description", category, Set.of(hostId, memberId), 0L, LocalDateTime.now());
         }
     }
 
