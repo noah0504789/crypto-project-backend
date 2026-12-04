@@ -203,11 +203,15 @@ class OutboxServiceUnitTest {
         JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
+        JpaOutbox otherNext = createOutbox("d", OutboxDispatchType.GENERAL, "room-2");
         CompletableFuture<Void> firstAck = new CompletableFuture<>();
-        givenPending(first, next, other);
+        givenPending(first, next, other, otherNext);
         when(outboxPublisher.publish(first)).thenReturn(firstAck);
-        when(outboxPublisher.publish(other)).thenAnswer(invocation -> {
+        when(outboxPublisher.publish(other)).thenReturn(CompletableFuture.completedFuture(null));
+        when(outboxPublisher.publish(otherNext)).thenAnswer(invocation -> {
+            assertThat(firstAck.isDone()).isFalse();
             assertThat(first.getStatus()).isEqualTo(OutboxStatus.PENDING);
+            assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
             verify(outboxPublisher, never()).publish(next);
             firstAck.completeExceptionally(new RuntimeException("broker rejected A"));
             return CompletableFuture.completedFuture(null);
@@ -220,6 +224,7 @@ class OutboxServiceUnitTest {
         assertThat(next.getStatus()).isEqualTo(OutboxStatus.PENDING);
         assertThat(next.getRetryCnt()).isZero();
         assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(otherNext.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         verify(outboxPublisher, never()).publish(next);
 
         givenPending(next);

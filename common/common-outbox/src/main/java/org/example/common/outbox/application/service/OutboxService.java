@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.LinkedBlockingQueue;
 
 @Slf4j
@@ -92,7 +93,7 @@ public class OutboxService {
         }
         ordered.remove();
 
-        CompletableFuture<Void> send;
+        CompletionStage<Void> send;
         try {
             send = publisher.publish(outbox);
         } catch (Exception e) {

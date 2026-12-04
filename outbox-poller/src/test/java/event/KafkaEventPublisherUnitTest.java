@@ -17,6 +17,7 @@ import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.Message;
 
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -54,7 +55,7 @@ class KafkaEventPublisherUnitTest {
                 ArgumentCaptor.forClass(Message.class);
 
         // when
-        CompletableFuture<Void> published = sut.publish(outbox);
+        CompletionStage<Void> published = sut.publish(outbox);
 
         // then
         assertThat(published).isSameAs(ack);

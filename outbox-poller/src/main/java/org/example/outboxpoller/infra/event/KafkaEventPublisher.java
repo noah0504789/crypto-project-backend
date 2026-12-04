@@ -10,7 +10,7 @@ import org.springframework.cloud.stream.function.StreamBridge;
 import org.springframework.messaging.Message;
 import org.springframework.stereotype.Component;
 
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 
 @Component
 @RequiredArgsConstructor
@@ -20,7 +20,7 @@ public class KafkaEventPublisher implements EventPublisherPort {
     private final KafkaOutboxAcknowledgements acknowledgements;
 
     @Override
-    public CompletableFuture<Void> publish(JpaOutbox outbox) {
+    public CompletionStage<Void> publish(JpaOutbox outbox) {
         Message<String> message = KafkaEventFactory.createOutboxEventMessage(
                 outbox.getPayload(),
                 outbox.getPartitionKey(),
