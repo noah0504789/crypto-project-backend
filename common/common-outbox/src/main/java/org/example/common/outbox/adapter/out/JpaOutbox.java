@@ -95,6 +95,11 @@ public class JpaOutbox extends BaseEntity {
         this.status = OutboxStatus.FAILED;
     }
 
+    public void requeue() {
+        this.status = OutboxStatus.PENDING;
+        this.retryCnt = 0;
+    }
+
     public void increaseRetryCnt() {
         if (this.retryCnt == null) {
             this.retryCnt = 0;

@@ -10,6 +10,7 @@ import org.example.common.test.testcontainer.KafkaTestContainer;
 import org.example.common.test.testcontainer.ReadWriteMysqlTestContainerInitializer;
 import org.example.outboxpoller.outbox.OutboxEventScheduler;
 import org.example.outboxpoller.outbox.OutboxPollerProperties;
+import org.example.outboxpoller.outbox.failed.FailedOutboxPollerState;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
@@ -19,6 +20,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.TaskScheduler;
 import org.springframework.test.annotation.DirtiesContext;
@@ -40,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 
@@ -50,6 +54,7 @@ import static org.mockito.Mockito.mock;
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "poller.outbox.general.enabled=false",
         "poller.outbox.broadcast.enabled=false",
+        "poller.outbox-failed.fixed-delay-ms=100",
         "spring.cloud.stream.kafka.binder.producer-properties[request.timeout.ms]=1500",
         "spring.cloud.stream.kafka.binder.producer-properties[delivery.timeout.ms]=6000"
 })
@@ -73,6 +78,9 @@ class BootSmokeTest {
     @Autowired
     private TaskScheduler taskScheduler;
 
+    @Autowired
+    private FailedOutboxPollerState failedOutboxPollerState;
+
     @DynamicPropertySource
     static void kafkaProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.cloud.stream.kafka.binder.brokers", KAFKA::getBootstrapServers);
@@ -86,6 +94,38 @@ class BootSmokeTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).containsEntry("status", "UP");
+    }
+
+    @Test
+    @DisplayName("FAILED 복구 API로 비활성 상태의 폴러를 켜고 끈다")
+    void failedOutboxPoller_canBeStartedAndStoppedOverHttp() {
+        assertThat(failedOutboxPollerState.isEnabled()).isFalse();
+        JpaOutbox failed = pending("failed-test", "failed-control");
+        failed.increaseRetryCnt();
+        failed.markFailed();
+        repository.saveAndFlush(failed);
+
+        try {
+            var start = restTemplate.exchange(
+                    "/failed-outbox-poller/start", HttpMethod.PUT, HttpEntity.EMPTY, String.class
+            );
+            assertThat(start.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(start.getBody()).isEqualTo("failed outbox poller start");
+            assertThat(failedOutboxPollerState.isEnabled()).isTrue();
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+                JpaOutbox requeued = repository.findById(failed.getId()).orElseThrow();
+                assertThat(requeued.getStatus()).isEqualTo(OutboxStatus.PENDING);
+                assertThat(requeued.getRetryCnt()).isZero();
+            });
+        } finally {
+            var stop = restTemplate.exchange(
+                    "/failed-outbox-poller/stop", HttpMethod.PUT, HttpEntity.EMPTY, String.class
+            );
+            repository.deleteById(failed.getId());
+            assertThat(stop.getStatusCode()).isEqualTo(HttpStatus.OK);
+            assertThat(stop.getBody()).isEqualTo("failed outbox poller stop");
+            assertThat(failedOutboxPollerState.isEnabled()).isFalse();
+        }
     }
 
     @Test

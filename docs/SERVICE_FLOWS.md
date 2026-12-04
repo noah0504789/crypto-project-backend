@@ -260,7 +260,7 @@ graph TB
 | 실패 | 영향 범위 | 복구 | 지금까지 한 것 |
 |---|---|---|---|
 | Redis 캐시 반영 실패 | 캐시만 | 조회 시 `*QueryRepairService`가 Mongo에서 재적재 | — |
-| **outbox `FAILED`** | **전원** | **없음** | 미해결 → 4.6 |
+| **outbox `FAILED`** | **전원** | 운영자가 복구 폴러를 시작하면 `PENDING`으로 재등록 | 복구 폴러 기본 비활성 |
 | Kafka 발행 재시도 중 | 지연 | outbox-poller 재시도 | — |
 | **broker 큐 거절 — 브로드캐스트** | **방 전원** | 없음 | 프레임 수 감소 (#263 #265) |
 | **뱃지 직접 전송 실패** | 그 사용자 | **다음 창이 최신값을 덮는다** | `chat.badge.direct.failed` 로 관측 |
@@ -273,23 +273,18 @@ graph TB
 
 ### 9.3 표에서 읽어야 할 것
 
-**(1) `outbox FAILED`는 종착역이다.** `OutboxStatus.FAILED`를 쓰는 곳은 `JpaOutbox.markFailed()` 하나뿐이고, poller는 `PENDING`만 조회한다(`OutboxService.publishPending`). **쓰기만 하고 아무도 다시 읽지 않는다.** DLQ로도 넘어가지 않는다 — DLQ(`JpaDlq`)는 consumer 실패용이라 별개 경로다.
+**(1) `outbox FAILED`는 운영 복구를 기다린다.** Kafka 발행 재시도를 소진하면 행은 `FAILED`로 남는다. 장애 원인을 해결한 뒤 `PUT /failed-outbox-poller/start`로 복구를 시작하면 오래된 행부터 `PENDING`으로 돌아가고 기존 폴러가 Kafka 발행을 재시도한다. DLQ(`JpaDlq`)는 Kafka 소비 실패를 복구하는 별도 경로다.
 
 ```mermaid
 graph LR
-  OK["Mongo 저장 성공<br/>+ 발신자 성공 ACK"]
   EXH["Kafka 발행 재시도 소진"]
   F[("Outbox FAILED")]
-  DEAD["아무도 못 받고<br/>재시도도 안 된다"]
-  POLL["outbox-poller<br/>PENDING 만 조회"]
-  DLQ[("DLQ · JpaDlq<br/>consumer 실패용 별개 경로")]
+  R["운영자가 FAILED 복구 폴러 시작"]
+  P[("Outbox PENDING")]
+  POLL["기존 폴러로 Kafka 발행"]
 
-  OK --> EXH --> F --> DEAD
-  F -.->|"읽지 않음"| POLL
-  F -.->|"넘어가지 않음"| DLQ
+  EXH --> F --> R --> P --> POLL
 ```
-
-이미 **TODO 4.6**(`FAILED` Outbox 재처리 경로 추가)으로 관리 중이다.
 
 **(2) broker 거절은 outbound 거절보다 방 인원 배 무겁다.** broker 큐는 팬아웃 **이전** 메시지를, outbound 큐는 팬아웃 **이후** 전송을 센다.
 
