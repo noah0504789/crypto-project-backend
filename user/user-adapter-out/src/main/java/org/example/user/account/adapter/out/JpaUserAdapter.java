@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.example.user.account.application.port.out.UserPersistencePort;
 import org.example.user.account.domain.model.User;
 import org.example.user.role.adapter.out.JpaRoleRepository;
+import org.example.user.role.application.exception.RoleNotFoundException;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -37,8 +38,8 @@ public class JpaUserAdapter implements UserPersistencePort {
     public User save(User user) {
         JpaUser jpaUser = JpaUser.fromDomain(
                 user,
-                role -> roleRepository.findByName(role.getName())
-                        .orElseThrow(() -> new IllegalArgumentException("Role not found: " + role.getName()))
+                role -> roleRepository.findByName(role)
+                        .orElseThrow(() -> new RoleNotFoundException(role))
         );
 
         return userRepository.saveAndFlush(jpaUser).toDomain();

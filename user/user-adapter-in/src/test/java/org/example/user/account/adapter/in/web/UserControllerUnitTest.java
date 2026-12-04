@@ -9,7 +9,6 @@ import org.example.user.account.application.exception.UserNotFoundException;
 import org.example.user.account.adapter.in.web.dto.UserCreateRequest;
 import org.example.user.account.adapter.in.web.dto.UserResponse;
 import org.example.user.role.domain.model.RoleEnum;
-import org.example.user.role.domain.model.Role;
 import org.example.user.account.domain.model.User;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -217,7 +216,7 @@ class UserControllerUnitTest {
     }
 
     private User createUser(UUID publicId, String email, String nickname) {
-        Role role = Role.ofName(RoleEnum.USER);
+        RoleEnum role = RoleEnum.USER;
 
         User user = User.ofLocal(
                 email,

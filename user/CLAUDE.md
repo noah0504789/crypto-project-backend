@@ -18,7 +18,7 @@
 
 - **의존 방향 유지**: adapter-in/out → application → domain. `user-domain`은 프레임워크 비의존(코어만). domain 객체가 Repository/gRPC를 직접 호출하지 않는다. 상세는 `../.claude/rules/architecture.md`.
 - **Command/Query 분리 유지**: `UserCommandService`(write, `@Transactional`) / `UserQueryService`(read, `@Transactional(readOnly=true)`). UseCase 인터페이스(`UserCommandUseCase`/`UserQueryUseCase`)를 통해서만 어댑터가 호출한다.
-- **Port & Adapter**: 영속성은 `UserPersistencePort`/`RolePersistencePort`(application) ↔ `JpaUserAdapter`/`JpaRoleAdapter`(adapter-out)로만. 서비스에서 JPA Repository를 직접 주입하지 않는다.
+- **Port & Adapter**: 영속성은 `UserPersistencePort`(application) ↔ `JpaUserAdapter`(adapter-out)를 경유한다. 도메인은 `RoleEnum`으로 역할을 다루고, 어댑터에서만 DB 역할 행과 연결한다. 서비스에서 JPA Repository를 직접 주입하지 않는다.
 - **도메인 상태 변경은 도메인 메서드로**: 닉네임은 `User.updateNickname`, 권한은 `User.addRole`. 엔티티 setter/public builder를 열지 않는다(현재 builder는 `PRIVATE`).
 - **식별자 구분**: 내부 PK `id`(Snowflake)는 외부로 노출하지 않는다. 외부 식별자는 `publicId`(UUID)다. REST/gRPC 응답의 `id`는 `publicId`를 담는다 — 이 규칙을 깨지 않는다.
 - **권한 문자열은 계약**: `RoleEnum.getName()`이 만드는 `ROLE_USER`/`ROLE_ADMIN`은 게이트웨이 `hasRole` 및 JWT `roles` claim과 맞물린 외부 계약이다(`RoleKey.PREFIX`). 임의 변경 금지(→ `../.claude/rules/external-contracts.md`).
