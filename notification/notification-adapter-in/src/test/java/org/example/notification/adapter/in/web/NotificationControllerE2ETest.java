@@ -2,6 +2,14 @@ package org.example.notification.adapter.in.web;
 
 import org.example.common.config.MessageConverterConfig;
 import org.example.common.test.config.TestBootApplication;
+import org.example.common.time.ServiceTimeConverter;
+import org.example.notification.adapter.in.web.dto.NotificationCursor;
+import org.example.notification.adapter.in.web.dto.NotificationResponse;
+import org.example.notification.application.port.out.NotificationCachePort;
+import org.example.notification.application.port.out.NotificationPersistencePort;
+import org.example.notification.application.service.NotificationQueryService;
+import org.example.notification.domain.model.Notification;
+import org.example.notification.domain.model.NotificationRecipient;
 import org.example.notification.application.port.in.NotificationCommandUseCase;
 import org.example.notification.application.port.in.NotificationQueryUseCase;
 import org.example.notification.application.service.query.ListNotificationInboxItemsQuery;
@@ -23,7 +31,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.example.common.enums.HttpHeaderKey.USER_ID_VALUE;
-import static org.mockito.ArgumentMatchers.eq;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -53,6 +61,33 @@ class NotificationControllerE2ETest {
     @Nested
     @DisplayName("GET /notifications/me")
     class MyNotificationsTest {
+
+        @Test
+        void missingBodyPreservesCursorAndNextPage() {
+            var persistence = mock(NotificationPersistencePort.class);
+            var cache = mock(NotificationCachePort.class);
+            var controller = new NotificationController(new NotificationQueryService(cache, persistence), notificationCommandUseCase);
+            var now = LocalDateTime.of(2026, 1, 1, 10, 0);
+            var recipients = List.of("A", "B", "C", "D").stream()
+                    .map(id -> NotificationRecipient.rehydrate(id, id, receiverId, false, null, now)).toList();
+            given(persistence.listLatestRecipients(receiverId, 3)).willReturn(recipients.subList(0, 3));
+            given(persistence.listRecipientsBefore(receiverId, "C", ServiceTimeConverter.toEpochMillis(now), 3))
+                    .willReturn(List.of(recipients.get(3)));
+            given(persistence.findByIds(anySet())).willAnswer(invocation -> {
+                java.util.Set<String> ids = invocation.getArgument(0);
+                return ids.stream().filter(id -> !id.equals("B"))
+                        .map(id -> Notification.rehydrate(id, NotificationType.PRICE_ALERT, id, id, List.of(),
+                                null, Map.of(), false, null, now)).toList();
+            });
+
+            var first = controller.myNotifications(receiverId, new NotificationCursor(null, null), 2).getBody();
+            assertThat(first.hasNext()).isTrue();
+            assertThat(first.items()).extracting(NotificationResponse::id).containsExactly("A", "C");
+            var last = first.items().get(1);
+            var next = controller.myNotifications(receiverId, new NotificationCursor(last.recipientId(), last.deliveredAtMs()), 2).getBody();
+            assertThat(next.hasNext()).isFalse();
+            assertThat(next.items()).extracting(NotificationResponse::id).containsExactly("D");
+        }
 
         @Test
         @DisplayName("커서가 없으면 최신 알림 목록 조회 Query로 조회한다")

@@ -1,6 +1,7 @@
 package org.example.notification.application.service;
 
 import lombok.RequiredArgsConstructor;
+import org.example.common.time.ServiceTimeConverter;
 import lombok.extern.slf4j.Slf4j;
 import org.example.notification.application.port.in.NotificationQueryUseCase;
 import org.example.notification.application.port.out.NotificationCachePort;
@@ -11,6 +12,7 @@ import org.example.notification.domain.model.Notification;
 import org.example.notification.domain.model.NotificationRecipient;
 import org.springframework.stereotype.Service;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -36,18 +38,28 @@ public class NotificationQueryService implements NotificationQueryUseCase {
 
     @Override
     public List<NotificationInboxItem> listInboxItems(ListNotificationInboxItemsQuery query) {
-        List<NotificationRecipient> recipients = loadRecipients(query);
+        List<NotificationInboxItem> items = new ArrayList<>();
+        while (items.size() < query.limit()) {
+            List<NotificationRecipient> recipients = loadRecipients(query);
+            if (recipients.isEmpty()) {
+                break;
+            }
 
-        if (recipients.isEmpty()) {
-            return List.of();
+            Map<String, Notification> notifications = resolveNotifications(orderedNotificationIds(recipients));
+            recipients.stream()
+                    .map(recipient -> toInboxItem(recipient, notifications))
+                    .filter(Objects::nonNull)
+                    .limit(query.limit() - items.size())
+                    .forEachOrdered(items::add);
+
+            if (recipients.size() < query.limit() || items.size() == query.limit()) {
+                break;
+            }
+            NotificationRecipient last = recipients.get(recipients.size() - 1);
+            query = ListNotificationInboxItemsQuery.prevPage(query.receiverId(), last.getId(),
+                    ServiceTimeConverter.toEpochMillis(last.getDeliveredAt()), query.limit());
         }
-
-        Map<String, Notification> notifications = resolveNotifications(orderedNotificationIds(recipients));
-
-        return recipients.stream()
-                .map(recipient -> toInboxItem(recipient, notifications))
-                .filter(Objects::nonNull)
-                .toList();
+        return List.copyOf(items);
     }
 
     private List<NotificationRecipient> loadRecipients(ListNotificationInboxItemsQuery query) {

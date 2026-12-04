@@ -1,5 +1,6 @@
 package org.example.notification.application.service;
 
+import org.example.common.time.ServiceTimeConverter;
 import org.example.notification.application.port.out.NotificationCachePort;
 import org.example.notification.application.port.out.NotificationPersistencePort;
 import org.example.notification.application.service.query.ListNotificationInboxItemsQuery;
@@ -86,6 +87,34 @@ class NotificationQueryServiceUnitTest {
     @Nested
     @DisplayName("알림 정보 캐시 해석")
     class ResolveNotifications {
+
+        @Test
+        void missingBodyDoesNotHideLaterPages() {
+            var a = recipient("a", "A");
+            var b = recipient("b", "B");
+            var c = recipient("c", "C");
+            var d = recipient("d", "D");
+            long cursor = ServiceTimeConverter.toEpochMillis(c.getDeliveredAt());
+            given(persistence.listLatestRecipients(receiverId, 3)).willReturn(List.of(a, b, c));
+            given(persistence.listRecipientsBefore(receiverId, "c", cursor, 3)).willReturn(List.of(d));
+            given(cache.findByIds(Set.of("A", "B", "C")))
+                    .willReturn(Map.of("A", notification("A", "A"), "C", notification("C", "C")));
+            given(cache.findByIds(Set.of("D"))).willReturn(Map.of("D", notification("D", "D")));
+
+            assertThat(sut.listInboxItems(ListNotificationInboxItemsQuery.firstPage(receiverId, 3)))
+                    .extracting(NotificationInboxItem::recipientId).containsExactly("a", "c", "d");
+            assertThat(sut.listInboxItems(ListNotificationInboxItemsQuery.prevPage(receiverId, "c", cursor, 3)))
+                    .extracting(NotificationInboxItem::recipientId).containsExactly("d");
+        }
+
+        @Test
+        void advancesAcrossFullBatchOfMissingBodiesUntilExhausted() {
+            var missing = recipient("a", "A");
+            long cursor = ServiceTimeConverter.toEpochMillis(missing.getDeliveredAt());
+            given(persistence.listLatestRecipients(receiverId, 1)).willReturn(List.of(missing));
+            assertThat(sut.listInboxItems(ListNotificationInboxItemsQuery.firstPage(receiverId, 1))).isEmpty();
+            verify(persistence).listRecipientsBefore(receiverId, "a", cursor, 1);
+        }
 
         @Test
         @DisplayName("recipient가 없으면 캐시/DB를 호출하지 않고 빈 목록을 반환한다")
