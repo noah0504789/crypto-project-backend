@@ -30,6 +30,11 @@ spring:
   cloud:
     stream:
       default-binder: kafka
+      kafka:
+        default:
+          producer:
+            configuration:
+              linger.ms: 0
 #      kafka:
 #        binder:
 #          transaction:

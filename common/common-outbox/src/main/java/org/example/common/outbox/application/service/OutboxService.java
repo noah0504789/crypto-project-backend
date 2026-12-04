@@ -14,10 +14,14 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.concurrent.ExecutionException;
+import java.util.Map;
+import java.util.Queue;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.LinkedBlockingQueue;
 
 @Slf4j
 @Service
@@ -41,41 +45,71 @@ public class OutboxService {
     public void publishPending(OutboxDispatchType dispatchType, int batchSize, int maxRetryCnt, Duration retryDelay) {
         EventPublisherPort publisher = outboxPublisherProvider.getObject();
 
-        List<JpaOutbox> pendings = jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAsc(
+        List<JpaOutbox> pendings = jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 dispatchType, OutboxStatus.PENDING, PageRequest.of(0, batchSize)
         );
-        LocalDateTime retryCutoff = LocalDateTime.now().minus(retryDelay);
-        List<PublishAttempt> attempts = new ArrayList<>();
+        Map<PublishKey, Queue<JpaOutbox>> byKey = new LinkedHashMap<>();
+
         for (JpaOutbox outbox : pendings) {
-            if (!isWaitingForRetry(outbox, retryCutoff)) {
-                attempts.add(new PublishAttempt(outbox, submit(publisher, outbox)));
+            PublishKey key = new PublishKey(outbox.getDestination(), outbox.getPartitionKey());
+            byKey.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(outbox);
+        }
+
+        LocalDateTime retryCutoff = LocalDateTime.now().minus(retryDelay);
+        BlockingQueue<PublishResult> completed = new LinkedBlockingQueue<>();
+        int inFlight = 0;
+        for (Queue<JpaOutbox> ordered : byKey.values()) {
+            if (submitNext(publisher, ordered, retryCutoff, completed)) {
+                inFlight++;
             }
         }
 
-        for (PublishAttempt attempt : attempts) {
-            try {
-                attempt.acknowledgement().get();
-                attempt.outbox().markPublished();
-            } catch (ExecutionException e) {
-                recordFailure(attempt.outbox(), e.getCause(), maxRetryCnt);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException("Outbox publishing interrupted", e);
+        while (inFlight > 0) {
+            PublishResult result = awaitResult(completed);
+            inFlight--;
+
+            JpaOutbox outbox = result.outbox();
+            if (result.failure() == null) {
+                outbox.markPublished();
+                if (submitNext(publisher, result.remaining(), retryCutoff, completed)) {
+                    inFlight++;
+                }
+            } else {
+                recordFailure(outbox, result.failure(), maxRetryCnt);
             }
         }
     }
 
-    private CompletableFuture<Void> submit(EventPublisherPort publisher, JpaOutbox outbox) {
-        try {
-            return publisher.publish(outbox);
-        } catch (Exception e) {
-            return CompletableFuture.failedFuture(e);
+    private boolean submitNext(EventPublisherPort publisher, Queue<JpaOutbox> ordered, LocalDateTime retryCutoff,
+                               BlockingQueue<PublishResult> completed) {
+        JpaOutbox outbox = ordered.peek();
+        if (outbox == null || isWaitingForRetry(outbox, retryCutoff)) {
+            return false;
         }
+        ordered.remove();
+
+        CompletableFuture<Void> send;
+        try {
+            send = publisher.publish(outbox);
+        } catch (Exception e) {
+            send = CompletableFuture.failedFuture(e);
+        }
+        send.whenComplete((ignored, failure) -> completed.add(new PublishResult(outbox, ordered, failure)));
+        return true;
     }
 
     private boolean isWaitingForRetry(JpaOutbox outbox, LocalDateTime retryCutoff) {
         return outbox.getRetryCnt() != null && outbox.getRetryCnt() > 0
                 && outbox.getUpdatedAt() != null && outbox.getUpdatedAt().isAfter(retryCutoff);
+    }
+
+    private PublishResult awaitResult(BlockingQueue<PublishResult> completed) {
+        try {
+            return completed.take();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Outbox publishing interrupted", e);
+        }
     }
 
     private void recordFailure(JpaOutbox outbox, Throwable failure, int maxRetryCnt) {
@@ -93,6 +127,9 @@ public class OutboxService {
         );
     }
 
-    private record PublishAttempt(JpaOutbox outbox, CompletableFuture<Void> acknowledgement) {
+    private record PublishKey(String destination, String partitionKey) {
+    }
+
+    private record PublishResult(JpaOutbox outbox, Queue<JpaOutbox> remaining, Throwable failure) {
     }
 }

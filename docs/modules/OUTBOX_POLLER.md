@@ -45,15 +45,15 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 | `OutboxEventScheduler.pollBroadcast` | Outbox `BROADCAST` | 300ms | 1000 | 21 | 30s | `poller.outbox.broadcast.enabled` |
 | `DlqEventScheduler.poll` | DLQ | 10000ms | 100 | — | — | `DlqPollerState.isEnabled()` |
 
-- **dispatchType 분리**: 실시간성이 중요한 `BROADCAST`(chat/notification push 등)는 300ms로 빠르게, 일반 `GENERAL`은 5s로 폴링한다. `OutboxService.publishPending(dispatchType)`가 `createdAt` 오름차순으로 PENDING 배치를 조회한다.
-- **Outbox 발행 결과**(`OutboxService.publishPending`, `@Transactional("transactionManager")`): 브로커 ACK를 받은 행은 `markPublished()`로 전이한다. 실패한 행은 `retryCnt`를 늘리고 한도에 도달하면 `markFailed()`로 전이한다. 상태 전이는 같은 JPA 트랜잭션에서 영속된다. 즉시 실패해도 첫 실패부터 재시도 소진까지 최소 10분이 걸린다.
+- **dispatchType 분리**: 실시간성이 중요한 `BROADCAST`(chat/notification push 등)는 300ms로 빠르게, 일반 `GENERAL`은 5s로 폴링한다. `OutboxService.publishPending(dispatchType)`가 `createdAt, id` 오름차순으로 PENDING 배치를 조회한다.
+- **Outbox 발행 결과**(`OutboxService.publishPending`, `@Transactional("transactionManager")`): 브로커 ACK를 받은 행은 `markPublished()`로 전이한다. 실패한 행은 `retryCnt`를 늘리고 한도에 도달하면 `markFailed()`로 전이한다. 같은 토픽·파티션 키의 다음 행은 앞 행이 ACK를 받은 후 전송한다. 앞 행이 실패하거나 재시도 대기 중이면 해당 키의 뒤 행은 다음 폴링으로 넘긴다. 상태 전이는 같은 JPA 트랜잭션에서 영속된다. 즉시 실패해도 첫 실패부터 재시도 소진까지 최소 10분이 걸린다.
 - **DLQ 발행 결과**(`DlqService.publishPending`): 성공 → `markPublished()`; 실패 → `markPublishFailed()`(재시도 카운트 개념 없음). PENDING을 `createdAt asc`로 batch 조회.
 
 ## 5. 발행 · DLQ 제어
 
 ### KafkaEventPublisher (`EventPublisherPort` 구현)
 - 메시지 조립은 common-event의 `KafkaEventFactory`에 위임하고, Publisher는 목적지 선택과 `StreamBridge.send`를 담당한다. Outbox 발행은 Kafka 생산자 핸들러가 전달한 전송 future로 결과를 확인한다.
-- `publish(Outbox)`: Factory 입력은 payload = `outbox.getPayload()`(JSON), `KEY=partitionKey`, `event_id=outbox.id`, `transaction_id`, `__TypeId__=eventType`. 목적지 = `outbox.getDestination()`(= `aggregateType` = 토픽명). `OutboxService`는 배치를 먼저 전송하고 각 ACK 결과를 반영한다. 전송 실패 또는 ACK 실패를 재시도로 처리한다.
+- `publish(Outbox)`: Factory 입력은 payload = `outbox.getPayload()`(JSON), `KEY=partitionKey`, `event_id=outbox.id`, `transaction_id`, `__TypeId__=eventType`. 목적지 = `outbox.getDestination()`(= `aggregateType` = 토픽명). `OutboxService`는 서로 다른 키의 ACK를 병렬로 기다리고, 전송 실패 또는 ACK 실패를 재시도로 처리한다. poller의 Kafka 프로듀서는 `linger.ms=0`으로 설정해 같은 키의 연속 전송에 버퍼 대기를 더하지 않는다.
 - `publish(Dlq)`: Factory 입력은 payload = `dlq.getPayload()`, `KEY=aggregateId`, `event_id=dlq.id`, `dlq_id`, `transaction_id`, `__TypeId__=eventType`. 목적지 = `dlq.getDestination()`.
 - 헤더 계약(`event_id`, `transaction_id`, `dlq_id`, `__TypeId__`, `KafkaHeaders.KEY`)은 외부 계약 — 소비자(각 서비스의 DLQ consumer 등)와 함께 본다(→ `../../.claude/rules/external-contracts.md`).
 

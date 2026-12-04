@@ -179,6 +179,8 @@ class BootSmokeTest {
             }
 
             assertThat(eventIds).hasSize(1001).doesNotHaveDuplicates();
+            assertThat(eventIds.stream().filter(id -> id.startsWith("batch-") && Integer.parseInt(id.substring(6)) % 100 == 0))
+                    .containsExactlyElementsOf(IntStream.range(0, 10).mapToObj(i -> "batch-%04d".formatted(i * 100)).toList());
         }
     }
 
