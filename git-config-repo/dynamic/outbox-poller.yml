@@ -6,12 +6,16 @@ api-path:
     base: /dlq-poller
     start: /start
     stop: /stop
+  failed-outbox-poller:
+    base: /failed-outbox-poller
+    start: /start
+    stop: /stop
 
 spring:
   task:
     scheduling:
       pool:
-        size: 3
+        size: 4
   sql:
     init:
       mode: always
@@ -55,6 +59,10 @@ poller:
       max-retry-cnt: 21
       retry-delay-ms: 30000
   dlq:
+    enabled: false
+    fixed-delay-ms: 10000
+    batch-size: 100
+  outbox-failed:
     enabled: false
     fixed-delay-ms: 10000
     batch-size: 100

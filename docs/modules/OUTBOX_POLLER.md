@@ -35,7 +35,7 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 
 ## 4. 폴링 동작
 
-`@EnableScheduling` + `@Scheduled(fixedDelayString=...)`. 정책은 `outbox-poller.yml`의 `poller.*`. 스케줄러 풀은 3개 스레드로 GENERAL, BROADCAST, DLQ 작업을 각각 실행할 수 있다.
+`@EnableScheduling` + `@Scheduled(fixedDelayString=...)`. 정책은 `outbox-poller.yml`의 `poller.*`. 스케줄러 풀은 4개 스레드로 GENERAL, BROADCAST, DLQ, FAILED 복구 작업을 각각 실행할 수 있다.
 
 `OutboxPollerProperties`는 `@Validated`로 바인딩하며 `general`/`broadcast` 중첩 객체는 `@Valid @NotNull`, 각 숫자 정책은 박싱 타입 + `@Positive`로 검증한다. 코드 기본값은 두지 않으므로 dispatch 설정 전체·일부가 누락되거나 0/음수이면 ApplicationContext 생성이 실패해 폴러가 잘못된 값으로 기동하지 않는다.
 
@@ -44,12 +44,13 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 | `OutboxEventScheduler.pollGeneral` | Outbox `GENERAL` | 5000ms | 1000 | 21 | 30s | `poller.outbox.general.enabled` |
 | `OutboxEventScheduler.pollBroadcast` | Outbox `BROADCAST` | 300ms | 1000 | 21 | 30s | `poller.outbox.broadcast.enabled` |
 | `DlqEventScheduler.poll` | DLQ | 10000ms | 100 | — | — | `DlqPollerState.isEnabled()` |
+| `FailedOutboxRequeueScheduler.poll` | Outbox `FAILED` | 10000ms | 100 | — | — | `FailedOutboxPollerState.isEnabled()` |
 
 - **dispatchType 분리**: 실시간성이 중요한 `BROADCAST`(chat/notification push 등)는 300ms로 빠르게, 일반 `GENERAL`은 5s로 폴링한다. `OutboxService.publishPending(dispatchType)`가 `createdAt, id` 오름차순으로 PENDING 배치를 조회한다.
 - **Outbox 발행 결과**(`OutboxService.publishPending`, `@Transactional("transactionManager")`): 브로커 ACK를 받은 행은 `markPublished()`로 전이한다. 실패한 행은 `retryCnt`를 늘리고 한도에 도달하면 `markFailed()`로 전이한다. 같은 토픽·파티션 키의 다음 행은 앞 행이 ACK를 받은 후 전송한다. 앞 행이 실패하거나 재시도 대기 중이면 해당 키의 뒤 행은 다음 폴링으로 넘긴다. 상태 전이는 같은 JPA 트랜잭션에서 영속된다. 즉시 실패해도 첫 실패부터 재시도 소진까지 최소 10분이 걸린다.
 - **DLQ 발행 결과**(`DlqService.publishPending`): 성공 → `markPublished()`; 실패 → `markPublishFailed()`(재시도 카운트 개념 없음). PENDING을 `createdAt asc`로 batch 조회.
 
-## 5. 발행 · DLQ 제어
+## 5. 발행 · 복구 제어
 
 ### KafkaEventPublisher (`EventPublisherPort` 구현)
 - 메시지 조립은 common-event의 `KafkaEventFactory`에 위임하고, Publisher는 목적지 선택과 `StreamBridge.send`를 담당한다. Outbox 발행은 Kafka 생산자 핸들러가 전달한 전송 future로 결과를 확인한다.
@@ -61,6 +62,11 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 - `DlqPollerController`: `PUT /dlq-poller/start`, `PUT /dlq-poller/stop`(경로는 `api-path.dlq-poller.*`). `DlqPollerState`(`AtomicBoolean`)를 토글해 DLQ 폴링을 런타임에 켜고 끈다.
 - `DlqPollerState` 자체와 `poller.dlq.enabled`의 초기값은 모두 `false`다. 재기동 후 DLQ 재발행은 자동으로 시작하지 않으며, 운영자가 `PUT /dlq-poller/start`를 호출한 경우에만 실행된다.
 - **관찰**: 이 제어 엔드포인트에 모듈 계층 인증이 확인되지 않는다(스타터는 `web`, security 없음). 정지 시 DLQ 재처리가 멈추므로 접근 통제 전제 확인 필요 → §7, TODO.
+
+### FAILED Outbox 복구 제어 (REST)
+- `PUT /failed-outbox-poller/start`와 `PUT /failed-outbox-poller/stop`은 `FailedOutboxPollerState`를 토글한다. 기동 초기 상태는 `poller.outbox-failed.enabled`를 따르며 기본값은 `false`다.
+- `OutboxService.requeueFailed`는 오래된 `FAILED`부터 선택해 한 JPA 트랜잭션에서 `PENDING`으로 전환하고 `retryCnt`를 0으로 초기화한다. GENERAL·BROADCAST 폴러가 해당 행을 발행하고 브로커 ACK를 확인한다. 같은 키로 이미 발행된 이벤트에는 소급해 순서를 적용할 수 없다.
+- 장애 원인이 해소된 뒤 시작하고 `FAILED` 행을 모두 처리하면 중지한다. 복구할 행이 있으면 커밋 뒤 `[outbox-failed] requeued count=…`를 기록한다. 원인이 남아 있고 복구 폴러가 켜져 있으면 같은 행이 재등록과 실패를 반복할 수 있다.
 
 ### 트랜잭션 경계와 보장 수준
 
@@ -80,7 +86,7 @@ poller는 `dispatchType + PENDING` 조건으로 조회하고 각 레코드를 `S
 - **장점**: 구조와 운영이 단순하고, 실시간 `BROADCAST`와 일반 이벤트의 polling 주기를 독립적으로 최적화할 수 있다. 일시 실패한 레코드는 다음 polling에서 다시 시도하므로 관련 이벤트 사이에 시간 차이가 생겨도 최종적으로 모두 발행되는 방향으로 수렴한다.
 - **부분 발행**: 같은 `transaction_id`의 일부 이벤트가 먼저 `PUBLISHED`되고 나머지가 `PENDING` 또는 `FAILED`일 수 있다. 따라서 “모두 동시에 보이거나 모두 보이지 않음”은 보장하지 않는다.
 - **중복 가능성**: Kafka 발행 후 DB 상태 커밋 전에 장애가 발생하면 같은 Outbox가 다시 선택되어 재발행될 수 있다. Kafka producer idempotence는 한 producer session의 전송 재시도 중복을 줄이지만, 이후 polling에서 발생한 애플리케이션 수준 재발행까지 제거하지 않는다.
-- **운영 복구**: retry를 소진한 Outbox는 삭제되지 않고 `FAILED`로 남아 조회·원인 분석이 가능하다. 다만 현재 poller는 `PENDING`만 자동 조회하며, `FAILED`를 다시 `PENDING`으로 전환하는 애플리케이션 API/작업은 코드에서 확인되지 않는다. 최종 수렴에는 상태 복구를 위한 운영 절차나 재처리 기능이 별도로 필요하다.
+- **운영 복구**: 재시도를 소진한 행은 `FAILED`로 보존된다. 운영자가 위 복구 API를 켜면 기존 발행 폴러의 대기열로 돌아간다.
 - **consumer 전제**: 발행 및 소비 재시도로 중복이 가능하므로 consumer는 이벤트 식별자를 기준으로 멱등하게 처리해야 한다.
 
 `transaction_id`는 현재 Kafka 트랜잭션 ID가 아니라 **한 요청에서 파생된 이벤트들의 correlation ID**다. 요청 단위 조회, 부분 실패 추적, 관련 이벤트 재처리 후보 식별에 사용하며 Kafka 헤더 `transaction_id`로 하류에도 전달한다. 향후 원자 발행이 실제 요구사항이 되면 그룹 조회의 기준으로 재사용할 수 있다.
@@ -112,9 +118,8 @@ DB `event`(`mysql.event.*`), persistence unit `event`, 단일 write 데이터소
 
 미해결 확인/결정 항목은 [`../../TODO.md`](../../TODO.md)에서 통합 관리한다. outbox-poller 관련 항목:
 
-- **TODO 1.12** — DLQ 제어 API(`PUT /dlq-poller/start|stop`)에 모듈 계층 인증이 확인되지 않는다. 정지 시 DLQ 재처리가 멈춰 이벤트 적체로 이어질 수 있어, 게이트웨이 라우팅/네트워크 격리 전제와 접근 통제 여부 확인 필요(config-server 무인증 엔드포인트 TODO 1.10과 같은 성격).
+- **TODO 1.12** — DLQ·FAILED Outbox 제어 API의 모듈 계층 접근 통제를 확인한다. FAILED Outbox 제어 API는 poller에 직접 접근하는 운영 도구를 대상으로 하며 게이트웨이 라우트에 추가하지 않았다.
 - **TODO 4.5** — 현재 at-least-once poller를 유지하되 처리량·DB polling 부하·상태 관리 비용이 커지고 Kafka Connect 운영 역량이 확보되면 Debezium CDC Outbox 전환을 재검토한다.
-- **TODO 4.6** — retry를 소진해 `FAILED`가 된 Outbox를 원인 해결 후 안전하게 다시 처리할 수 있는 운영·애플리케이션 복구 경로를 추가한다.
 
 ## 8. 테스트 현황
 

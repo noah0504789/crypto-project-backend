@@ -4,7 +4,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.common.outbox.adapter.in.OutboxEventListListener;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.outbox.application.service.OutboxService;
+import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
+import org.example.common.outbox.domain.OutboxStatus;
 import org.example.common.outbox.domain.event.AbstractOutboxEvent;
 import org.example.common.outbox.domain.event.AbstractOutboxEventList;
 import org.example.common.time.ClockService;
@@ -29,6 +31,9 @@ import org.testcontainers.containers.MySQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.LocalDateTime;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -45,6 +50,8 @@ class OutboxTransactionIntegrationTest {
     private OutboxEventListPublishPort publisher;
     @Autowired
     private JpaOutboxRepository outboxRepository;
+    @Autowired
+    private OutboxService outboxService;
     @Autowired
     private PlatformTransactionManager transactionManager;
     @Autowired
@@ -83,6 +90,46 @@ class OutboxTransactionIntegrationTest {
 
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM business_record", Long.class)).isZero();
         assertThat(outboxRepository.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("오래된 FAILED부터 배치만큼 PENDING으로 되돌리고 재시도 횟수를 초기화한다")
+    void requeueFailed_restoresOldestFailedRows() {
+        JpaOutbox later = failed("a-later", OutboxDispatchType.GENERAL);
+        JpaOutbox oldest = failed("z-oldest", OutboxDispatchType.BROADCAST);
+        JpaOutbox pending = pending("pending", OutboxDispatchType.GENERAL);
+        JpaOutbox published = pending("published", OutboxDispatchType.GENERAL);
+        published.markPublished();
+        outboxRepository.saveAllAndFlush(List.of(later, oldest, pending, published));
+        jdbcTemplate.update("UPDATE outbox SET created_at = ? WHERE id = ?",
+                LocalDateTime.of(2025, 12, 1, 0, 0), oldest.getId());
+
+        assertThat(outboxService.requeueFailed(1)).isEqualTo(1);
+
+        JpaOutbox requeued = outboxRepository.findById(oldest.getId()).orElseThrow();
+        assertThat(requeued.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(requeued.getRetryCnt()).isZero();
+        assertThat(requeued.getDispatchType()).isEqualTo(OutboxDispatchType.BROADCAST);
+        assertThat(requeued.getPartitionKey()).isEqualTo(oldest.getPartitionKey());
+        assertThat(requeued.getCreatedAt()).isEqualTo(LocalDateTime.of(2025, 12, 1, 0, 0));
+        assertThat(outboxRepository.findById(later.getId()).orElseThrow().getStatus()).isEqualTo(OutboxStatus.FAILED);
+        assertThat(outboxRepository.findById(pending.getId()).orElseThrow().getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(outboxRepository.findById(published.getId()).orElseThrow().getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+
+        assertThat(outboxService.requeueFailed(1)).isEqualTo(1);
+        assertThat(outboxService.requeueFailed(1)).isZero();
+    }
+
+    private JpaOutbox failed(String id, OutboxDispatchType dispatchType) {
+        JpaOutbox outbox = pending(id, dispatchType);
+        outbox.increaseRetryCnt();
+        outbox.markFailed();
+        return outbox;
+    }
+
+    private JpaOutbox pending(String id, OutboxDispatchType dispatchType) {
+        return JpaOutbox.ofPending(id, "tx", id, "test-topic", "test-key", "{}",
+                "test-event", OutboxDomainType.CHAT, dispatchType);
     }
 
     private static AbstractOutboxEventList eventList() {

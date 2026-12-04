@@ -46,6 +46,15 @@ public class OutboxService {
     }
 
     @Transactional("transactionManager")
+    public int requeueFailed(int batchSize) {
+        List<JpaOutbox> failed = jpaOutboxRepository.findByStatusOrderByCreatedAtAsc(
+                OutboxStatus.FAILED, PageRequest.of(0, batchSize)
+        );
+        failed.forEach(JpaOutbox::requeue);
+        return failed.size();
+    }
+
+    @Transactional("transactionManager")
     public void publishPending(OutboxDispatchType dispatchType, int batchSize, int maxRetryCnt, Duration retryDelay) {
         EventPublisherPort publisher = outboxPublisherProvider.getObject();
 
