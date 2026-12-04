@@ -21,19 +21,26 @@ public class NotificationSaveEvent extends AbstractOutboxEvent implements Handle
 
     private final NotificationPayload payload;
     private final List<NotificationRecipientPayload> recipients;
+    private final int chunkIndex;
 
     @JsonCreator
     public NotificationSaveEvent(
             @JsonProperty("payload") NotificationPayload payload,
-            @JsonProperty("recipients") List<NotificationRecipientPayload> recipients
+            @JsonProperty("recipients") List<NotificationRecipientPayload> recipients,
+            @JsonProperty("chunkIndex") int chunkIndex
     ) {
-        super(KafkaTopic.NOTIFICATION.getTopicName(), payload.id(), payload.id());
+        super(KafkaTopic.NOTIFICATION.getTopicName(), payload.id(), payload.id() + ":" + chunkIndex);
         this.payload = payload;
         this.recipients = recipients == null ? List.of() : List.copyOf(recipients);
+        this.chunkIndex = chunkIndex;
     }
 
-    public static NotificationSaveEvent from(NotificationPayload payload, List<NotificationRecipientPayload> recipients) {
-        return new NotificationSaveEvent(payload, recipients);
+    public static NotificationSaveEvent from(
+            NotificationPayload payload,
+            List<NotificationRecipientPayload> recipients,
+            int chunkIndex
+    ) {
+        return new NotificationSaveEvent(payload, recipients, chunkIndex);
     }
 
     public List<NotificationRecipient> toRecipients() {

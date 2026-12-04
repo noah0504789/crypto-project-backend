@@ -558,7 +558,7 @@ graph TB
     CMD["PriceAlertNotificationCommandService.create"]
     PORT["PriceAlertRecipientQueryPort"]
     RADP["PriceAlertRecipientQueryAdapter"]
-    OB[("Outbox 기록<br/>NotificationSaveEvent<br/>+ WebNotificationBroadcastEvent")]
+    OB[("Outbox 기록<br/>NotificationSaveEvent × 수신자 묶음<br/>+ WebNotificationBroadcastEvent × 수신자")]
     NCONS["notificationEventConsumer"]
     NSVC["NotificationEventService"]
     MADP["MongoNotificationAdapter"]

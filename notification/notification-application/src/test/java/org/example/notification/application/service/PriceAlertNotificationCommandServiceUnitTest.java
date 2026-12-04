@@ -72,6 +72,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
     private static final PriceAlertPayload PRICE_ALERT_PAYLOAD =
             new PriceAlertPayload(CODE, PRICE, AVG_PRICE, AVG_INTERVAL, CHANGE_RATE, THRESHOLD, CREATED_AT_MS);
     private static final Duration MAX_EVENT_AGE = Duration.ofSeconds(10);
+    private static final int CHUNK_SIZE = 500;
 
     private static final Map<String, Object> PAYLOAD = Map.of(
             "code", CODE,
@@ -89,7 +90,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 priceAlertRecipientQueryPort,
                 outboxEventListPublishPort,
                 inboxService,
-                new PriceAlertNotificationProperties(MAX_EVENT_AGE)
+                new PriceAlertNotificationProperties(MAX_EVENT_AGE, CHUNK_SIZE)
         );
     }
 
@@ -115,7 +116,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
             assertThatThrownBy(() -> sut.create(command))
                     .isInstanceOf(DuplicateInboxException.class);
 
-            verify(idGeneratorPort, never()).generate();
+            verifyNoInteractions(idGeneratorPort);
             verify(priceAlertRecipientQueryPort, never()).findReceiverIds(anyString(), anyString());
             verify(outboxEventListPublishPort, never()).publish(any());
         }
@@ -134,7 +135,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
             sut.create(command);
 
             verify(inboxService).save(PriceAlertNotificationCreateCommand.CONSUMER_NAME, EVENT_ID);
-            verify(idGeneratorPort, never()).generate();
+            verifyNoInteractions(idGeneratorPort);
             verify(clock, never()).nowLocalDateTime();
             verify(priceAlertRecipientQueryPort, never()).findReceiverIds(anyString(), anyString());
             verify(outboxEventListPublishPort, never()).publish(any());
@@ -173,6 +174,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 eventListStatic.when(() -> NotificationEventList.forPriceAlert(
                         eq(notification),
                         any(),
+                        eq(CHUNK_SIZE),
                         eq(PRICE_ALERT_PAYLOAD)
                 )).thenReturn(eventList);
 
@@ -180,7 +182,9 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 sut.create(command);
 
                 // then
-                verify(idGeneratorPort, times(3)).generate();
+                verify(idGeneratorPort).notificationId(EVENT_ID);
+                verify(idGeneratorPort).recipientId(NOTIFICATION_ID, receiverId1);
+                verify(idGeneratorPort).recipientId(NOTIFICATION_ID, receiverId2);
                 verify(clock).nowLocalDateTime();
                 verify(priceAlertRecipientQueryPort).findReceiverIds(CODE, THRESHOLD);
 
@@ -201,6 +205,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 eventListStatic.verify(() -> NotificationEventList.forPriceAlert(
                         eq(notification),
                         recipientsCaptor.capture(),
+                        eq(CHUNK_SIZE),
                         eq(PRICE_ALERT_PAYLOAD)
                 ));
 
@@ -242,7 +247,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
 
                 // then
                 verify(priceAlertRecipientQueryPort).findReceiverIds(CODE, THRESHOLD);
-                verify(idGeneratorPort, never()).generate();
+                verifyNoInteractions(idGeneratorPort);
                 verify(clock, never()).nowLocalDateTime();
                 notificationStatic.verifyNoInteractions();
                 eventListStatic.verifyNoInteractions();
@@ -375,6 +380,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 eventListStatic.when(() -> NotificationEventList.forPriceAlert(
                         eq(notification),
                         any(),
+                        eq(CHUNK_SIZE),
                         eq(PRICE_ALERT_PAYLOAD)
                 )).thenThrow(exception);
 
@@ -408,6 +414,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
         eventListStatic.when(() -> NotificationEventList.forPriceAlert(
                 eq(notification),
                 any(),
+                eq(CHUNK_SIZE),
                 eq(PRICE_ALERT_PAYLOAD)
         )).thenReturn(eventList);
     }
@@ -435,7 +442,8 @@ class PriceAlertNotificationCommandServiceUnitTest {
     }
 
     private void givenCommon() {
-        given(idGeneratorPort.generate()).willReturn(NOTIFICATION_ID, RECIPIENT_ID_1, RECIPIENT_ID_2);
+        given(idGeneratorPort.notificationId(EVENT_ID)).willReturn(NOTIFICATION_ID);
+        given(idGeneratorPort.recipientId(eq(NOTIFICATION_ID), any())).willReturn(RECIPIENT_ID_1, RECIPIENT_ID_2);
         given(clock.nowLocalDateTime()).willReturn(CREATED_AT);
     }
 
