@@ -3,7 +3,6 @@ package org.example.notification.adapter.out.persistence;
 import org.bson.types.ObjectId;
 import org.example.common.time.Clock;
 import org.example.common.time.ServiceTimeConverter;
-import org.example.notification.application.service.result.NotificationInboxItem;
 import org.example.notification.domain.model.Notification;
 import org.example.notification.domain.model.NotificationRecipient;
 import org.example.notification.domain.model.NotificationType;
@@ -19,7 +18,6 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -51,7 +49,6 @@ class MongoNotificationAdapterUnitTest {
     private final ObjectId recipientId2 = new ObjectId("66f000000000000000000002");
 
     private final LocalDateTime createdAt1 = LocalDateTime.of(2026, 6, 23, 10, 0);
-    private final LocalDateTime createdAt2 = LocalDateTime.of(2026, 6, 23, 11, 0);
 
     private final LocalDateTime deliveredAt1 = LocalDateTime.of(2026, 6, 23, 10, 1);
     private final LocalDateTime deliveredAt2 = LocalDateTime.of(2026, 6, 23, 11, 1);
@@ -138,260 +135,27 @@ class MongoNotificationAdapterUnitTest {
         }
     }
 
-    @Nested
-    @DisplayName("listLatestInboxItems")
-    class ListLatestInboxItemsTest {
+    @Test
+    void listsLatestAndHistoricalRecipientsInRepositoryOrder() {
+        var recent = mongoRecipient(recipientId2, notificationId2, false, deliveredAt2);
+        var earlier = mongoRecipient(recipientId1, notificationId1, true, deliveredAt1);
+        when(notificationRecipientRepository.listLatest(receiverId, 2)).thenReturn(List.of(recent, earlier));
+        when(notificationRecipientRepository.listHistoricalBefore(receiverId, recipientId2,
+                ServiceTimeConverter.toInstant(deliveredAt2), 2)).thenReturn(List.of(earlier));
 
-        @Test
-        @DisplayName("최신 알림함 목록은 primary 조회로 Recipient와 Notification 원본을 조합해서 반환한다")
-        void listLatestInboxItems() {
-            MongoNotificationRecipient recipient2 = mongoRecipient(
-                    recipientId2,
-                    notificationId2,
-                    true,
-                    deliveredAt2
-            );
-
-            MongoNotificationRecipient recipient1 = mongoRecipient(
-                    recipientId1,
-                    notificationId1,
-                    false,
-                    deliveredAt1
-            );
-
-            MongoNotification notification1 = mongoNotification(
-                    notificationId1,
-                    "가격 알림 1",
-                    "KRW-BTC 상승",
-                    createdAt1
-            );
-
-            MongoNotification notification2 = mongoNotification(
-                    notificationId2,
-                    "가격 알림 2",
-                    "KRW-ETH 하락",
-                    createdAt2
-            );
-
-            when(notificationRecipientRepository.listLatest(receiverId, 2))
-                    .thenReturn(List.of(recipient2, recipient1));
-
-            when(notificationRepository.findByIdInAndDeletedFalse(Set.of(notificationId1, notificationId2)))
-                    .thenReturn(List.of(notification1, notification2));
-
-            List<NotificationInboxItem> result = sut.listLatestInboxItems(receiverId, 2);
-
-            assertEquals(2, result.size());
-
-            assertEquals(notificationId2.toHexString(), result.get(0).notificationId());
-            assertEquals(recipientId2.toHexString(), result.get(0).recipientId());
-            assertEquals("가격 알림 2", result.get(0).title());
-            assertTrue(result.get(0).read());
-            assertEquals(deliveredAt2, result.get(0).deliveredAt());
-
-            assertEquals(notificationId1.toHexString(), result.get(1).notificationId());
-            assertEquals(recipientId1.toHexString(), result.get(1).recipientId());
-            assertEquals("가격 알림 1", result.get(1).title());
-            assertFalse(result.get(1).read());
-            assertEquals(deliveredAt1, result.get(1).deliveredAt());
-
-            verify(notificationRecipientRepository).listLatest(receiverId, 2);
-            verify(notificationRepository).findByIdInAndDeletedFalse(Set.of(notificationId1, notificationId2));
-            verify(notificationRepository, never()).findByIdInAndDeletedFalseFromSecondary(anySet());
-        }
-
-        @Test
-        @DisplayName("receiverId가 null이면 빈 리스트를 반환한다")
-        void listLatestInboxItemsWhenReceiverIdIsNull() {
-            List<NotificationInboxItem> result = sut.listLatestInboxItems(null, 10);
-
-            assertTrue(result.isEmpty());
-
-            verifyNoInteractions(notificationRecipientRepository);
-            verifyNoInteractions(notificationRepository);
-        }
-
-        @Test
-        @DisplayName("limit이 0 이하이면 빈 리스트를 반환한다")
-        void listLatestInboxItemsWhenLimitIsInvalid() {
-            List<NotificationInboxItem> result = sut.listLatestInboxItems(receiverId, 0);
-
-            assertTrue(result.isEmpty());
-
-            verifyNoInteractions(notificationRecipientRepository);
-            verifyNoInteractions(notificationRepository);
-        }
-
-        @Test
-        @DisplayName("Notification 원본이 삭제되었거나 조회되지 않으면 InboxItem 조립에서 제외한다")
-        void listLatestInboxItemsSkipMissingNotification() {
-            MongoNotificationRecipient recipient2 = mongoRecipient(
-                    recipientId2,
-                    notificationId2,
-                    false,
-                    deliveredAt2
-            );
-
-            MongoNotificationRecipient recipient1 = mongoRecipient(
-                    recipientId1,
-                    notificationId1,
-                    false,
-                    deliveredAt1
-            );
-
-            MongoNotification notification1 = mongoNotification(
-                    notificationId1,
-                    "가격 알림 1",
-                    "KRW-BTC 상승",
-                    createdAt1
-            );
-
-            when(notificationRecipientRepository.listLatest(receiverId, 2))
-                    .thenReturn(List.of(recipient2, recipient1));
-
-            when(notificationRepository.findByIdInAndDeletedFalse(Set.of(notificationId1, notificationId2)))
-                    .thenReturn(List.of(notification1));
-
-            List<NotificationInboxItem> result = sut.listLatestInboxItems(receiverId, 2);
-
-            assertEquals(1, result.size());
-            assertEquals(notificationId1.toHexString(), result.get(0).notificationId());
-            assertEquals(recipientId1.toHexString(), result.get(0).recipientId());
-
-            verify(notificationRecipientRepository).listLatest(receiverId, 2);
-            verify(notificationRepository).findByIdInAndDeletedFalse(Set.of(notificationId1, notificationId2));
-            verify(notificationRepository, never()).findByIdInAndDeletedFalseFromSecondary(anySet());
-        }
+        assertEquals(List.of(recipientId2.toHexString(), recipientId1.toHexString()),
+                sut.listLatestRecipients(receiverId, 2).stream().map(NotificationRecipient::getId).toList());
+        assertEquals(recipientId1.toHexString(), sut.listRecipientsBefore(receiverId, recipientId2.toHexString(),
+                ServiceTimeConverter.toEpochMillis(deliveredAt2), 2).get(0).getId());
     }
 
-    @Nested
-    @DisplayName("listInboxItemsBefore")
-    class ListInboxItemsBeforeTest {
-
-        @Test
-        @DisplayName("이전 알림함 목록은 secondary 조회로 Recipient와 Notification 원본을 조합해서 반환한다")
-        void listInboxItemsBefore() {
-            MongoNotificationRecipient recipient1 = mongoRecipient(
-                    recipientId1,
-                    notificationId1,
-                    false,
-                    deliveredAt1
-            );
-
-            MongoNotification notification1 = mongoNotification(
-                    notificationId1,
-                    "가격 알림 1",
-                    "KRW-BTC 상승",
-                    createdAt1
-            );
-
-            long lastDeliveredAtMillis = getCreatedAtMs(deliveredAt2);
-            Instant lastDeliveredAt = Instant.ofEpochMilli(lastDeliveredAtMillis);
-
-            when(notificationRecipientRepository.listHistoricalBefore(receiverId, recipientId2, lastDeliveredAt, 1))
-                    .thenReturn(List.of(recipient1));
-
-            when(notificationRepository.findByIdInAndDeletedFalseFromSecondary(Set.of(notificationId1)))
-                    .thenReturn(List.of(notification1));
-
-            List<NotificationInboxItem> result = sut.listInboxItemsBefore(
-                    receiverId,
-                    recipientId2.toHexString(),
-                    lastDeliveredAtMillis,
-                    1
-            );
-
-            assertEquals(1, result.size());
-            assertEquals(notificationId1.toHexString(), result.get(0).notificationId());
-            assertEquals(recipientId1.toHexString(), result.get(0).recipientId());
-            assertEquals("가격 알림 1", result.get(0).title());
-            assertFalse(result.get(0).read());
-
-            verify(notificationRecipientRepository).listHistoricalBefore(receiverId, recipientId2, lastDeliveredAt, 1);
-            verify(notificationRepository).findByIdInAndDeletedFalseFromSecondary(Set.of(notificationId1));
-            verify(notificationRepository, never()).findByIdInAndDeletedFalse(anySet());
-        }
-
-        @Test
-        @DisplayName("커서 id가 유효하지 않으면 빈 리스트를 반환한다")
-        void listInboxItemsBeforeWhenCursorIdIsInvalid() {
-            List<NotificationInboxItem> result = sut.listInboxItemsBefore(
-                    receiverId,
-                    "invalid-object-id",
-                    getCreatedAtMs(deliveredAt1),
-                    10
-            );
-
-            assertTrue(result.isEmpty());
-
-            verifyNoInteractions(notificationRecipientRepository);
-            verifyNoInteractions(notificationRepository);
-        }
-
-        @Test
-        @DisplayName("deliveredAt 커서가 null이면 빈 리스트를 반환한다")
-        void listInboxItemsBeforeWhenDeliveredAtCursorIsNull() {
-            List<NotificationInboxItem> result = sut.listInboxItemsBefore(
-                    receiverId,
-                    recipientId1.toHexString(),
-                    null,
-                    10
-            );
-
-            assertTrue(result.isEmpty());
-
-            verifyNoInteractions(notificationRecipientRepository);
-            verifyNoInteractions(notificationRepository);
-        }
-
-        @Test
-        @DisplayName("Notification 원본이 삭제되었거나 조회되지 않으면 InboxItem 조립에서 제외한다")
-        void listInboxItemsBeforeSkipMissingNotification() {
-            MongoNotificationRecipient recipient2 = mongoRecipient(
-                    recipientId2,
-                    notificationId2,
-                    false,
-                    deliveredAt2
-            );
-
-            MongoNotificationRecipient recipient1 = mongoRecipient(
-                    recipientId1,
-                    notificationId1,
-                    false,
-                    deliveredAt1
-            );
-
-            MongoNotification notification1 = mongoNotification(
-                    notificationId1,
-                    "가격 알림 1",
-                    "KRW-BTC 상승",
-                    createdAt1
-            );
-
-            long lastDeliveredAtMillis = getCreatedAtMs(deliveredAt2.plusMinutes(1));
-            Instant lastDeliveredAt = Instant.ofEpochMilli(lastDeliveredAtMillis);
-
-            when(notificationRecipientRepository.listHistoricalBefore(receiverId, recipientId2, lastDeliveredAt, 2))
-                    .thenReturn(List.of(recipient2, recipient1));
-
-            when(notificationRepository.findByIdInAndDeletedFalseFromSecondary(Set.of(notificationId1, notificationId2)))
-                    .thenReturn(List.of(notification1));
-
-            List<NotificationInboxItem> result = sut.listInboxItemsBefore(
-                    receiverId,
-                    recipientId2.toHexString(),
-                    lastDeliveredAtMillis,
-                    2
-            );
-
-            assertEquals(1, result.size());
-            assertEquals(notificationId1.toHexString(), result.get(0).notificationId());
-            assertEquals(recipientId1.toHexString(), result.get(0).recipientId());
-
-            verify(notificationRecipientRepository).listHistoricalBefore(receiverId, recipientId2, lastDeliveredAt, 2);
-            verify(notificationRepository).findByIdInAndDeletedFalseFromSecondary(Set.of(notificationId1, notificationId2));
-            verify(notificationRepository, never()).findByIdInAndDeletedFalse(anySet());
-        }
+    @Test
+    void invalidPageInputsSkipRepository() {
+        assertTrue(sut.listLatestRecipients(null, 10).isEmpty());
+        assertTrue(sut.listLatestRecipients(receiverId, 0).isEmpty());
+        assertTrue(sut.listRecipientsBefore(receiverId, "invalid", 0L, 10).isEmpty());
+        assertTrue(sut.listRecipientsBefore(receiverId, recipientId1.toHexString(), null, 10).isEmpty());
+        verifyNoInteractions(notificationRecipientRepository);
     }
 
     @Nested
@@ -459,22 +223,6 @@ class MongoNotificationAdapterUnitTest {
         }
     }
 
-    private MongoNotification mongoNotification(
-            ObjectId notificationId,
-            String title,
-            String message,
-            LocalDateTime createdAt
-    ) {
-        Notification notification = notification(
-                notificationId.toHexString(),
-                title,
-                message,
-                createdAt
-        );
-
-        return MongoNotification.fromDomain(notification);
-    }
-
     private Notification notification(
             String notificationId,
             String title,
@@ -511,9 +259,5 @@ class MongoNotificationAdapterUnitTest {
         );
 
         return MongoNotificationRecipient.fromDomain(recipient);
-    }
-
-    private long getCreatedAtMs(LocalDateTime dateTime) {
-        return ServiceTimeConverter.toEpochMillis(dateTime);
     }
 }
