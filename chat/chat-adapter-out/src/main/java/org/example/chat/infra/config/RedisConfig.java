@@ -101,8 +101,8 @@ public class RedisConfig {
     }
 
     @Bean("leaveChatRoom_lua")
-    public RedisScript<Boolean> leaveChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/leaveChatRoom.lua"), Boolean.class);
+    public RedisScript<Long> leaveChatRoom() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/leaveChatRoom.lua"), Long.class);
     }
 
     @Bean("deleteChatRoom_lua")

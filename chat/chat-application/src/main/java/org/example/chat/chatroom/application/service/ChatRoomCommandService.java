@@ -22,6 +22,7 @@ import org.example.common.outbox.application.port.out.OutboxEventListPublishPort
 import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
 import org.springframework.stereotype.Service;
 
+import java.util.OptionalLong;
 import java.util.Set;
 
 @Slf4j
@@ -120,26 +121,34 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     public void leave(String id, String memberId) {
         ChatRoom domain = chatRoomQueryUseCase.getRoom(id);
 
-        if (domain.isLastMember(memberId)) {
-            delete(domain);
+        OptionalLong remainingCount = cache.leaveMembership(id, memberId);
+        if (remainingCount.isEmpty()) {
             return;
         }
 
-        boolean isRemoved = domain.removeMember(memberId);
+        try {
+            if (remainingCount.getAsLong() == 0) {
+                delete(domain);
+                return;
+            }
 
-        if (!isRemoved) {
-            return;
+            publishChatRoomEvents(
+                    id,
+                    ChatRoomEventList.of(new ChatRoomLeavedEvent(id, memberId)),
+                    "chatroom leave"
+            );
+        } catch (RuntimeException e) {
+            invalidateRoomInfoAfterLeaveFailure(id, e);
+            throw e;
         }
+    }
 
-        publishChatRoomEvents(
-                id,
-                ChatRoomEventList.of(
-                        new ChatRoomLeavedEvent(id, memberId)
-                ),
-                "chatroom leave"
-        );
-
-        cacheLeaveSafely(id, memberId);
+    private void invalidateRoomInfoAfterLeaveFailure(String roomId, RuntimeException publishError) {
+        try {
+            cache.invalidateRoomInfo(roomId);
+        } catch (RuntimeException invalidationError) {
+            publishError.addSuppressed(invalidationError);
+        }
     }
 
     @Override
@@ -250,27 +259,6 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
         } catch (RuntimeException e) {
             log.warn(
                     "[cache] chatroom join failed. roomId={}, memberId={}",
-                    roomId,
-                    memberId,
-                    e
-            );
-
-            publishChatRoomEvents(
-                    roomId,
-                    ChatRoomEventList.of(
-                            new ChatRoomCacheInfoInvalidateEvent(roomId)
-                    ),
-                    "chatroom cache info invalidate"
-            );
-        }
-    }
-
-    private void cacheLeaveSafely(String roomId, String memberId) {
-        try {
-            cache.leaveMembership(roomId, memberId);
-        } catch (RuntimeException e) {
-            log.warn(
-                    "[cache] chatroom leave failed. roomId={}, memberId={}",
                     roomId,
                     memberId,
                     e

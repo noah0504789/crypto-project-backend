@@ -6,31 +6,29 @@ local roomId = ARGV[1]
 local memberId = ARGV[2]
 
 local current = redis.call("HGET", roomInfoKey, "member_ids")
+if not current then
+    return -2
+end
 
-if current then
-    local ok, arr = pcall(cjson.decode, current)
+local ok, members = pcall(cjson.decode, current)
+if not ok or type(members) ~= "table" then
+    return -2
+end
 
-    if ok and type(arr) == "table" then
-        local filtered = {}
-
-        for i = 1, #arr do
-            if arr[i] ~= memberId then
-                filtered[#filtered + 1] = arr[i]
-            end
-        end
-
-        local encoded
-        if #filtered == 0 then
-            encoded = "[]"
-        else
-            encoded = cjson.encode(filtered)
-        end
-
-        redis.call("HSET", roomInfoKey, "member_ids", encoded)
+local remaining = {}
+for i = 1, #members do
+    if members[i] ~= memberId then
+        remaining[#remaining + 1] = members[i]
     end
 end
 
+if #remaining == #members then
+    return -1
+end
+
+local encoded = #remaining == 0 and "[]" or cjson.encode(remaining)
 redis.call("HDEL", lastReadStateKey, memberId)
 redis.call("ZREM", recentRoomKey, roomId)
+redis.call("HSET", roomInfoKey, "member_ids", encoded)
 
-return true
+return #remaining

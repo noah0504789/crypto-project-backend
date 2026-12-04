@@ -300,7 +300,7 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 
 ## 7. 방 명령 흐름 (ChatRoomCommandService)
 
-각 명령은 **Outbox 이벤트 발행 → 캐시 동기 반영**의 2단계다. `chatroom` 명령 서비스는 `@Transactional`을 쓰지 않는다(영속은 비동기 이벤트가 담당).
+퇴장을 제외한 방 명령은 **Outbox 이벤트 발행 → 캐시 동기 반영**의 2단계다. `chatroom` 명령 서비스는 `@Transactional`을 쓰지 않는다(영속은 비동기 이벤트가 담당).
 
 | 명령 | Outbox 이벤트(→`chatroom-event`) | 캐시 동기 반영 | 비고 |
 |---|---|---|---|
@@ -308,7 +308,7 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 | `save(domain)` | `ChatRoomPersistedEvent` | `cache.save` | create가 내부적으로 사용 |
 | `update(cmd)` | `ChatRoomUpdatedEvent` | `cache.updateRoom` | 캐시 갱신 위해 Mongo에서 `oldTitle` 조회(제목 유니크 인덱스 갱신용) |
 | `join(id, memberId)` | `ChatRoomJoinedEvent` | `cache.joinMembership` | Mongo에서 방 로드 후 `addMember`. 이미 멤버면 false 반환(no-op) |
-| `leave(id, memberId)` | `ChatRoomLeavedEvent` | `cache.leaveMembership` | **마지막 멤버면 `delete`로 전환** |
+| `leave(id, memberId)` | `ChatRoomLeavedEvent` 또는 `ChatRoomDeletedEvent` | Redis Lua에서 멤버 제거 및 남은 수 반환 | 실제 제거 후 0명이면 기존 방 삭제 흐름을 탄다 |
 | `activity(cmd)` | `ChatRoomActiveEvent` | `updateLastReadSeq` + `updateActivityScore` | 읽음 seq/시각 반영 |
 | `delete(id)` | `ChatRoomDeletedEvent` | `cache.deleteRoom` | 방 로드 후 category/title/memberIds 확보 |
 
@@ -316,9 +316,10 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 - **캐시 폴백**: `cache*Safely(...)`가 `RuntimeException`을 잡아 로그 후 캐시-복구 Outbox 이벤트를 추가 발행한다.
   - save 실패 → `ChatRoomCacheSaveEvent`(Mongo에서 최신 반영해 warmUp)
   - update 실패 → `ChatRoomCacheUpdateEvent`(oldTitle 포함, `recoverRoomUpdate`)
-  - join/leave 실패 → `ChatRoomCacheInfoInvalidateEvent`(방 정보 무효화)
+  - join 실패 → `ChatRoomCacheInfoInvalidateEvent`(방 정보 무효화)
   - activity 실패 → `ChatRoomCacheActivityInvalidateEvent`(멤버 활동 무효화)
   - delete 실패 → `ChatRoomCacheDeleteEvent`
+- 퇴장은 Redis에서 멤버 제거와 남은 수 확인을 먼저 원자적으로 수행한다. 멤버가 이미 없으면 건너뛰고, 방 멤버십 캐시를 사용할 수 없으면 이전 스냅샷으로 삭제 여부를 판단하지 않는다. 발행에 실패하면 방 정보 캐시를 무효화하고 실패를 전파한다. Redis 변경과 Outbox 저장은 별도 작업이다.
 - 방을 찾지 못하면 `ChatRoomNotFoundException`(`update`/`join`/`leave`/`delete`).
 
 ## 8. 조회 흐름 (Query — 캐시-우선 + repair)
@@ -457,7 +458,7 @@ proto: `protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto`. 서�
 | `ChatRoomJoinedEvent` | 멤버십 추가 | `(roomId, memberId)` unique와 중복 추가 무시 |
 | `ChatRoomLeavedEvent` | 멤버십 제거 | 동일 대상 반복 제거를 성공으로 취급 |
 | `ChatRoomDeletedEvent` | 방·멤버십 삭제 | ID 기준 반복 삭제 허용 |
-| `ChatRoomActiveEvent` | 멤버의 `lastMsgReadSeq` 갱신 | 동일 멤버십 키에 최신 읽음 위치를 반영 |
+| `ChatRoomActiveEvent` | 멤버의 `lastMsgReadSeq` 갱신 | 동일 멤버십 ID에 `$max`로 upsert해 늦게 도착한 과거 이벤트가 값을 되돌리지 못한다 |
 | `ChatRoomCacheSave/UpdateEvent` | 방 캐시 저장·복구 | 동일 Redis key 덮어쓰기 |
 | `ChatRoomCacheDelete/InvalidateEvent` | 방 캐시 삭제·무효화 | 반복 삭제 허용 |
 | `ChatMessagePersistEvent` | 신규 메시지 batch 저장 후 방별 `msgCnt`·`lastMsgSeq`·`lastMsgCreatedAt` 갱신 | batch 안을 `messageId`로 중복 제거하고 이미 저장된 ID를 제외한 신규 메시지만 방 상태에 반영 |
@@ -483,7 +484,7 @@ Kafka `event_id`는 추적 계약으로 함께 전달하지만, chat은 서로 �
 ### `ChatRoom` (`ChatRoom`)
 - 필드: `id`(ObjectId hex), `hostId`, `title`, `description`, `category`, `memberIds:Set<String>`, `msgCnt`(현재 보관 메시지 수), `lastMsgSeq`(방별 단조 증가 watermark), `lastMsgId`/`lastMsgContent`/`lastMsgCreatedAt`(최신 메시지 조인 결과), `createdAt`.
 - 팩토리: `create(...)`(호스트를 멤버로 시딩, `msgCnt=0`), `rehydrate(...)`(영속 복원), `rehydrateWithLatest(...)`(최신 메시지 포함 복원).
-- 행위: `validateWritable(writerId)`(멤버 아니면 `ChatRoomMembershipNotFoundException`), `addMember`/`removeMember`(멱등 boolean), `isLastMember`(마지막 멤버 → 퇴장 시 삭제 전환), `hasUnread(lastReadSeq)`(`lastReadSeq < lastMsgSeq`), `popularity()`.
+- 행위: `validateWritable(writerId)`(멤버 아니면 `ChatRoomMembershipNotFoundException`), `addMember`/`removeMember`(멱등 boolean), `hasUnread(lastReadSeq)`(`lastReadSeq < lastMsgSeq`), `popularity()`.
 - **인기도 산식은 `ChatRoom.popularity()` 한 곳에만 있다** — 현재 `msgCnt` 단일 항(가중치 1.0). 인기방 zset은 실시간 증분이 아니라 **주기 재계산**으로 유지한다:
   - `ChatRoomPopularityScheduler`(기본 3시간마다)가 `PopularChatRoomRefreshService.refresh()`를 호출한다. 서비스는 카테고리별 **전 방을 스캔**해 Mongo `popularity`를 일괄 갱신하고, 상위 방의 `popularity()` 점수로 Redis zset을 재구축한다. Mongo 인기방 정렬과 커서는 저장된 `popularity` 필드(`idx_category_popularity`)를 사용한다.
   - 메시지 저장(`storeChatMessage.lua`)은 popular zset을 건드리지 않는다(`msgCnt` HINCRBY만). `ChatMessageCachePort.save`는 `category` 파라미터를 받지 않는다.

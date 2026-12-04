@@ -1,10 +1,12 @@
 package org.example.chat.chatroom.adapter.out.persistence;
 
+import org.bson.types.ObjectId;
 import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -34,5 +36,19 @@ public class MongoChatRoomMembershipRepositoryImpl implements MongoChatRoomMembe
                 .maxTime(repairProperties.queryTimeout());
 
         return primaryMongoTemplate.find(query, MongoChatRoomMembership.class);
+    }
+
+    @Override
+    public void advanceLastReadSeq(String roomId, String memberId, Long lastMsgReadSeq) {
+        String membershipId = MongoChatRoomMembership.generateId(roomId, memberId);
+        Query query = Query.query(Criteria.where("id").is(membershipId));
+        Update update = new Update()
+                .setOnInsert("roomId", new ObjectId(roomId))
+                .setOnInsert("memberId", memberId);
+        if (lastMsgReadSeq != null) {
+            update.max("lastMsgReadSeq", lastMsgReadSeq);
+        }
+
+        primaryMongoTemplate.upsert(query, update, MongoChatRoomMembership.class);
     }
 }

@@ -18,5 +18,6 @@ dependencies {
     implementation(libs.micrometer.core)
     implementation(libs.caffeine)
 
+    testImplementation project(':common:common-outbox')
     testImplementation project(':common:common-test')
 }

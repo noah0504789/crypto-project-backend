@@ -7,6 +7,7 @@ import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 
 public interface ChatRoomCachePort {
@@ -33,7 +34,7 @@ public interface ChatRoomCachePort {
 
     void joinMembership(String id, String memberId);
 
-    boolean leaveMembership(String id, String memberId);
+    OptionalLong leaveMembership(String id, String memberId);
 
     void deleteRoom(
             String id,
