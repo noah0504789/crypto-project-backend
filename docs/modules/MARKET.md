@@ -61,7 +61,7 @@
 
 공통 설정과 예외는 `config`, `infra.config`, `exception`에 둔다. `JpaPriceAlertSetting`은 카탈로그의 `JpaMarket`과 기존 JPA 연관을 유지한다. Spring 컴포넌트와 JPA 엔티티·저장소는 기존 `org.example` 스캔 범위에 포함된다.
 
-`MarketCatalogChangedBroadcastEvent`의 클래스 이름은 Outbox 이벤트 타입과 Kafka `__TypeId__` 값으로 사용된다. 기존 이벤트와의 호환을 위해 이 클래스는 `org.example.market.application.event`에 둔다. 카탈로그 이벤트 목록, 핸들러와 바인더는 카탈로그 패키지에 둔다.
+`MarketCatalogChangedBroadcastEvent`의 클래스 이름은 Outbox 이벤트 타입과 Kafka `__TypeId__` 값으로 사용된다. 이벤트 클래스는 `org.example.market.catalog.application.event`에 있다. 패키지를 바꾸면 저장된 이벤트의 타입 이름과 역직렬화에 영향을 준다.
 
 ## 5. 주요 클래스와 책임
 

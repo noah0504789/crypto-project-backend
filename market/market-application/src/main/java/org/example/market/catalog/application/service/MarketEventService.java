@@ -3,7 +3,7 @@ package org.example.market.catalog.application.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.market.catalog.application.cache.MarketCacheNames;
-import org.example.market.application.event.MarketCatalogChangedBroadcastEvent;
+import org.example.market.catalog.application.event.MarketCatalogChangedBroadcastEvent;
 import org.example.market.catalog.application.port.in.MarketEventHandler;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.stereotype.Component;

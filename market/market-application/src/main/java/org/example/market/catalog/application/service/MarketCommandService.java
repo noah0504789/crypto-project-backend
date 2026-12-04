@@ -8,7 +8,7 @@ import org.example.market.catalog.application.port.in.MarketCommandUseCase;
 import org.example.market.catalog.application.port.out.MarketPersistencePort;
 import org.example.market.catalog.application.service.command.ChangeMarketsCommand;
 import org.example.market.catalog.application.exception.MarketPersistException;
-import org.example.market.application.event.MarketCatalogChangedBroadcastEvent;
+import org.example.market.catalog.application.event.MarketCatalogChangedBroadcastEvent;
 import org.example.market.catalog.application.event.MarketEventList;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;

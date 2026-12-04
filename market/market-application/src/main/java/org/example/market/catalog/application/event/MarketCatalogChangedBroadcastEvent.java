@@ -1,4 +1,4 @@
-package org.example.market.application.event;
+package org.example.market.catalog.application.event;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.Getter;

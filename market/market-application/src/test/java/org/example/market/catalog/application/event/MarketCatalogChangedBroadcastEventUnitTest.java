@@ -1,7 +1,6 @@
 package org.example.market.catalog.application.event;
 
 import org.example.common.outbox.domain.OutboxDispatchType;
-import org.example.market.application.event.MarketCatalogChangedBroadcastEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -18,9 +17,9 @@ class MarketCatalogChangedBroadcastEventUnitTest {
     }
 
     @Test
-    @DisplayName("Outbox와 Kafka가 사용하는 카탈로그 이벤트 타입 이름을 유지한다")
-    void getMessageType_shouldKeepExistingKafkaTypeId() {
+    @DisplayName("카탈로그 패키지의 클래스 이름을 Outbox와 Kafka 이벤트 타입으로 사용한다")
+    void getMessageType_shouldUseCatalogEventType() {
         assertThat(MarketCatalogChangedBroadcastEvent.of().getMessageType())
-                .isEqualTo("org.example.market.application.event.MarketCatalogChangedBroadcastEvent");
+                .isEqualTo("org.example.market.catalog.application.event.MarketCatalogChangedBroadcastEvent");
     }
 }
