@@ -178,7 +178,7 @@ graph TB
 | common-jpa | JPA + Read Replica 라우팅 | `ReadReplica`, `ReadReplicaAspect`, `DataSourceContextHolder`, `ReplicationRoutingDataSource`, `BaseEntity` |
 | common-event | 이벤트 계약/메시지 생성 | `KafkaEvent`, `KafkaEventFactory`, `HandleableEvent`, `RecoverableEvent` |
 | common-inbox | Consumer Inbox 멱등 처리 | `AbstractInboxEvent`, `Inbox`, `InboxService`, `InboxException` |
-| common-tx | 트랜잭션 커밋 후·롤백 후 실행 | `AfterCommitExecutor`, `AfterRollbackExecutor` |
+| common-tx | 트랜잭션 커밋 후 실행 | `AfterCommitExecutor` |
 | common-web | REST 예외 처리 | `GlobalExceptionHandler`(`@RestControllerAdvice`) |
 | common-grpc-server | gRPC 서버 예외 처리 | `AbstractGrpcExceptionAdvice` |
 | common-grpc-client | gRPC client 비동기 연결·오류 처리 | `GrpcFutures`, `GrpcExceptionTranslator`, `GrpcClientException`, `GrpcFailureCode` |
@@ -273,7 +273,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 `common-core/RedisKey` enum이 `pattern` + `expectedArgCount`를 보유하고 `keyFor(...)`가 인자 개수를 검증. Hash Tag `{chat}`/`{auth}`/`{session}`/`{noti}`로 클러스터 슬롯 고정. 캐시 조회 실패는 `CacheFailOpen`으로 fail-open 처리 가능.
 
 ### 8.8 예외 처리
-- REST: `common-web/GlobalExceptionHandler`(`@RestControllerAdvice`) — 검증 실패→400, ResourceNotFound→204, InvalidRequest→404, ServiceUnavailable→503, Infrastructure→500 등.
+- REST: `common-web/GlobalExceptionHandler`(`@RestControllerAdvice`) — 검증 실패→400, ResourceNotFound→204, InvalidRequest→404, Conflict→409, ServiceUnavailable→503, Infrastructure→500 등.
 - gRPC: `common-grpc-server/AbstractGrpcExceptionAdvice`(`@GrpcExceptionHandler`) — 도메인 예외를 gRPC Status로 매핑. 서비스별 `@GrpcAdvice` 하위 클래스.
 
 ---

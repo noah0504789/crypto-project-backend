@@ -307,13 +307,17 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 | `create(cmd)` | `persistence.create` — 방 + 방장 멤버십(`lastMsgReadSeq` 0), 한 트랜잭션 | `cache.save` + 방장 `updateLastReadSeq`·`updateActivityScore`(0) | id는 `idGenerator.generate()`(ObjectId). 방장 읽음 위치를 같은 쓰기에서 만들어 별도 활동 이벤트를 남기지 않는다 |
 | `update(cmd)` | `updateRoomAndReturn` | `cache.updateRoom` | Mongo에서 방 로드 → `validateHost` → `oldTitle`(제목 유니크 인덱스 갱신용) |
 | `join(id, memberId)` | `joinMembership`(`$addToSet`) | `cache.joinMembership` | Mongo에서 방 로드 후 `addMember`. 이미 멤버면 false(no-op) |
-| `leave(id, memberId)` | `leaveMembership`(멤버 제거 + 멤버십 삭제, 한 트랜잭션) 또는 `deleteById` | Redis Lua 로 멤버 제거·남은 수 반환이 **먼저** | 남은 수 0 이면 방 삭제 흐름을 탄다(#337 원자 판단) |
+| `leave(id, memberId)` | `leaveMembership`(멤버십 삭제 → 멤버 제거) 또는 `deleteById` | Redis Lua 로 멤버 제거·남은 수 반환이 **먼저** | 남은 수 0 이면 방 삭제 흐름을 탄다(#337 원자 판단) |
 | `activity(cmd)` | 없음 — Outbox `ChatRoomActiveEvent` | `updateLastReadSeq` + `updateActivityScore` | 요청이 잦아 비동기 유지 |
-| `delete(id)` | `deleteById`(방·멤버십·메시지 soft delete, 한 트랜잭션) | `cache.deleteRoom` | 방 로드 후 `validateHost`, category/title/memberIds 확보 |
+| `delete(id)` | `deleteById`(메시지 soft delete → 멤버십 삭제 → 방 soft delete) | `cache.deleteRoom` | 방 로드 후 `validateHost`, category/title/memberIds 확보 |
 
 - **왜 동기인가**: 예전에는 다섯 명령이 Outbox 이벤트(`ChatRoomPersisted/Updated/Joined/Leaved/DeletedEvent`)를 남기고 chat 자신이 `chatroom-event` 에서 다시 소비해 Mongo 에 썼다. 다른 컨텍스트에 알리는 이벤트가 아닌 자기 저장 작업 큐였고, 반영 전까지 Mongo 를 읽는 경로(`update`·`join`·`delete` 의 `findById`)가 stale 했다. 방 수명주기 쓰기는 드물어 미뤄 얻는 응답 시간 이득도 작다.
 - **실패하면 요청이 실패한다**: 어댑터가 쓰기 실패를 `MongoChatPersistenceExceptionTranslator` 로 번역한다(일시 장애 = `TemporaryChatPersistenceException`). 방이 없으면 `ChatRoomNotFoundException` 그대로다.
-- **트랜잭션과 캐시 순서**: 다섯 명령은 `@Transactional("chatMongoTransactionManager")` 이고, 캐시 반영은 `AfterCommitExecutor` 로 **커밋 뒤**에 한다(롤백되면 캐시에 쓰지 않는다). 퇴장은 트랜잭션 밖인 Redis 를 먼저 바꾸므로, Mongo 쓰기나 커밋이 실패하면 `AfterRollbackExecutor` 가 방 정보 캐시를 무효화한다 — 커밋 실패는 메서드가 끝난 뒤 프록시에서 나서 메서드 안 try/catch 로는 받을 수 없다. 캐시 반영이 실패해 보정 이벤트를 Outbox(MySQL)에 쓰는 일도 커밋 뒤 콜백 안에서 일어나며, 다른 매니저의 트랜잭션을 여는 데 문제가 없는 것을 `common-tx` 테스트로 확인했다. 어댑터는 트랜잭션을 열지 않고 예외 번역만 한다.
+- **트랜잭션은 생성만**: `create` 만 `@Transactional("chatMongoTransactionManager")` 로 방과 방장 멤버십을 함께 쓰고, 캐시는 `AfterCommitExecutor` 로 커밋 뒤에 반영한다(새 문서라 다른 요청과 경합하지 않는다).
+- **수정·참여는 트랜잭션 없이**: 둘 다 방 문서 하나에 대한 원자 연산이다. 트랜잭션으로 묶으면 같은 방에 동시에 참여할 때 한 요청만 성공하고 나머지는 WriteConflict(112)로 실패한다(10명 동시 참여 시 9명 실패를 실제 Mongo 로 재현).
+- **퇴장·삭제는 멱등 순서로**: 트랜잭션 없이 각 쓰기를 따로 하되, 중간에 실패해도 다시 하면 끝까지 반영되는 순서로 쓴다. 퇴장은 멤버십 문서 삭제 → 방 멤버에서 제거, 삭제는 메시지 soft delete → 멤버십 삭제 → 방 soft delete(방이 마지막이라 실패해도 방이 남아 다시 지울 수 있다). 퇴장은 Redis 를 먼저 바꾸므로 Mongo 쓰기가 실패하면 방 정보 캐시를 무효화하고(`try/catch`) 실패를 올린다 — 무효화된 캐시는 Mongo 기준으로 다시 채워져 같은 사용자가 다시 퇴장할 수 있다. Redis 판단 뒤라 메서드 전체 재시도는 하지 않는다.
+- **일시 장애 분류**: 트랜잭션 안 쓰기 충돌처럼 드라이버가 `TransientTransactionError` 라벨을 붙인 실패도 일시 장애다. Spring 은 WriteConflict(112)를 `DataIntegrityViolationException` 으로 번역해 라벨 없이는 영구 실패로 보였다.
+- **제목 충돌**: 요청 검증(`@UniqueChatRoomTitle`)을 통과한 동시 요청이 같은 제목으로 생성·수정하면 Mongo 제목 unique 인덱스가 막고, 어댑터가 `DuplicateChatRoomTitleException`(→ 409)으로 바꾼다.
 - **이중 쓰기**: 캐시 반영이 실패할 때만 캐시-복구 Outbox 이벤트를 별도로 기록한다. Mongo 쓰기와 원자적이지 않지만, 보정 이벤트가 유실돼도 캐시는 조회 repair·TTL 로 회복되므로 허용한다.
 - **캐시 폴백**: `cache*Safely(...)`가 `RuntimeException`을 잡아 로그 후 캐시-복구 Outbox 이벤트를 발행한다.
   - save 실패 → `ChatRoomCacheSaveEvent`(Mongo에서 최신 반영해 warmUp)
@@ -417,8 +421,8 @@ sequenceDiagram
 | POST | `/api/v1/chat/room/{roomId}/members` | `X-User-Id` | 신규 멤버 201(`Location`) / 기존 204 |
 | DELETE | `/api/v1/chat/room/{roomId}/members` | `X-User-Id` | 204 No Content |
 | PUT | `/api/v1/chat/room/{roomId}/activity` | `X-User-Id`, `lastMsgReadSeq`, `lastMsgCreatedAtMs` | 204 No Content |
-| POST | `/api/v1/chat/room` | `X-User-Id`(host), `ChatRoomCreateRequest` | 201(`Location: /home`) |
-| PATCH | `/api/v1/chat/room/{roomId}` | path `roomId`, `ChatRoomUpdateRequest` | 빈 body → 400, 아니면 204 |
+| POST | `/api/v1/chat/room` | `X-User-Id`(host), `ChatRoomCreateRequest` | 201(`Location: /home`), 동시 요청의 제목 충돌 → 409 |
+| PATCH | `/api/v1/chat/room/{roomId}` | path `roomId`, `ChatRoomUpdateRequest` | 빈 body → 400, 아니면 204, 동시 요청의 제목 충돌 → 409 |
 | DELETE | `/api/v1/chat/room/{roomId}` | path `roomId` | 204 No Content |
 | GET | `/api/v1/chat/room/{roomId}/messages` | path `roomId`, `limit`(기본 20), 커서(`ChatMessageCursor`) | 200 `CursorPage<ChatMessageResponse>` |
 
@@ -544,7 +548,7 @@ DB `chat`(authSource `chat`). `MongoConfig`가 커넥션 풀(min 20/max 200), `W
 - **스케줄러**(`ChatMessageScheduler`, `@Scheduled(cron="0 0 3 * * *")`): 매일 03:00, `CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX`를 `SCAN`하며 접근시각이 7일(`Duration.ofDays(7)`) 초과인 메시지를 방별 message zset과 access zset에서 제거한다. 실패 시 `ChatCacheException`. `@EnableScheduling`은 `ScheduleConfig`.
 - **projector**(`ChatRoomActivityProjectionScheduler`, `@Scheduled(fixedDelay)`): 각 chat 인스턴스가 `flush`와 `reclaimStalled`를 함께 실행한다. `flush-delay-ms`(기본 500ms)마다 dirty 방을 claim해 정렬 projection을 반영하고, `reclaim-delay-ms`(기본 10초)마다 `claim-timeout-ms`(기본 30초)를 넘긴 방을 최대 `reclaim-batch-size`(기본 200개)까지 Mongo 기준으로 회수한다(§5). 여러 인스턴스의 경쟁은 Redis Lua의 원자 claim·lease 갱신으로 조정한다. 장애 난 방의 실제 회수 시점은 약 30~40초이며, flush 간격은 정상 상태에서 **내 방 목록이 최신으로 올라오기까지 허용하는 지연**이다.
 - **커넥션 점유**: `DatasourceConfig` 가 `LazyConnectionDataSourceProxy` 로 write DataSource 를 감싼다. `ChatMessageCommandService.save` 는 트랜잭션 안에서 Mongo(방 조회)를 왕복하는데, 프록시가 없으면 트랜잭션 시작 시점에 MySQL 커넥션을 잡고 그 왕복 내내 붙들어 풀이 고갈된다(실측 점유 5.139초 · 타임아웃 360건 → 브로드캐스트 유실 10.06%, PR #257). **이 프록시를 걷어내지 않는다**(→ `docs/decisions/ADR-003-...md`).
-- **트랜잭션 경계**: `ChatMessageCommandService.save`는 MySQL Outbox 원자성을 위해 `@Transactional("transactionManager")`를 사용한다. Mongo write를 묶는 `ChatMessageCommandService.hardDelete`, `ChatMessageEventService.handle`, `ChatRoomEventService`의 leave/delete 핸들러(남은 메시지 처리용)는 `@Transactional("chatMongoTransactionManager")`를 사용한다. 방 수명주기 명령(`ChatRoomCommandService` create·update·join·leave·delete)도 같은 매니저의 `@Transactional` 이고 캐시는 `AfterCommitExecutor` 로 커밋 뒤에 반영한다. cache-warm 핸들러는 같은 Mongo 매니저의 read-only 트랜잭션이다. `chatroom` 명령 서비스(create/update/join/activity)는 트랜잭션 없이 Outbox+캐시로만 동작한다.
+- **트랜잭션 경계**: `ChatMessageCommandService.save`는 MySQL Outbox 원자성을 위해 `@Transactional("transactionManager")`를 사용한다. Mongo write를 묶는 `ChatMessageCommandService.hardDelete`, `ChatMessageEventService.handle`, `ChatRoomEventService`의 leave/delete 핸들러(남은 메시지 처리용)는 `@Transactional("chatMongoTransactionManager")`를 사용한다. 방 수명주기 명령 중 `ChatRoomCommandService.create` 만 같은 매니저의 `@Transactional` 이고 캐시는 `AfterCommitExecutor` 로 커밋 뒤에 반영한다. 수정·참여·퇴장·삭제는 같은 방 동시 쓰기의 WriteConflict 를 피하려 트랜잭션 없이 쓴다(§7). cache-warm 핸들러는 같은 Mongo 매니저의 read-only 트랜잭션이다. `chatroom` 명령 서비스(create/update/join/activity)는 트랜잭션 없이 Outbox+캐시로만 동작한다.
 - **재시도/보상**: `@Retryable`(`TemporaryChatPersistenceException`/`TemporaryChatCacheException`/`TemporaryOutboxPersistenceException`, maxAttempts 3, backoff 100ms×2) + `@Recover`. Recover는 각 이벤트별 DLQ 이벤트를 발행하며, DLQ 발행조차 실패하면 `[RECOVER-FALLBACK]` 로그만 남긴다(`RetryConfig`).
 
 ### 15.1 메시지 Mongo 영속 지표
