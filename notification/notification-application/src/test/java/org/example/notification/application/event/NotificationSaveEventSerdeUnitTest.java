@@ -39,4 +39,24 @@ class NotificationSaveEventSerdeUnitTest {
         assertThat(restored.getRecipients()).isEqualTo(original.getRecipients());
         assertThat(restored.getPayload().id()).isEqualTo("notification-1");
     }
+
+    @Test
+    @DisplayName("배포 전에 발행된 chunkIndex 없는 이벤트도 0 번 묶음으로 읽는다")
+    void readsLegacyEventWithoutChunkIndex() throws Exception {
+        LocalDateTime createdAt = LocalDateTime.of(2026, 1, 1, 10, 0);
+        Notification notification = Notification.createPriceAlert(
+                "notification-1", "KRW-BTC", 105D, 100D, 5, 0.05, Map.of("code", "KRW-BTC"), createdAt);
+        NotificationSaveEvent current = NotificationSaveEvent.from(
+                NotificationPayload.from(notification),
+                List.of(NotificationRecipientPayload.of("recipient-1", "notification-1", new UUID(0, 1), createdAt)),
+                0
+        );
+        com.fasterxml.jackson.databind.node.ObjectNode legacy = objectMapper.valueToTree(current);
+        legacy.remove("chunkIndex");
+
+        NotificationSaveEvent restored = objectMapper.treeToValue(legacy, NotificationSaveEvent.class);
+
+        assertThat(restored.getChunkIndex()).isZero();
+        assertThat(restored.getRecipients()).hasSize(1);
+    }
 }
