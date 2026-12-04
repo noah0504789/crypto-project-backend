@@ -60,7 +60,7 @@ public class PriceAlertNotificationCommandService implements PriceAlertNotificat
             return;
         }
 
-        String id = idGeneratorPort.generate();
+        String id = idGeneratorPort.notificationId(command.eventId());
         LocalDateTime createdAt = clock.nowLocalDateTime();
 
         Notification notification = Notification.createPriceAlert(
@@ -78,7 +78,7 @@ public class PriceAlertNotificationCommandService implements PriceAlertNotificat
                 notification.getId(),
                 receiverIds,
                 createdAt,
-                idGeneratorPort::generate
+                receiverId -> idGeneratorPort.recipientId(id, receiverId)
         );
 
         publishNotificationEvents(NotificationEventList.forPriceAlert(

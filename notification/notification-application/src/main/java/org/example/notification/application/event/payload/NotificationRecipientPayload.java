@@ -6,7 +6,7 @@ import org.example.notification.domain.model.NotificationRecipient;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
+import java.util.function.Function;
 
 public record NotificationRecipientPayload(
         String id,
@@ -39,10 +39,10 @@ public record NotificationRecipientPayload(
             String notificationId,
             List<UUID> receiverIds,
             LocalDateTime deliveredAt,
-            Supplier<String> idGenerator
+            Function<UUID, String> recipientIdOf
     ) {
         return receiverIds.stream()
-                .map(receiverId -> of(idGenerator.get(), notificationId, receiverId, deliveredAt))
+                .map(receiverId -> of(recipientIdOf.apply(receiverId), notificationId, receiverId, deliveredAt))
                 .toList();
     }
 

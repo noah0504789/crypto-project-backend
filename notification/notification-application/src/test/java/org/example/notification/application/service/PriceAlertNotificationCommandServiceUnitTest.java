@@ -115,7 +115,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
             assertThatThrownBy(() -> sut.create(command))
                     .isInstanceOf(DuplicateInboxException.class);
 
-            verify(idGeneratorPort, never()).generate();
+            verifyNoInteractions(idGeneratorPort);
             verify(priceAlertRecipientQueryPort, never()).findReceiverIds(anyString(), anyString());
             verify(outboxEventListPublishPort, never()).publish(any());
         }
@@ -134,7 +134,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
             sut.create(command);
 
             verify(inboxService).save(PriceAlertNotificationCreateCommand.CONSUMER_NAME, EVENT_ID);
-            verify(idGeneratorPort, never()).generate();
+            verifyNoInteractions(idGeneratorPort);
             verify(clock, never()).nowLocalDateTime();
             verify(priceAlertRecipientQueryPort, never()).findReceiverIds(anyString(), anyString());
             verify(outboxEventListPublishPort, never()).publish(any());
@@ -180,7 +180,9 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 sut.create(command);
 
                 // then
-                verify(idGeneratorPort, times(3)).generate();
+                verify(idGeneratorPort).notificationId(EVENT_ID);
+                verify(idGeneratorPort).recipientId(NOTIFICATION_ID, receiverId1);
+                verify(idGeneratorPort).recipientId(NOTIFICATION_ID, receiverId2);
                 verify(clock).nowLocalDateTime();
                 verify(priceAlertRecipientQueryPort).findReceiverIds(CODE, THRESHOLD);
 
@@ -242,7 +244,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
 
                 // then
                 verify(priceAlertRecipientQueryPort).findReceiverIds(CODE, THRESHOLD);
-                verify(idGeneratorPort, never()).generate();
+                verifyNoInteractions(idGeneratorPort);
                 verify(clock, never()).nowLocalDateTime();
                 notificationStatic.verifyNoInteractions();
                 eventListStatic.verifyNoInteractions();
@@ -435,7 +437,8 @@ class PriceAlertNotificationCommandServiceUnitTest {
     }
 
     private void givenCommon() {
-        given(idGeneratorPort.generate()).willReturn(NOTIFICATION_ID, RECIPIENT_ID_1, RECIPIENT_ID_2);
+        given(idGeneratorPort.notificationId(EVENT_ID)).willReturn(NOTIFICATION_ID);
+        given(idGeneratorPort.recipientId(eq(NOTIFICATION_ID), any())).willReturn(RECIPIENT_ID_1, RECIPIENT_ID_2);
         given(clock.nowLocalDateTime()).willReturn(CREATED_AT);
     }
 
