@@ -39,10 +39,6 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     private final OutboxEventListPublishPort outboxEventListPublishPort;
     private final Clock clock;
 
-    /**
-     * 방과 방장 멤버십을 한 Mongo 트랜잭션으로 저장하고, 캐시는 커밋 뒤에 반영한다.
-     * 방장 읽음 위치는 같은 트랜잭션에서 만들어 별도 활동 이벤트를 남기지 않는다.
-     */
     @Override
     @Transactional("chatMongoTransactionManager")
     public void create(ChatRoomCreateCommand command) {
@@ -99,10 +95,6 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
         return true;
     }
 
-    /**
-     * 마지막 멤버인지는 Redis 의 원자적 제거 결과(남은 수)로 판단한다(#337).
-     * Redis 는 트랜잭션 밖이라, 뒤이은 Mongo 쓰기나 커밋이 실패하면 방 정보 캐시를 무효화한다.
-     */
     @Override
     @Transactional("chatMongoTransactionManager")
     public void leave(String id, String memberId) {
