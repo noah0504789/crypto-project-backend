@@ -2,11 +2,8 @@ package org.example.chat.chatroom.application.service;
 
 import org.example.chat.chatroom.application.event.*;
 import org.example.chat.chatroom.application.event.dlq.ChatRoomDlqEventList;
-import org.example.chat.chatroom.application.event.payload.ChatRoomPersistPayload;
-import org.example.chat.chatroom.application.mapper.ChatRoomPayloadMapper;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
-import org.example.chat.chatroom.application.event.payload.ChatRoomUpdatedPayload;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.exception.TemporaryChatCacheException;
@@ -21,7 +18,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -57,141 +53,8 @@ class ChatRoomEventServiceUnitTest {
     private final ChatRoomCategory category = ChatRoomCategory.FREE;
 
     @Nested
-    @DisplayName("handle - persistence events")
-    class HandlePersistenceEventsTest {
-
-        @Test
-        @DisplayName("ChatRoomPersistedEvent를 처리하면 payload를 도메인으로 변환한 뒤 저장한다")
-        void handle_shouldSaveChatRoom_whenPersistedEvent() {
-            // given
-            ChatRoom domain = chatRoom();
-            ChatRoomPersistPayload payload = ChatRoomPayloadMapper.fromDomain(domain);
-
-            ChatRoomPersistedEvent event = new ChatRoomPersistedEvent(payload);
-
-            // when
-            sut.handle(event, TX_ID);
-
-            // then
-            then(persistence)
-                    .should()
-                    .create(argThat(saved ->
-                            saved.getId().equals(ROOM_ID)
-                                    && saved.getHostId().equals(HOST_ID)
-                                    && saved.getTitle().equals(TITLE)
-                                    && saved.getDescription().equals("description")
-                                    && saved.getCategory() == category
-                                    && saved.getMemberIds().contains(HOST_ID)
-                                    && saved.getMsgCnt().equals(0L)
-                    ));
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-
-            then(dlqEventListPublishPort)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomUpdatedEvent를 처리하면 updateMap으로 채팅방을 수정한다")
-        void handle_shouldUpdateRoom_whenUpdatedEvent() {
-            // given
-            ChatRoomUpdatedPayload updatedPayload = mock(ChatRoomUpdatedPayload.class);
-            Map<String, Object> updateMap = Map.of("title", "new-title");
-
-            given(updatedPayload.toUpdateMap()).willReturn(updateMap);
-
-            ChatRoomUpdatedEvent event = new ChatRoomUpdatedEvent(
-                    ROOM_ID,
-                    updatedPayload
-            );
-
-            // when
-            sut.handle(event, TX_ID);
-
-            // then
-            then(persistence)
-                    .should()
-                    .updateRoomAndReturn(ROOM_ID, updateMap);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-
-            then(dlqEventListPublishPort)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomJoinedEvent를 처리하면 채팅방 멤버십을 추가한다")
-        void handle_shouldJoinMembership_whenJoinedEvent() {
-            // given
-            ChatRoomJoinedEvent event = new ChatRoomJoinedEvent(
-                    ROOM_ID,
-                    MEMBER_ID
-            );
-
-            // when
-            sut.handle(event, TX_ID);
-
-            // then
-            then(persistence)
-                    .should()
-                    .joinMembership(ROOM_ID, MEMBER_ID);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-
-            then(dlqEventListPublishPort)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomLeavedEvent를 처리하면 채팅방 멤버십을 제거한다")
-        void handle_shouldLeaveMembership_whenLeavedEvent() {
-            // given
-            ChatRoomLeavedEvent event = new ChatRoomLeavedEvent(
-                    ROOM_ID,
-                    MEMBER_ID
-            );
-
-            // when
-            sut.handle(event, TX_ID);
-
-            // then
-            then(persistence)
-                    .should()
-                    .leaveMembership(ROOM_ID, MEMBER_ID);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-
-            then(dlqEventListPublishPort)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomDeletedEvent를 처리하면 채팅방을 삭제한다")
-        void handle_shouldDeleteRoom_whenDeletedEvent() {
-            // given
-            ChatRoomDeletedEvent event = new ChatRoomDeletedEvent(
-                    ROOM_ID,
-                    category
-            );
-
-            // when
-            sut.handle(event, TX_ID);
-
-            // then
-            then(persistence)
-                    .should()
-                    .deleteById(ROOM_ID);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-
-            then(dlqEventListPublishPort)
-                    .shouldHaveNoInteractions();
-        }
+    @DisplayName("handle - activity event")
+    class HandleActivityEventTest {
 
         @Test
         @DisplayName("ChatRoomActiveEvent를 처리하면 멤버 활동 정보를 갱신한다")
@@ -219,6 +82,40 @@ class ChatRoomEventServiceUnitTest {
                     .shouldHaveNoInteractions();
 
             then(dlqEventListPublishPort)
+                    .shouldHaveNoInteractions();
+        }
+    }
+
+    @Nested
+    @DisplayName("recover - activity event")
+    class RecoverActivityEventTest {
+
+        @Test
+        @DisplayName("ChatRoomActiveEvent 재시도 소진 시 active DLQ 이벤트를 발행한다")
+        void recover_shouldPublishActiveDlqEvent() {
+            // given
+            TemporaryChatPersistenceException exception =
+                    temporaryPersistenceException();
+
+            ChatRoomActiveEvent event = new ChatRoomActiveEvent(
+                    ROOM_ID,
+                    MEMBER_ID,
+                    10L,
+                    100L
+            );
+
+            // when
+            sut.recover(exception, event, TX_ID);
+
+            // then
+            then(dlqEventListPublishPort)
+                    .should()
+                    .publish(any(ChatRoomDlqEventList.class));
+
+            then(persistence)
+                    .shouldHaveNoInteractions();
+
+            then(cache)
                     .shouldHaveNoInteractions();
         }
     }
@@ -418,176 +315,6 @@ class ChatRoomEventServiceUnitTest {
                     .shouldHaveNoInteractions();
 
             then(dlqEventListPublishPort)
-                    .shouldHaveNoInteractions();
-        }
-    }
-
-    @Nested
-    @DisplayName("recover - persistence events")
-    class RecoverPersistenceEventsTest {
-
-        @Test
-        @DisplayName("ChatRoomPersistedEvent 재시도 소진 시 persisted DLQ 이벤트를 발행한다")
-        void recover_shouldPublishPersistedDlqEvent() {
-            // given
-            TemporaryChatPersistenceException exception =
-                    temporaryPersistenceException();
-
-            ChatRoom domain = chatRoom();
-            ChatRoomPersistPayload payload = ChatRoomPayloadMapper.fromDomain(domain);
-            ChatRoomPersistedEvent event = new ChatRoomPersistedEvent(payload);
-
-            // when
-            sut.recover(exception, event, TX_ID);
-
-            // then
-            then(dlqEventListPublishPort)
-                    .should()
-                    .publish(any(ChatRoomDlqEventList.class));
-
-            then(persistence)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomUpdatedEvent 재시도 소진 시 updated DLQ 이벤트를 발행한다")
-        void recover_shouldPublishUpdatedDlqEvent() {
-            // given
-            TemporaryChatPersistenceException exception =
-                    temporaryPersistenceException();
-
-            ChatRoomUpdatedPayload updatedPayload = mock(ChatRoomUpdatedPayload.class);
-
-            ChatRoomUpdatedEvent event = new ChatRoomUpdatedEvent(
-                    ROOM_ID,
-                    updatedPayload
-            );
-
-            // when
-            sut.recover(exception, event, TX_ID);
-
-            // then
-            then(dlqEventListPublishPort)
-                    .should()
-                    .publish(any(ChatRoomDlqEventList.class));
-
-            then(persistence)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomJoinedEvent 재시도 소진 시 joined DLQ 이벤트를 발행한다")
-        void recover_shouldPublishJoinedDlqEvent() {
-            // given
-            TemporaryChatPersistenceException exception =
-                    temporaryPersistenceException();
-
-            ChatRoomJoinedEvent event = new ChatRoomJoinedEvent(
-                    ROOM_ID,
-                    MEMBER_ID
-            );
-
-            // when
-            sut.recover(exception, event, TX_ID);
-
-            // then
-            then(dlqEventListPublishPort)
-                    .should()
-                    .publish(any(ChatRoomDlqEventList.class));
-
-            then(persistence)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomLeavedEvent 재시도 소진 시 leaved DLQ 이벤트를 발행한다")
-        void recover_shouldPublishLeavedDlqEvent() {
-            // given
-            TemporaryChatPersistenceException exception =
-                    temporaryPersistenceException();
-
-            ChatRoomLeavedEvent event = new ChatRoomLeavedEvent(
-                    ROOM_ID,
-                    MEMBER_ID
-            );
-
-            // when
-            sut.recover(exception, event, TX_ID);
-
-            // then
-            then(dlqEventListPublishPort)
-                    .should()
-                    .publish(any(ChatRoomDlqEventList.class));
-
-            then(persistence)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomDeletedEvent 재시도 소진 시 deleted DLQ 이벤트를 발행한다")
-        void recover_shouldPublishDeletedDlqEvent() {
-            // given
-            TemporaryChatPersistenceException exception =
-                    temporaryPersistenceException();
-
-            ChatRoomDeletedEvent event = new ChatRoomDeletedEvent(
-                    ROOM_ID,
-                    category
-            );
-
-            // when
-            sut.recover(exception, event, TX_ID);
-
-            // then
-            then(dlqEventListPublishPort)
-                    .should()
-                    .publish(any(ChatRoomDlqEventList.class));
-
-            then(persistence)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("ChatRoomActiveEvent 재시도 소진 시 active DLQ 이벤트를 발행한다")
-        void recover_shouldPublishActiveDlqEvent() {
-            // given
-            TemporaryChatPersistenceException exception =
-                    temporaryPersistenceException();
-
-            ChatRoomActiveEvent event = new ChatRoomActiveEvent(
-                    ROOM_ID,
-                    MEMBER_ID,
-                    10L,
-                    100L
-            );
-
-            // when
-            sut.recover(exception, event, TX_ID);
-
-            // then
-            then(dlqEventListPublishPort)
-                    .should()
-                    .publish(any(ChatRoomDlqEventList.class));
-
-            then(persistence)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
                     .shouldHaveNoInteractions();
         }
     }

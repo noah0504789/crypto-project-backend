@@ -2,13 +2,10 @@ package org.example.chat.chatroom.application.service;
 
 import lombok.RequiredArgsConstructor;
 import org.example.chat.chatroom.application.event.dlq.*;
-import org.example.chat.chatroom.application.mapper.ChatRoomPayloadMapper;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
-import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.application.port.in.ChatRoomDlqHandler;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
@@ -18,30 +15,6 @@ public class ChatRoomDlqService implements ChatRoomDlqHandler {
     private final ChatRoomCachePort cache;
 
     // TODO: DLQ 실패 정책 (로그 + 알림)
-
-    public void handle(ChatRoomPersistedDlqEvent event) {
-        ChatRoom domain = ChatRoomPayloadMapper.toDomain(event.getPayload());
-
-        persistence.create(domain);
-    }
-
-    public void handle(ChatRoomUpdatedDlqEvent event) {
-        persistence.updateRoomAndReturn(event.getId(), event.getUpdated().toUpdateMap());
-    }
-
-    @Transactional("chatMongoTransactionManager")
-    public void handle(ChatRoomDeletedDlqEvent event) {
-        persistence.deleteById(event.getId());
-    }
-
-    public void handle(ChatRoomJoinedDlqEvent event) {
-        persistence.joinMembership(event.getId(), event.getMemberId());
-    }
-
-    @Transactional("chatMongoTransactionManager")
-    public void handle(ChatRoomLeavedDlqEvent event) {
-        persistence.leaveMembership(event.getId(), event.getMemberId());
-    }
 
     public void handle(ChatRoomActiveDlqEvent event) {
         persistence.activateMembership(event.getId(), event.getMemberId(), event.getLastMsgSeq());

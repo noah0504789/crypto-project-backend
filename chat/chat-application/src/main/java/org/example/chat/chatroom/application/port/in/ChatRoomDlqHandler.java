@@ -4,16 +4,6 @@ import org.example.chat.chatroom.application.event.dlq.*;
 
 public interface ChatRoomDlqHandler {
 
-    void handle(ChatRoomPersistedDlqEvent event);
-
-    void handle(ChatRoomUpdatedDlqEvent event);
-
-    void handle(ChatRoomDeletedDlqEvent event);
-
-    void handle(ChatRoomJoinedDlqEvent event);
-
-    void handle(ChatRoomLeavedDlqEvent event);
-
     void handle(ChatRoomActiveDlqEvent event);
 
     void handle(ChatRoomCacheSaveDlqEvent event);

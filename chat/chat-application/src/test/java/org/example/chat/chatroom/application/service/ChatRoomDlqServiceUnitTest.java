@@ -1,11 +1,8 @@
 package org.example.chat.chatroom.application.service;
 
 import org.example.chat.chatroom.application.event.dlq.*;
-import org.example.chat.chatroom.application.event.payload.ChatRoomPersistPayload;
-import org.example.chat.chatroom.application.mapper.ChatRoomPayloadMapper;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
-import org.example.chat.chatroom.application.event.payload.ChatRoomUpdatedPayload;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.junit.jupiter.api.DisplayName;
@@ -18,7 +15,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -46,169 +42,6 @@ class ChatRoomDlqServiceUnitTest {
     private static final String ERROR_MESSAGE = "dlq error";
 
     private final ChatRoomCategory category = ChatRoomCategory.FREE;
-
-    @Nested
-    @DisplayName("handle ChatRoomPersistedDlqEvent")
-    class HandlePersistedDlqEventTest {
-
-        @Test
-        @DisplayName("payload를 ChatRoom 도메인으로 변환한 뒤 저장한다")
-        void handle_shouldSaveChatRoom_whenPersistedDlqEvent() {
-            // given
-            ChatRoom domain = ChatRoom.rehydrate(
-                    ROOM_ID,
-                    HOST_ID,
-                    TITLE,
-                    "description",
-                    category,
-                    Set.of(HOST_ID),
-                    0L,
-                    LocalDateTime.of(2026, 7, 7, 12, 0)
-            );
-
-            ChatRoomPersistPayload payload =
-                    ChatRoomPayloadMapper.fromDomain(domain);
-
-            ChatRoomPersistedDlqEvent event =
-                    new ChatRoomPersistedDlqEvent(payload, ERROR_MESSAGE);
-
-            // when
-            sut.handle(event);
-
-            // then
-            then(persistence)
-                    .should()
-                    .create(argThat(saved ->
-                            saved.getId().equals(ROOM_ID)
-                                    && saved.getHostId().equals(HOST_ID)
-                                    && saved.getTitle().equals(TITLE)
-                                    && saved.getDescription().equals("description")
-                                    && saved.getCategory() == category
-                                    && saved.getMemberIds().contains(HOST_ID)
-                                    && saved.getMsgCnt().equals(0L)
-                    ));
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-    }
-
-    @Nested
-    @DisplayName("handle ChatRoomUpdatedDlqEvent")
-    class HandleUpdatedDlqEventTest {
-
-        @Test
-        @DisplayName("수정 payload를 updateMap으로 변환해서 채팅방을 수정한다")
-        void handle_shouldUpdateRoom_whenUpdatedDlqEvent() {
-            // given
-            ChatRoomUpdatedPayload updatedPayload = mock(ChatRoomUpdatedPayload.class);
-            Map<String, Object> updateMap = Map.of("title", "new-title");
-
-            given(updatedPayload.toUpdateMap()).willReturn(updateMap);
-
-            ChatRoomUpdatedDlqEvent event =
-                    new ChatRoomUpdatedDlqEvent(
-                            ROOM_ID,
-                            updatedPayload,
-                            ERROR_MESSAGE
-                    );
-
-            // when
-            sut.handle(event);
-
-            // then
-            then(persistence)
-                    .should()
-                    .updateRoomAndReturn(ROOM_ID, updateMap);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-    }
-
-    @Nested
-    @DisplayName("handle ChatRoomDeletedDlqEvent")
-    class HandleDeletedDlqEventTest {
-
-        @Test
-        @DisplayName("채팅방 id로 삭제한다")
-        void handle_shouldDeleteRoom_whenDeletedDlqEvent() {
-            // given
-            ChatRoomDeletedDlqEvent event =
-                    new ChatRoomDeletedDlqEvent(
-                            ROOM_ID,
-                            category,
-                            ERROR_MESSAGE
-                    );
-
-            // when
-            sut.handle(event);
-
-            // then
-            then(persistence)
-                    .should()
-                    .deleteById(ROOM_ID);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-    }
-
-    @Nested
-    @DisplayName("handle ChatRoomJoinedDlqEvent")
-    class HandleJoinedDlqEventTest {
-
-        @Test
-        @DisplayName("채팅방 멤버십을 추가한다")
-        void handle_shouldJoinMembership_whenJoinedDlqEvent() {
-            // given
-            ChatRoomJoinedDlqEvent event =
-                    new ChatRoomJoinedDlqEvent(
-                            ROOM_ID,
-                            MEMBER_ID,
-                            ERROR_MESSAGE
-                    );
-
-            // when
-            sut.handle(event);
-
-            // then
-            then(persistence)
-                    .should()
-                    .joinMembership(ROOM_ID, MEMBER_ID);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-    }
-
-    @Nested
-    @DisplayName("handle ChatRoomLeavedDlqEvent")
-    class HandleLeavedDlqEventTest {
-
-        @Test
-        @DisplayName("채팅방 멤버십을 제거한다")
-        void handle_shouldLeaveMembership_whenLeavedDlqEvent() {
-            // given
-            ChatRoomLeavedDlqEvent event =
-                    new ChatRoomLeavedDlqEvent(
-                            ROOM_ID,
-                            MEMBER_ID,
-                            ERROR_MESSAGE
-                    );
-
-            // when
-            sut.handle(event);
-
-            // then
-            then(persistence)
-                    .should()
-                    .leaveMembership(ROOM_ID, MEMBER_ID);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-    }
 
     @Nested
     @DisplayName("handle ChatRoomActiveDlqEvent")

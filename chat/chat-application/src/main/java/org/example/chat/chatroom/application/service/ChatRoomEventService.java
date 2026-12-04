@@ -3,9 +3,6 @@ package org.example.chat.chatroom.application.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatroom.application.event.dlq.*;
-import org.example.chat.chatroom.application.event.payload.ChatRoomPersistPayload;
-import org.example.chat.chatroom.application.event.payload.ChatRoomUpdatedPayload;
-import org.example.chat.chatroom.application.mapper.ChatRoomPayloadMapper;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
 import org.example.chat.chatroom.application.event.ChatRoomActiveEvent;
@@ -14,12 +11,6 @@ import org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent;
 import org.example.chat.chatroom.application.event.ChatRoomCacheInfoInvalidateEvent;
 import org.example.chat.chatroom.application.event.ChatRoomCacheSaveEvent;
 import org.example.chat.chatroom.application.event.ChatRoomCacheUpdateEvent;
-import org.example.chat.chatroom.application.event.ChatRoomDeletedEvent;
-import org.example.chat.chatroom.application.event.ChatRoomJoinedEvent;
-import org.example.chat.chatroom.application.event.ChatRoomLeavedEvent;
-import org.example.chat.chatroom.application.event.ChatRoomPersistedEvent;
-import org.example.chat.chatroom.application.event.ChatRoomUpdatedEvent;
-import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.application.port.in.ChatRoomEventHandler;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.exception.TemporaryChatCacheException;
@@ -52,40 +43,6 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
     private final ChatRoomPersistencePort persistence;
     private final ChatRoomCachePort cache;
     private final DlqEventListPublishPort dlqEventListPublishPort;
-
-    public void handle(ChatRoomPersistedEvent event, String txId) {
-        ChatRoomPersistPayload payload = event.getPayload();
-        ChatRoom domain = ChatRoomPayloadMapper.toDomain(payload);
-
-        persistence.create(domain);
-    }
-
-    public void handle(ChatRoomUpdatedEvent event, String txId) {
-        persistence.updateRoomAndReturn(
-                event.getId(),
-                event.getUpdated().toUpdateMap()
-        );
-    }
-
-    public void handle(ChatRoomJoinedEvent event, String txId) {
-        persistence.joinMembership(
-                event.getId(),
-                event.getMemberId()
-        );
-    }
-
-    @Transactional("chatMongoTransactionManager")
-    public void handle(ChatRoomLeavedEvent event, String txId) {
-        persistence.leaveMembership(
-                event.getId(),
-                event.getMemberId()
-        );
-    }
-
-    @Transactional("chatMongoTransactionManager")
-    public void handle(ChatRoomDeletedEvent event, String txId) {
-        persistence.deleteById(event.getId());
-    }
 
     public void handle(ChatRoomActiveEvent event, String txId) {
         persistence.activateMembership(event.getId(), event.getMemberId(), event.getLastMsgSeq());
@@ -132,154 +89,6 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
 
     public void handle(ChatRoomCacheInfoInvalidateEvent event, String txId) {
         cache.invalidateRoomInfo(event.getId());
-    }
-
-    @Recover
-    public void recover(
-            TemporaryChatPersistenceException e,
-            ChatRoomPersistedEvent event,
-            String txId
-    ) {
-        log.error(
-                "[dlq] chatroom persist retry exhausted. txId={}",
-                txId,
-                e
-        );
-
-        ChatRoomPersistPayload payload = event.getPayload();
-        String errorMessage = e.getMessage();
-
-        runRecover(
-                "chatroom persist recover",
-                txId,
-                e,
-                () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomPersistedDlqEvent(payload, errorMessage))
-                ),
-                payload
-        );
-    }
-
-    @Recover
-    public void recover(
-            TemporaryChatPersistenceException e,
-            ChatRoomUpdatedEvent event,
-            String txId
-    ) {
-        String id = event.getId();
-        ChatRoomUpdatedPayload updated = event.getUpdated();
-        String errorMessage = e.getMessage();
-
-        log.error(
-                "[dlq] chatroom update retry exhausted. roomId={}, txId={}",
-                id,
-                txId,
-                errorMessage,
-                e
-        );
-
-        runRecover(
-                "chatroom update recover",
-                txId,
-                e,
-                () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomUpdatedDlqEvent(id, updated, errorMessage))
-                ),
-                id,
-                updated
-        );
-    }
-
-    @Recover
-    public void recover(
-            TemporaryChatPersistenceException e,
-            ChatRoomJoinedEvent event,
-            String txId
-    ) {
-        String id = event.getId();
-        String memberId = event.getMemberId();
-        String errorMessage = e.getMessage();
-
-        log.error(
-                "[dlq] chatroom join retry exhausted. roomId={}, memberId={}, txId={}",
-                id,
-                memberId,
-                txId,
-                errorMessage,
-                e
-        );
-
-        runRecover(
-                "chatroom join recover",
-                txId,
-                e,
-                () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomJoinedDlqEvent(id, memberId, errorMessage))
-                ),
-                id,
-                memberId
-        );
-    }
-
-    @Recover
-    public void recover(
-            TemporaryChatPersistenceException e,
-            ChatRoomLeavedEvent event,
-            String txId
-    ) {
-        String id = event.getId();
-        String memberId = event.getMemberId();
-        String errorMessage = e.getMessage();
-
-        log.error(
-                "[dlq] chatroom leave retry exhausted. roomId={}, memberId={}, txId={}",
-                id,
-                memberId,
-                txId,
-                errorMessage,
-                e
-        );
-
-        runRecover(
-                "chatroom leave recover",
-                txId,
-                e,
-                () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomLeavedDlqEvent(id, memberId, errorMessage))
-                ),
-                id,
-                memberId
-        );
-    }
-
-    @Recover
-    public void recover(
-            TemporaryChatPersistenceException e,
-            ChatRoomDeletedEvent event,
-            String txId
-    ) {
-        String id = event.getId();
-        ChatRoomCategory category = event.getCategory();
-        String errorMessage = e.getMessage();
-
-        log.error(
-                "[dlq] chatroom delete retry exhausted. roomId={}, txId={}",
-                id,
-                txId,
-                errorMessage,
-                e
-        );
-
-        runRecover(
-                "chatroom delete recover",
-                txId,
-                e,
-                () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomDeletedDlqEvent(id, category, errorMessage))
-                ),
-                id,
-                category
-        );
     }
 
     @Recover
