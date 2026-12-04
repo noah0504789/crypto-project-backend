@@ -317,7 +317,7 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 - **수정·참여는 트랜잭션 없이**: 둘 다 방 문서 하나에 대한 원자 연산이다. 트랜잭션으로 묶으면 같은 방에 동시에 참여할 때 한 요청만 성공하고 나머지는 WriteConflict(112)로 실패한다(10명 동시 참여 시 9명 실패를 실제 Mongo 로 재현).
 - **퇴장·삭제는 멱등 순서로**: 트랜잭션 없이 각 쓰기를 따로 하되, 중간에 실패해도 다시 하면 끝까지 반영되는 순서로 쓴다. 퇴장은 멤버십 문서 삭제 → 방 멤버에서 제거, 삭제는 메시지 soft delete → 멤버십 삭제 → 방 soft delete(방이 마지막이라 실패해도 방이 남아 다시 지울 수 있다). 퇴장은 Redis 를 먼저 바꾸므로 Mongo 쓰기가 실패하면 방 정보 캐시를 무효화하고(`try/catch`) 실패를 올린다 — 무효화된 캐시는 Mongo 기준으로 다시 채워져 같은 사용자가 다시 퇴장할 수 있다. Redis 판단 뒤라 메서드 전체 재시도는 하지 않는다.
 - **일시 장애 분류**: 트랜잭션 안 쓰기 충돌처럼 드라이버가 `TransientTransactionError` 라벨을 붙인 실패도 일시 장애다. Spring 은 WriteConflict(112)를 `DataIntegrityViolationException` 으로 번역해 라벨 없이는 영구 실패로 보였다.
-- **제목 충돌**: 요청 검증(`@UniqueChatRoomTitle`)을 통과한 동시 요청이 같은 제목으로 생성·수정하면 Mongo 제목 unique 인덱스가 막고, 어댑터가 `DuplicateChatRoomTitleException`(→ 409)으로 바꾼다.
+- **제목 충돌**: 요청 검증(`@UniqueChatRoomTitle`)을 통과한 동시 요청이 같은 제목으로 생성·수정하면 Mongo 제목 unique 인덱스가 막고, 어댑터가 `DuplicateChatRoomTitleException`(→ 409)으로 바꾼다. 생성은 트랜잭션 안이라 겹치는 두 번째 요청이 먼저 WriteConflict(일시 장애)를 받으므로, `create` 는 트랜잭션 바깥에서 `@Retryable`(`chat.retry.*`, 3회·100ms×2)로 다시 시도해 409 로 떨어지게 한다. 재시도 advice 는 트랜잭션 advice 바깥이다(`@EnableRetry` 기본 순서, `ChatRoomCreateRetryIntegrationTest` 로 확인).
 - **이중 쓰기**: 캐시 반영이 실패할 때만 캐시-복구 Outbox 이벤트를 별도로 기록한다. Mongo 쓰기와 원자적이지 않지만, 보정 이벤트가 유실돼도 캐시는 조회 repair·TTL 로 회복되므로 허용한다.
 - **캐시 폴백**: `cache*Safely(...)`가 `RuntimeException`을 잡아 로그 후 캐시-복구 Outbox 이벤트를 발행한다.
   - save 실패 → `ChatRoomCacheSaveEvent`(Mongo에서 최신 반영해 warmUp)
