@@ -277,8 +277,8 @@ class MongoChatRoomAdapterIntegrationTest {
         }
 
         @Test
-        @DisplayName("active는 membership을 저장한다")
-        void active() {
+        @DisplayName("읽음 위치 갱신은 기존 문서가 없으면 같은 ID 규칙으로 멤버십을 생성한다")
+        void active_createsMissingMembership() {
             // given
             sut.save(chatRoom(roomId1, TITLE_1));
 
@@ -288,9 +288,24 @@ class MongoChatRoomAdapterIntegrationTest {
             // then
             MongoChatRoomMembership found = findMembership(roomId1, MEMBER_ID);
 
+            assertThat(found.getId()).isEqualTo(membershipId(roomId1, MEMBER_ID));
             assertThat(found.getRoomId()).isEqualTo(roomId1);
             assertThat(found.getMemberId()).isEqualTo(MEMBER_ID);
             assertThat(found.getLastMsgReadSeq()).isEqualTo(READ_SEQ_10);
+        }
+
+        @Test
+        @DisplayName("60까지 읽은 뒤 늦게 도착한 50은 읽음 위치를 되돌리지 않는다")
+        void active_preservesHighestReadSequence() {
+            String roomId = roomId1.toHexString();
+            sut.activateMembership(roomId, MEMBER_ID, 50L);
+            sut.activateMembership(roomId, MEMBER_ID, 60L);
+
+            sut.activateMembership(roomId, MEMBER_ID, 50L);
+            sut.activateMembership(roomId, MEMBER_ID, null);
+
+            assertThat(sut.getLastReadSeq(roomId, MEMBER_ID)).isEqualTo(60L);
+            assertThat(membershipRepository.count()).isEqualTo(1L);
         }
 
         @Test

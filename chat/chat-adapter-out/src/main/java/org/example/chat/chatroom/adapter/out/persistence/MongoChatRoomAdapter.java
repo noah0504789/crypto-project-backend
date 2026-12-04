@@ -161,7 +161,7 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
 
     @Override
     public void activateMembership(String id, String memberId, Long lastMsgReadSeq) {
-        membershipRepository.save(MongoChatRoomMembership.ofReadActivity(id, memberId, lastMsgReadSeq));
+        membershipRepository.advanceLastReadSeq(id, memberId, lastMsgReadSeq);
     }
 
     @Override
