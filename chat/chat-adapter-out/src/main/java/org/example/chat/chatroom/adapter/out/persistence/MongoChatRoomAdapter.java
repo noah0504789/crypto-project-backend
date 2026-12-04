@@ -11,6 +11,9 @@ import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.chatroom.domain.exception.ChatRoomMembershipNotFoundException;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
+import org.example.chat.chatroom.application.exception.DuplicateChatRoomTitleException;
+import org.example.chat.exception.ChatPersistenceException;
+import org.example.chat.infra.exception.MongoChatPersistenceExceptionTranslator;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -18,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 @Repository
@@ -130,17 +134,22 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
     }
 
     @Override
-    public ChatRoom save(ChatRoom domain) {
-        chatRoomRepository.save(MongoChatRoom.fromDomain(domain));
+    public ChatRoom create(ChatRoom domain) {
+        writeRoom("failed to create chat room. roomId=" + domain.getId(), () -> {
+            chatRoomRepository.save(MongoChatRoom.fromDomain(domain));
+            membershipRepository.advanceLastReadSeq(domain.getId(), domain.getHostId(), 0L);
+        });
 
         return domain;
     }
 
     @Override
     public ChatRoom updateRoomAndReturn(String id, Map<String, Object> updates) {
-        return chatRoomRepository.updateRoomAndReturn(new ObjectId(id), updates)
-                .map(MongoChatRoom::toDomain)
-                .orElseThrow(() -> new ChatRoomNotFoundException(id));
+        return writeRoom("failed to update chat room. roomId=" + id, () ->
+                chatRoomRepository.updateRoomAndReturn(new ObjectId(id), updates)
+                        .map(MongoChatRoom::toDomain)
+                        .orElseThrow(() -> new ChatRoomNotFoundException(id))
+        );
     }
 
     @Override
@@ -166,21 +175,62 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
 
     @Override
     public void joinMembership(String id, String memberId) {
-        chatRoomRepository.addMember(new ObjectId(id), memberId);
+        write("failed to join chat room. roomId=" + id + ", memberId=" + memberId,
+                () -> chatRoomRepository.addMember(new ObjectId(id), memberId));
     }
 
     @Override
     public void leaveMembership(String id, String memberId) {
-        chatRoomRepository.removeMember(new ObjectId(id), memberId);
-        membershipRepository.deleteByRoomIdAndMemberId(new ObjectId(id), memberId);
+        write("failed to leave chat room. roomId=" + id + ", memberId=" + memberId, () -> {
+            membershipRepository.deleteByRoomIdAndMemberId(new ObjectId(id), memberId);
+            chatRoomRepository.removeMember(new ObjectId(id), memberId);
+        });
     }
 
     @Override
     public void deleteById(String id) {
-        ObjectId id_ = new ObjectId(id);
-        chatRoomRepository.softDeleteById(id_);
-        membershipRepository.deleteByRoomId(id_);
-        chatMessageRepository.softDeleteByRoomId(id_);
+        write("failed to delete chat room. roomId=" + id, () -> {
+            ObjectId id_ = new ObjectId(id);
+            chatMessageRepository.softDeleteByRoomId(id_);
+            membershipRepository.deleteByRoomId(id_);
+            chatRoomRepository.softDeleteById(id_);
+        });
+    }
+
+    private <T> T writeRoom(String message, Supplier<T> work) {
+        try {
+            return write(message, work);
+        } catch (ChatPersistenceException e) {
+            if (MongoChatPersistenceExceptionTranslator.isDuplicateKey(e)) {
+                throw new DuplicateChatRoomTitleException(e);
+            }
+            throw e;
+        }
+    }
+
+    private void writeRoom(String message, Runnable work) {
+        writeRoom(message, () -> {
+            work.run();
+            return null;
+        });
+    }
+
+    private void write(String message, Runnable work) {
+        write(message, () -> {
+            work.run();
+            return null;
+        });
+    }
+
+    /** 요청 안에서 바로 쓰므로 실패를 영속성 예외로 번역해 일시 장애를 구분한다. 방이 없는 경우는 그대로 올린다. */
+    private <T> T write(String message, Supplier<T> work) {
+        try {
+            return work.get();
+        } catch (ChatRoomNotFoundException | IllegalArgumentException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw MongoChatPersistenceExceptionTranslator.translate(message, e);
+        }
     }
 
     private Optional<ChatRoom> findByIdWithLatestMessageFromPrimary(String id) {

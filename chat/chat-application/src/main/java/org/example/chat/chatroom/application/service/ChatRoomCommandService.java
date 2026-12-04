@@ -4,7 +4,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatroom.application.event.*;
 import org.example.chat.chatroom.application.exception.ChatRoomEventPublishException;
-import org.example.chat.chatroom.application.mapper.ChatRoomPayloadMapper;
 import org.example.chat.chatroom.application.service.command.ChatRoomActivityCommand;
 import org.example.chat.chatroom.application.service.command.ChatRoomUpdateCommand;
 import org.example.chat.chatroom.application.port.in.ChatRoomCommandUseCase;
@@ -17,10 +16,15 @@ import org.example.chat.chatroom.application.event.payload.ChatRoomUpdatedPayloa
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
+import org.example.chat.exception.TemporaryChatPersistenceException;
 import org.example.common.time.Clock;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
+import org.example.common.tx.AfterCommitExecutor;
+import org.springframework.retry.annotation.Backoff;
+import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.OptionalLong;
 import java.util.Set;
@@ -38,11 +42,17 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     private final Clock clock;
 
     @Override
+    @Retryable(
+            retryFor = TemporaryChatPersistenceException.class,
+            maxAttemptsExpression = "${chat.retry.max-attempts}",
+            backoff = @Backoff(
+                    delayExpression = "${chat.retry.backoff-delay-ms}",
+                    multiplierExpression = "${chat.retry.backoff-multiplier}")
+    )
+    @Transactional("chatMongoTransactionManager")
     public void create(ChatRoomCreateCommand command) {
-        String id = idGenerator.generate();
-
         ChatRoom domain = ChatRoom.create(
-                id,
+                idGenerator.generate(),
                 command.hostId(),
                 command.title(),
                 command.description(),
@@ -50,24 +60,12 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                 clock.nowLocalDateTime()
         );
 
-        save(domain);
-    }
+        persistence.create(domain);
 
-    @Override
-    public void save(ChatRoom domain) {
-        String id = domain.getId();
-
-        publishChatRoomEvents(
-                id,
-                ChatRoomEventList.of(
-                        new ChatRoomPersistedEvent(ChatRoomPayloadMapper.fromDomain(domain))
-                ),
-                "chatroom persist"
-        );
-
-        cacheSaveSafely(domain);
-
-        activity(new ChatRoomActivityCommand(id, domain.getHostId(), 0L, 0L));
+        AfterCommitExecutor.run(() -> {
+            cacheSaveSafely(domain);
+            cacheActivitySafely(domain.getId(), domain.getHostId(), 0L, 0L);
+        });
     }
 
     @Override
@@ -79,14 +77,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
         domain.validateHost(command.myUserId());
 
         ChatRoomUpdatedPayload updatedPayload = command.toPayload();
-
-        publishChatRoomEvents(
-                id,
-                ChatRoomEventList.of(
-                        new ChatRoomUpdatedEvent(id, updatedPayload)
-                ),
-                "chatroom update"
-        );
+        persistence.updateRoomAndReturn(id, updatedPayload.toUpdateMap());
 
         String oldTitle = domain.getTitle();
 
@@ -104,13 +95,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
             return false;
         }
 
-        publishChatRoomEvents(
-                id,
-                ChatRoomEventList.of(
-                        new ChatRoomJoinedEvent(id, memberId)
-                ),
-                "chatroom join"
-        );
+        persistence.joinMembership(id, memberId);
 
         cacheJoinSafely(id, memberId);
 
@@ -132,22 +117,18 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                 return;
             }
 
-            publishChatRoomEvents(
-                    id,
-                    ChatRoomEventList.of(new ChatRoomLeavedEvent(id, memberId)),
-                    "chatroom leave"
-            );
+            persistence.leaveMembership(id, memberId);
         } catch (RuntimeException e) {
             invalidateRoomInfoAfterLeaveFailure(id, e);
             throw e;
         }
     }
 
-    private void invalidateRoomInfoAfterLeaveFailure(String roomId, RuntimeException publishError) {
+    private void invalidateRoomInfoAfterLeaveFailure(String roomId, RuntimeException leaveError) {
         try {
             cache.invalidateRoomInfo(roomId);
         } catch (RuntimeException invalidationError) {
-            publishError.addSuppressed(invalidationError);
+            leaveError.addSuppressed(invalidationError);
         }
     }
 
@@ -184,13 +165,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
         String title = domain.getTitle();
         Set<String> memberIds = domain.getMemberIds();
 
-        publishChatRoomEvents(
-                id,
-                ChatRoomEventList.of(
-                        new ChatRoomDeletedEvent(id, category)
-                ),
-                "chatroom delete"
-        );
+        persistence.deleteById(id);
 
         cacheDeleteSafely(id, category, title, memberIds);
     }

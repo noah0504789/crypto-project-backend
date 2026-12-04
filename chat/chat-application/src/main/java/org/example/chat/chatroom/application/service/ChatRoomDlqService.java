@@ -22,7 +22,7 @@ public class ChatRoomDlqService implements ChatRoomDlqHandler {
     public void handle(ChatRoomPersistedDlqEvent event) {
         ChatRoom domain = ChatRoomPayloadMapper.toDomain(event.getPayload());
 
-        persistence.save(domain);
+        persistence.create(domain);
     }
 
     public void handle(ChatRoomUpdatedDlqEvent event) {

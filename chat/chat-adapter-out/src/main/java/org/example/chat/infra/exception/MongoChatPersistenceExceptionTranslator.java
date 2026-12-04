@@ -1,5 +1,6 @@
 package org.example.chat.infra.exception;
 
+import com.mongodb.MongoException;
 import com.mongodb.MongoExecutionTimeoutException;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.exception.ChatPersistenceException;
@@ -39,7 +40,7 @@ public final class MongoChatPersistenceExceptionTranslator {
         return new ChatMessagePersistException(rollbackTarget, message, e);
     }
 
-    private static boolean isDuplicateKey(Throwable t) {
+    public static boolean isDuplicateKey(Throwable t) {
         Throwable cur = t;
 
         while (cur != null) {
@@ -57,7 +58,24 @@ public final class MongoChatPersistenceExceptionTranslator {
     public static boolean isTemporaryFailure(Throwable t) {
         return TransientPersistenceFailures.isTransient(t)
                 || hasCause(t, MongoTransactionException.class)
-                || hasCause(t, MongoExecutionTimeoutException.class);
+                || hasCause(t, MongoExecutionTimeoutException.class)
+                || hasTransientTransactionLabel(t);
+    }
+
+    /** 트랜잭션 안 쓰기 충돌(WriteConflict 112) 등은 드라이버가 이 라벨을 붙인다. 다시 하면 될 수 있는 실패다. */
+    private static boolean hasTransientTransactionLabel(Throwable t) {
+        Throwable cur = t;
+
+        while (cur != null) {
+            if (cur instanceof MongoException mongoException
+                    && mongoException.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL)) {
+                return true;
+            }
+
+            cur = cur.getCause();
+        }
+
+        return false;
     }
 
     private static boolean hasCause(Throwable t, Class<? extends Throwable> type) {

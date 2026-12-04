@@ -57,7 +57,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
         ChatRoomPersistPayload payload = event.getPayload();
         ChatRoom domain = ChatRoomPayloadMapper.toDomain(payload);
 
-        persistence.save(domain);
+        persistence.create(domain);
     }
 
     public void handle(ChatRoomUpdatedEvent event, String txId) {

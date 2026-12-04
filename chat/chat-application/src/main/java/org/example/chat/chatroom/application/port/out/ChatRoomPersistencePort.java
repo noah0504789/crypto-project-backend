@@ -44,7 +44,8 @@ public interface ChatRoomPersistencePort {
     boolean existsByTitle(String title);
 
 
-    ChatRoom save(ChatRoom chatRoom);
+    /** 방과 방장 멤버십 초기 상태를 저장한다. 방장 읽음 위치는 더 큰 값을 되돌리지 않는다. 두 쓰기를 한 트랜잭션으로 묶는 것은 호출자 몫이다. */
+    ChatRoom create(ChatRoom chatRoom);
 
     ChatRoom updateRoomAndReturn(String id, Map<String, Object> updates);
 

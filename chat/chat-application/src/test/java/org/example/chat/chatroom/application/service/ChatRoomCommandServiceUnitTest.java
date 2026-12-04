@@ -1,42 +1,57 @@
 package org.example.chat.chatroom.application.service;
 
+import org.example.chat.chatroom.application.event.ChatRoomActiveEvent;
+import org.example.chat.chatroom.application.event.ChatRoomCacheActivityInvalidateEvent;
+import org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent;
+import org.example.chat.chatroom.application.event.ChatRoomCacheInfoInvalidateEvent;
+import org.example.chat.chatroom.application.event.ChatRoomCacheSaveEvent;
+import org.example.chat.chatroom.application.event.ChatRoomCacheUpdateEvent;
+import org.example.chat.chatroom.application.event.ChatRoomEventList;
 import org.example.chat.chatroom.application.exception.ChatRoomEventPublishException;
-import org.example.chat.chatroom.application.service.command.ChatRoomActivityCommand;
-import org.example.chat.chatroom.application.service.command.ChatRoomUpdateCommand;
+import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
+import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
-import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
+import org.example.chat.chatroom.application.service.command.ChatRoomActivityCommand;
 import org.example.chat.chatroom.application.service.command.ChatRoomCreateCommand;
-import org.example.chat.chatroom.application.event.ChatRoomDeletedEvent;
-import org.example.chat.chatroom.application.event.ChatRoomEventList;
-import org.example.chat.chatroom.application.event.ChatRoomLeavedEvent;
-import org.example.chat.chatroom.application.event.payload.ChatRoomUpdatedPayload;
+import org.example.chat.chatroom.application.service.command.ChatRoomUpdateCommand;
+import org.example.chat.chatroom.domain.exception.ChatRoomHostMismatchException;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
-import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
-import org.example.common.time.Clock;
+import org.example.chat.exception.TemporaryChatPersistenceException;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
-import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
+import org.example.common.outbox.domain.event.AbstractOutboxEventList;
+import org.example.common.time.Clock;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.*;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.Optional;
+import java.util.List;
 import java.util.OptionalLong;
 import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
 class ChatRoomCommandServiceUnitTest {
@@ -59,8 +74,6 @@ class ChatRoomCommandServiceUnitTest {
     @Mock
     private Clock clock;
 
-    @Spy
-    @InjectMocks
     private ChatRoomCommandService sut;
 
     private final ChatRoomCategory category = ChatRoomCategory.FREE;
@@ -73,172 +86,93 @@ class ChatRoomCommandServiceUnitTest {
     private final String newTitle = "new-title";
     private final LocalDateTime createdAt = LocalDateTime.of(2026, 8, 3, 20, 52);
 
+    @BeforeEach
+    void setUp() {
+        sut = new ChatRoomCommandService(cache, persistence, chatRoomQueryUseCase, idGenerator, outboxEventListPublishPort, clock);
+    }
+
     @Nested
     @DisplayName("create")
     class CreateTest {
 
         @Test
-        @DisplayName("채팅방 id를 생성하고 ChatRoom을 만든 뒤 save에 위임한다")
-        void create_shouldGenerateIdCreateDomainAndDelegateSave() {
-            // given
-            ChatRoomCreateCommand command = mock(ChatRoomCreateCommand.class);
-
+        @DisplayName("방과 방장 멤버십을 Mongo 에 바로 저장한 뒤 캐시에 방과 방장 활동을 반영하고, Outbox 는 쓰지 않는다")
+        void create_shouldPersistThenCache() {
             given(idGenerator.generate()).willReturn(id);
-            given(command.hostId()).willReturn(hostId);
-            given(command.title()).willReturn("title");
-            given(command.description()).willReturn("description");
-            given(command.category()).willReturn(category);
             given(clock.nowLocalDateTime()).willReturn(createdAt);
 
-            doNothing()
-                    .when(sut)
-                    .save(any(ChatRoom.class));
+            sut.create(new ChatRoomCreateCommand(hostId, "title", "description", category));
 
-            // when
-            sut.create(command);
+            ArgumentCaptor<ChatRoom> room = ArgumentCaptor.forClass(ChatRoom.class);
+            InOrder order = inOrder(persistence, cache);
+            order.verify(persistence).create(room.capture());
+            order.verify(cache).save(room.getValue());
+            order.verify(cache).updateLastReadSeq(id, hostId, 0L);
+            order.verify(cache).updateActivityScore(id, hostId, 0L);
 
-            // then
-            then(idGenerator)
-                    .should()
-                    .generate();
-
-            then(sut)
-                    .should()
-                    .save(argThat(domain ->
-                            domain.getId().equals(id)
-                                    && domain.getHostId().equals(hostId)
-                                    && domain.getTitle().equals("title")
-                                    && domain.getDescription().equals("description")
-                                    && domain.getCategory() == category
-                                    && domain.getMsgCnt().equals(0L)
-                                    && domain.getMemberIds().contains(hostId)
-                                    && domain.getCreatedAt().equals(createdAt)
-                    ));
-
-            then(outboxEventListPublishPort)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
-        }
-    }
-
-    @Nested
-    @DisplayName("save")
-    class SaveTest {
-
-        @Test
-        @DisplayName("채팅방 저장 이벤트를 발행하고 캐시에 저장한 뒤 activity를 호출한다")
-        void save_shouldPublishPersistedEventSaveCacheAndCallActivity() {
-            // given
-            ChatRoom domain = chatRoom();
-
-            doNothing()
-                    .when(sut)
-                    .activity(any(ChatRoomActivityCommand.class));
-
-            // when
-            sut.save(domain);
-
-            // then
-            InOrder inOrder = inOrder(
-                    outboxEventListPublishPort,
-                    cache,
-                    sut
-            );
-
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .save(domain);
-            inOrder.verify(sut)
-                    .activity(argThat(command ->
-                            command.roomId().equals(id)
-                                    && command.memberId().equals(hostId)
-                                    && command.lastMsgReadSeq().equals(0L)
-                                    && command.lastMsgCreatedAtMs().equals(0L)
-                    ));
+            assertThat(room.getValue().getId()).isEqualTo(id);
+            assertThat(room.getValue().getHostId()).isEqualTo(hostId);
+            assertThat(room.getValue().getMemberIds()).containsExactly(hostId);
+            assertThat(room.getValue().getCreatedAt()).isEqualTo(createdAt);
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("cache save 실패 시 fallback 이벤트를 발행하고 activity는 계속 수행한다")
-        void save_shouldPublishCacheSaveFallbackEvent_whenCacheSaveFails() {
-            // given
-            ChatRoom domain = chatRoom();
+        @DisplayName("트랜잭션 안에서는 캐시를 건드리지 않고, 커밋된 뒤에 반영한다")
+        void create_shouldCacheOnlyAfterCommit() {
+            given(idGenerator.generate()).willReturn(id);
+            given(clock.nowLocalDateTime()).willReturn(createdAt);
+            TransactionSynchronizationManager.initSynchronization();
 
-            RuntimeException cacheException = new RuntimeException("cache save failed");
+            sut.create(new ChatRoomCreateCommand(hostId, "title", "description", category));
 
-            doThrow(cacheException)
-                    .when(cache)
-                    .save(domain);
+            then(persistence).should().create(any());
+            then(cache).shouldHaveNoInteractions();
 
-            doNothing()
-                    .when(sut)
-                    .activity(any(ChatRoomActivityCommand.class));
+            complete(TransactionSynchronization.STATUS_COMMITTED);
 
-            // when
-            sut.save(domain);
-
-            // then
-            InOrder inOrder = inOrder(
-                    outboxEventListPublishPort,
-                    cache,
-                    sut
-            );
-
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .save(domain);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(sut)
-                    .activity(any(ChatRoomActivityCommand.class));
+            then(cache).should().save(any());
         }
 
         @Test
-        @DisplayName("채팅방 저장 이벤트 발행 중 TemporaryOutboxPersistenceException이 발생하면 그대로 전파한다")
-        void save_shouldRethrowTemporaryOutboxException() {
-            // given
-            ChatRoom domain = chatRoom();
+        @DisplayName("롤백되면 캐시에 반영하지 않는다")
+        void create_shouldNotCache_whenRolledBack() {
+            given(idGenerator.generate()).willReturn(id);
+            given(clock.nowLocalDateTime()).willReturn(createdAt);
+            TransactionSynchronizationManager.initSynchronization();
 
-            TemporaryOutboxPersistenceException exception =
-                    new TemporaryOutboxPersistenceException(
-                            "temporary outbox failure",
-                            new RuntimeException("temporary")
-                    );
+            sut.create(new ChatRoomCreateCommand(hostId, "title", "description", category));
+            complete(TransactionSynchronization.STATUS_ROLLED_BACK);
 
-            doThrow(exception)
-                    .when(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-
-            // when & then
-            assertThatThrownBy(() -> sut.save(domain))
-                    .isSameAs(exception);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
+            then(cache).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("채팅방 저장 이벤트 발행 중 일반 예외가 발생하면 ChatRoomEventPublishException으로 감싼다")
-        void save_shouldWrapUnexpectedOutboxException() {
-            // given
-            ChatRoom domain = chatRoom();
+        @DisplayName("Mongo 저장이 실패하면 요청이 실패하고 캐시에 쓰지 않는다")
+        void create_shouldFailWithoutCache_whenPersistFails() {
+            given(idGenerator.generate()).willReturn(id);
+            given(clock.nowLocalDateTime()).willReturn(createdAt);
+            TemporaryChatPersistenceException failure = new TemporaryChatPersistenceException("mongo down", new RuntimeException());
+            doThrow(failure).when(persistence).create(any());
 
-            RuntimeException exception = new RuntimeException("outbox failed");
+            assertThatThrownBy(() -> sut.create(new ChatRoomCreateCommand(hostId, "title", "description", category)))
+                    .isSameAs(failure);
 
-            doThrow(exception)
-                    .when(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
+            then(cache).shouldHaveNoInteractions();
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
+        }
 
-            // when & then
-            assertThatThrownBy(() -> sut.save(domain))
-                    .isInstanceOf(ChatRoomEventPublishException.class)
-                    .hasCause(exception);
+        @Test
+        @DisplayName("캐시 저장이 실패하면 캐시 보정 이벤트만 Outbox 에 남기고 요청은 성공한다")
+        void create_shouldPublishCacheSaveFallback_whenCacheSaveFails() {
+            given(idGenerator.generate()).willReturn(id);
+            given(clock.nowLocalDateTime()).willReturn(createdAt);
+            doThrow(new RuntimeException("redis down")).when(cache).save(any());
 
-            then(cache)
-                    .shouldHaveNoInteractions();
+            sut.create(new ChatRoomCreateCommand(hostId, "title", "description", category));
+
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheSaveEvent.class)));
+            then(cache).should().updateLastReadSeq(id, hostId, 0L);
         }
     }
 
@@ -247,101 +181,52 @@ class ChatRoomCommandServiceUnitTest {
     class UpdateTest {
 
         @Test
-        @DisplayName("채팅방 수정 이벤트를 발행하고 기존 채팅방 조회 후 캐시를 수정한다")
-        void update_shouldPublishUpdatedEventFindDomainAndUpdateCache() {
-            // given
-            ChatRoomUpdateCommand command = mock(ChatRoomUpdateCommand.class);
-            ChatRoomUpdatedPayload payload = mock(ChatRoomUpdatedPayload.class);
-            ChatRoom domain = chatRoomWithTitle(oldTitle);
+        @DisplayName("방장이면 Mongo 를 바로 수정한 뒤 캐시를 수정한다")
+        void update_shouldPersistThenCache() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            ChatRoomUpdateCommand command = new ChatRoomUpdateCommand(id, hostId, newTitle, "new-description", category);
 
-            Map<String, Object> updateMap = Map.of("title", newTitle);
-
-            given(command.roomId()).willReturn(id);
-            given(command.myUserId()).willReturn(hostId);
-            given(command.toPayload()).willReturn(payload);
-            given(payload.toUpdateMap()).willReturn(updateMap);
-            given(persistence.findById(id)).willReturn(Optional.of(domain));
-
-            // when
             sut.update(command);
 
-            // then
-            InOrder inOrder = inOrder(
-                    outboxEventListPublishPort,
-                    persistence,
-                    cache
-            );
-
-            inOrder.verify(persistence)
-                    .findById(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .updateRoom(id, updateMap, oldTitle);
+            InOrder order = inOrder(persistence, cache);
+            order.verify(persistence).updateRoomAndReturn(id, command.toPayload().toUpdateMap());
+            order.verify(cache).updateRoom(id, command.toPayload().toUpdateMap(), oldTitle);
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("채팅방이 없으면 이벤트 발행 전에 ChatRoomNotFoundException이 발생하고 캐시는 수정하지 않는다")
-        void update_shouldThrow_whenChatRoomNotFound() {
-            // given
-            ChatRoomUpdateCommand command = mock(ChatRoomUpdateCommand.class);
-
-            given(command.roomId()).willReturn(id);
+        @DisplayName("방이 없으면 ChatRoomNotFoundException 이고 아무것도 쓰지 않는다")
+        void update_shouldThrow_whenRoomNotFound() {
             given(persistence.findById(id)).willReturn(Optional.empty());
 
-            // when & then
-            assertThatThrownBy(() -> sut.update(command))
+            assertThatThrownBy(() -> sut.update(new ChatRoomUpdateCommand(id, hostId, newTitle, "d", category)))
                     .isInstanceOf(ChatRoomNotFoundException.class);
 
-            then(persistence)
-                    .should()
-                    .findById(id);
-
-            then(outboxEventListPublishPort)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
+            then(persistence).should(never()).updateRoomAndReturn(anyString(), any());
+            then(cache).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("cache update 실패 시 cache update fallback 이벤트를 발행한다")
-        void update_shouldPublishCacheUpdateFallbackEvent_whenCacheUpdateFails() {
-            // given
-            ChatRoomUpdateCommand command = mock(ChatRoomUpdateCommand.class);
-            ChatRoomUpdatedPayload payload = mock(ChatRoomUpdatedPayload.class);
-            ChatRoom domain = chatRoomWithTitle(oldTitle);
+        @DisplayName("방장이 아니면 거부하고 아무것도 쓰지 않는다")
+        void update_shouldReject_whenNotHost() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
 
-            Map<String, Object> updateMap = Map.of("title", newTitle);
+            assertThatThrownBy(() -> sut.update(new ChatRoomUpdateCommand(id, memberId, newTitle, "d", category)))
+                    .isInstanceOf(ChatRoomHostMismatchException.class);
 
-            given(command.roomId()).willReturn(id);
-            given(command.myUserId()).willReturn(hostId);
-            given(command.toPayload()).willReturn(payload);
-            given(payload.toUpdateMap()).willReturn(updateMap);
-            given(persistence.findById(id)).willReturn(Optional.of(domain));
+            then(persistence).should(never()).updateRoomAndReturn(anyString(), any());
+            then(cache).shouldHaveNoInteractions();
+        }
 
-            doThrow(new RuntimeException("cache update failed"))
-                    .when(cache)
-                    .updateRoom(id, updateMap, oldTitle);
+        @Test
+        @DisplayName("캐시 수정이 실패하면 캐시 보정 이벤트를 남기고 요청은 성공한다")
+        void update_shouldPublishCacheUpdateFallback_whenCacheUpdateFails() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            doThrow(new RuntimeException("redis down")).when(cache).updateRoom(any(), any(), any());
 
-            // when
-            sut.update(command);
+            sut.update(new ChatRoomUpdateCommand(id, hostId, newTitle, "d", category));
 
-            // then
-            InOrder inOrder = inOrder(
-                    outboxEventListPublishPort,
-                    persistence,
-                    cache
-            );
-
-            inOrder.verify(persistence)
-                    .findById(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .updateRoom(id, updateMap, oldTitle);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheUpdateEvent.class)));
         }
     }
 
@@ -350,117 +235,49 @@ class ChatRoomCommandServiceUnitTest {
     class JoinTest {
 
         @Test
-        @DisplayName("채팅방에 새 멤버가 가입하면 이벤트를 발행하고 캐시에 멤버십을 추가한 뒤 true를 반환한다")
-        void join_shouldAddMemberPublishEventUpdateCacheAndReturnTrue() {
-            // given
-            ChatRoom domain = chatRoom();
+        @DisplayName("새 멤버면 Mongo 에 바로 추가한 뒤 캐시에 반영하고 true 를 돌려준다")
+        void join_shouldPersistThenCache() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
 
-            given(persistence.findById(id)).willReturn(Optional.of(domain));
+            assertThat(sut.join(id, memberId)).isTrue();
 
-            // when
-            boolean result = sut.join(id, memberId);
-
-            // then
-            assertThat(result).isTrue();
-            assertThat(domain.getMemberIds()).contains(memberId);
-
-            InOrder inOrder = inOrder(
-                    persistence,
-                    outboxEventListPublishPort,
-                    cache
-            );
-
-            inOrder.verify(persistence)
-                    .findById(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .joinMembership(id, memberId);
+            InOrder order = inOrder(persistence, cache);
+            order.verify(persistence).joinMembership(id, memberId);
+            order.verify(cache).joinMembership(id, memberId);
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("이미 가입된 멤버면 false를 반환하고 이벤트와 캐시 작업을 수행하지 않는다")
-        void join_shouldReturnFalse_whenAlreadyJoined() {
-            // given
-            ChatRoom domain = ChatRoom.rehydrate(
-                    id,
-                    hostId,
-                    oldTitle,
-                    "description",
-                    category,
-                    Set.of(hostId, memberId),
-                    0L,
-                    LocalDateTime.now()
-            );
+        @DisplayName("이미 멤버면 false 이고 아무것도 쓰지 않는다")
+        void join_shouldDoNothing_whenAlreadyMember() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId, memberId))));
 
-            given(persistence.findById(id)).willReturn(Optional.of(domain));
+            assertThat(sut.join(id, memberId)).isFalse();
 
-            // when
-            boolean result = sut.join(id, memberId);
-
-            // then
-            assertThat(result).isFalse();
-
-            then(persistence)
-                    .should()
-                    .findById(id);
-
-            then(outboxEventListPublishPort)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
+            then(persistence).should(never()).joinMembership(anyString(), anyString());
+            then(cache).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("채팅방이 없으면 ChatRoomNotFoundException이 발생한다")
-        void join_shouldThrow_whenChatRoomNotFound() {
-            // given
-            given(persistence.findById(id)).willReturn(Optional.empty());
+        @DisplayName("Mongo 추가가 실패하면 요청이 실패하고 캐시에 쓰지 않는다")
+        void join_shouldFailWithoutCache_whenPersistFails() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            doThrow(new RuntimeException("mongo down")).when(persistence).joinMembership(id, memberId);
 
-            // when & then
-            assertThatThrownBy(() -> sut.join(id, memberId))
-                    .isInstanceOf(ChatRoomNotFoundException.class);
+            assertThatThrownBy(() -> sut.join(id, memberId)).hasMessage("mongo down");
 
-            then(outboxEventListPublishPort)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
+            then(cache).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("cache join 실패 시 cache info invalidate 이벤트를 발행하고 true를 반환한다")
-        void join_shouldPublishCacheInfoInvalidateEvent_whenCacheJoinFails() {
-            // given
-            ChatRoom domain = chatRoom();
+        @DisplayName("캐시 반영이 실패하면 방 정보 캐시 무효화 이벤트를 남기고 true 를 돌려준다")
+        void join_shouldPublishInfoInvalidate_whenCacheJoinFails() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            doThrow(new RuntimeException("redis down")).when(cache).joinMembership(id, memberId);
 
-            given(persistence.findById(id)).willReturn(Optional.of(domain));
+            assertThat(sut.join(id, memberId)).isTrue();
 
-            doThrow(new RuntimeException("cache join failed"))
-                    .when(cache)
-                    .joinMembership(id, memberId);
-
-            // when
-            boolean result = sut.join(id, memberId);
-
-            // then
-            assertThat(result).isTrue();
-
-            InOrder inOrder = inOrder(
-                    persistence,
-                    outboxEventListPublishPort,
-                    cache
-            );
-
-            inOrder.verify(persistence)
-                    .findById(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .joinMembership(id, memberId);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheInfoInvalidateEvent.class)));
         }
     }
 
@@ -469,182 +286,82 @@ class ChatRoomCommandServiceUnitTest {
     class LeaveTest {
 
         @Test
-        @DisplayName("캐시에서 멤버 제거 후 남은 수가 0이면 기존 방 삭제 흐름을 탄다")
-        void leave_shouldDelete_whenNoMemberRemains() {
-            ChatRoom domain = roomWithTwoMembers();
+        @DisplayName("Redis 에서 제거한 뒤 남은 수가 0 이면 Mongo 에서 방을 삭제하고 캐시를 지운다")
+        void leave_shouldDeleteRoom_whenNoMemberRemains() {
+            ChatRoom domain = room(Set.of(hostId, memberId));
             given(chatRoomQueryUseCase.getRoom(id)).willReturn(domain);
             given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(0));
 
             sut.leave(id, memberId);
 
-            InOrder order = inOrder(cache, outboxEventListPublishPort);
+            InOrder order = inOrder(cache, persistence);
             order.verify(cache).leaveMembership(id, memberId);
-            order.verify(outboxEventListPublishPort).publish(argThat(list ->
-                    list.getEventList().size() == 1 && list.getEventList().get(0) instanceof ChatRoomDeletedEvent));
+            order.verify(persistence).deleteById(id);
             order.verify(cache).deleteRoom(id, category, oldTitle, domain.getMemberIds());
-            order.verifyNoMoreInteractions();
+            then(persistence).should(never()).leaveMembership(anyString(), anyString());
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("멤버가 남아 있으면 기존 퇴장 이벤트를 발행한다")
-        void leave_shouldPublishLeaveEvent_whenMembersRemain() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(roomWithTwoMembers());
+        @DisplayName("멤버가 남아 있으면 Mongo 에서 그 멤버만 뺀다")
+        void leave_shouldRemoveMember_whenMembersRemain() {
+            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
             given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
 
             sut.leave(id, memberId);
 
-            InOrder order = inOrder(cache, outboxEventListPublishPort);
+            InOrder order = inOrder(cache, persistence);
             order.verify(cache).leaveMembership(id, memberId);
-            order.verify(outboxEventListPublishPort).publish(argThat(list ->
-                    list.getEventList().size() == 1 && list.getEventList().get(0) instanceof ChatRoomLeavedEvent));
-            order.verifyNoMoreInteractions();
+            order.verify(persistence).leaveMembership(id, memberId);
+            then(persistence).should(never()).deleteById(anyString());
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("캐시에서 제거한 멤버가 없으면 이벤트를 발행하지 않는다")
+        @DisplayName("Redis 에서 제거한 멤버가 없으면 Mongo 에 쓰지 않는다")
         void leave_shouldDoNothing_whenMemberDoesNotExist() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(roomWithTwoMembers());
+            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
             given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.empty());
 
             sut.leave(id, memberId);
 
-            then(outboxEventListPublishPort).shouldHaveNoInteractions();
-            then(cache).should().leaveMembership(id, memberId);
-            then(cache).shouldHaveNoMoreInteractions();
+            then(persistence).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("채팅방이 없으면 ChatRoomNotFoundException이 발생한다")
-        void leave_shouldThrow_whenChatRoomNotFound() {
+        @DisplayName("방이 없으면 ChatRoomNotFoundException 이고 아무것도 쓰지 않는다")
+        void leave_shouldThrow_whenRoomNotFound() {
             given(chatRoomQueryUseCase.getRoom(id)).willThrow(new ChatRoomNotFoundException(id));
 
             assertThatThrownBy(() -> sut.leave(id, memberId)).isInstanceOf(ChatRoomNotFoundException.class);
 
-            then(outboxEventListPublishPort).shouldHaveNoInteractions();
             then(cache).shouldHaveNoInteractions();
+            then(persistence).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("캐시에서 제거 결과를 얻지 못하면 방 삭제나 퇴장 이벤트를 발행하지 않는다")
-        void leave_shouldNotPublish_whenCacheLeaveFails() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(roomWithTwoMembers());
-            given(cache.leaveMembership(id, memberId)).willThrow(new IllegalStateException("cache leave failed"));
-
-            assertThatThrownBy(() -> sut.leave(id, memberId)).hasMessage("cache leave failed");
-
-            then(outboxEventListPublishPort).shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("퇴장 이벤트 발행에 실패하면 먼저 변경한 방 정보 캐시를 무효화한다")
-        void leave_shouldInvalidateCache_whenPublishFails() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(roomWithTwoMembers());
+        @DisplayName("Mongo 퇴장이 실패하면 먼저 바꾼 방 정보 캐시를 무효화하고 예외를 올린다")
+        void leave_shouldInvalidateCache_whenPersistFails() {
+            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
             given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
-            doThrow(new IllegalStateException("publish failed")).when(outboxEventListPublishPort).publish(any());
+            doThrow(new RuntimeException("mongo down")).when(persistence).leaveMembership(id, memberId);
 
-            assertThatThrownBy(() -> sut.leave(id, memberId)).isInstanceOf(ChatRoomEventPublishException.class);
+            assertThatThrownBy(() -> sut.leave(id, memberId)).hasMessage("mongo down");
+
+            then(cache).should().invalidateRoomInfo(id);
+        }
+
+        @Test
+        @DisplayName("마지막 멤버 퇴장의 Mongo 삭제가 실패해도 방 정보 캐시를 무효화하고 캐시 삭제는 하지 않는다")
+        void leave_shouldInvalidateCache_whenDeleteFails() {
+            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
+            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(0));
+            doThrow(new RuntimeException("mongo down")).when(persistence).deleteById(id);
+
+            assertThatThrownBy(() -> sut.leave(id, memberId)).hasMessage("mongo down");
 
             then(cache).should().invalidateRoomInfo(id);
             then(cache).should(never()).deleteRoom(any(), any(), any(), any());
-        }
-
-        private ChatRoom roomWithTwoMembers() {
-            return ChatRoom.rehydrate(id, hostId, oldTitle, "description", category, Set.of(hostId, memberId), 0L, LocalDateTime.now());
-        }
-    }
-
-    @Nested
-    @DisplayName("activity")
-    class ActivityTest {
-
-        @Test
-        @DisplayName("채팅방 활동 이벤트를 발행하고 캐시의 lastReadSeq와 activityScore를 갱신한다")
-        void activity_shouldPublishActiveEventAndUpdateCache() {
-            // given
-            ChatRoomActivityCommand command = new ChatRoomActivityCommand(
-                    id,
-                    memberId,
-                    lastMsgSeq,
-                    lastMsgMs
-            );
-
-            // when
-            sut.activity(command);
-
-            // then
-            InOrder inOrder = inOrder(
-                    outboxEventListPublishPort,
-                    cache
-            );
-
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .updateLastReadSeq(id, memberId, lastMsgSeq);
-            inOrder.verify(cache)
-                    .updateActivityScore(id, memberId, lastMsgMs);
-        }
-
-        @Test
-        @DisplayName("cache activity 실패 시 cache activity invalidate 이벤트를 발행한다")
-        void activity_shouldPublishCacheActivityInvalidateEvent_whenCacheActivityFails() {
-            // given
-            ChatRoomActivityCommand command = new ChatRoomActivityCommand(
-                    id,
-                    memberId,
-                    lastMsgSeq,
-                    lastMsgMs
-            );
-
-            doThrow(new RuntimeException("cache activity failed"))
-                    .when(cache)
-                    .updateLastReadSeq(id, memberId, lastMsgSeq);
-
-            // when
-            sut.activity(command);
-
-            // then
-            InOrder inOrder = inOrder(
-                    outboxEventListPublishPort,
-                    cache
-            );
-
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .updateLastReadSeq(id, memberId, lastMsgSeq);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-
-            then(cache)
-                    .should(never())
-                    .updateActivityScore(any(), any(), any());
-        }
-
-        @Test
-        @DisplayName("activity 이벤트 발행 중 일반 예외가 발생하면 ChatRoomEventPublishException으로 감싼다")
-        void activity_shouldWrapUnexpectedOutboxException() {
-            // given
-            ChatRoomActivityCommand command = new ChatRoomActivityCommand(
-                    id,
-                    memberId,
-                    lastMsgSeq,
-                    lastMsgMs
-            );
-
-            RuntimeException exception = new RuntimeException("outbox failed");
-
-            doThrow(exception)
-                    .when(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-
-            // when & then
-            assertThatThrownBy(() -> sut.activity(command))
-                    .isInstanceOf(ChatRoomEventPublishException.class)
-                    .hasCause(exception);
-
-            then(cache)
-                    .shouldHaveNoInteractions();
         }
     }
 
@@ -653,113 +370,104 @@ class ChatRoomCommandServiceUnitTest {
     class DeleteTest {
 
         @Test
-        @DisplayName("id로 채팅방을 조회한 뒤 삭제 이벤트를 발행하고 캐시에서 삭제한다")
-        void delete_shouldFindDomainPublishDeletedEventAndDeleteCache() {
-            // given
-            ChatRoom domain = ChatRoom.rehydrate(
-                    id,
-                    hostId,
-                    oldTitle,
-                    "description",
-                    category,
-                    Set.of(hostId, memberId),
-                    0L,
-                    LocalDateTime.now()
-            );
-
+        @DisplayName("방장이면 Mongo 에서 바로 삭제한 뒤 캐시를 지운다")
+        void delete_shouldPersistThenCache() {
+            ChatRoom domain = room(Set.of(hostId, memberId));
             given(persistence.findById(id)).willReturn(Optional.of(domain));
 
-            // when
             sut.delete(id, hostId);
 
-            // then
-            InOrder inOrder = inOrder(
-                    persistence,
-                    outboxEventListPublishPort,
-                    cache
-            );
-
-            inOrder.verify(persistence)
-                    .findById(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .deleteRoom(id, category, oldTitle, domain.getMemberIds());
+            InOrder order = inOrder(persistence, cache);
+            order.verify(persistence).deleteById(id);
+            order.verify(cache).deleteRoom(id, category, oldTitle, domain.getMemberIds());
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("채팅방이 없으면 ChatRoomNotFoundException이 발생한다")
-        void delete_shouldThrow_whenChatRoomNotFound() {
-            // given
-            given(persistence.findById(id)).willReturn(Optional.empty());
+        @DisplayName("방장이 아니면 거부하고 아무것도 쓰지 않는다")
+        void delete_shouldReject_whenNotHost() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId, memberId))));
 
-            // when & then
-            assertThatThrownBy(() -> sut.delete(id, hostId))
-                    .isInstanceOf(ChatRoomNotFoundException.class);
+            assertThatThrownBy(() -> sut.delete(id, memberId)).isInstanceOf(ChatRoomHostMismatchException.class);
 
-            then(outboxEventListPublishPort)
-                    .shouldHaveNoInteractions();
-
-            then(cache)
-                    .shouldHaveNoInteractions();
+            then(persistence).should(never()).deleteById(anyString());
+            then(cache).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("cache delete 실패 시 cache delete fallback 이벤트를 발행한다")
-        void delete_shouldPublishCacheDeleteFallbackEvent_whenCacheDeleteFails() {
-            // given
-            ChatRoom domain = ChatRoom.rehydrate(
-                    id,
-                    hostId,
-                    oldTitle,
-                    "description",
-                    category,
-                    Set.of(hostId, memberId),
-                    0L,
-                    LocalDateTime.now()
-            );
+        @DisplayName("캐시 삭제가 실패하면 캐시 보정 이벤트를 남기고 요청은 성공한다")
+        void delete_shouldPublishCacheDeleteFallback_whenCacheDeleteFails() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            doThrow(new RuntimeException("redis down")).when(cache).deleteRoom(any(), any(), any(), any());
 
-            given(persistence.findById(id)).willReturn(Optional.of(domain));
-
-            doThrow(new RuntimeException("cache delete failed"))
-                    .when(cache)
-                    .deleteRoom(id, category, oldTitle, domain.getMemberIds());
-
-            // when
             sut.delete(id, hostId);
 
-            // then
-            InOrder inOrder = inOrder(
-                    persistence,
-                    outboxEventListPublishPort,
-                    cache
-            );
-
-            inOrder.verify(persistence)
-                    .findById(id);
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
-            inOrder.verify(cache)
-                    .deleteRoom(id, category, oldTitle, domain.getMemberIds());
-            inOrder.verify(outboxEventListPublishPort)
-                    .publish(any(ChatRoomEventList.class));
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheDeleteEvent.class)));
         }
     }
 
-    private ChatRoom chatRoom() {
-        return chatRoomWithTitle(oldTitle);
+    @Nested
+    @DisplayName("activity")
+    class ActivityTest {
+
+        @Test
+        @DisplayName("활동 이벤트는 지금처럼 Outbox 에 남기고 캐시의 lastReadSeq 와 activityScore 를 갱신한다")
+        void activity_shouldPublishActiveEventAndUpdateCache() {
+            sut.activity(new ChatRoomActivityCommand(id, memberId, lastMsgSeq, lastMsgMs));
+
+            InOrder order = inOrder(outboxEventListPublishPort, cache);
+            order.verify(outboxEventListPublishPort).publish(argThat(list -> onlyEvent(list, ChatRoomActiveEvent.class)));
+            order.verify(cache).updateLastReadSeq(id, memberId, lastMsgSeq);
+            order.verify(cache).updateActivityScore(id, memberId, lastMsgMs);
+            then(persistence).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("캐시 갱신이 실패하면 활동 캐시 무효화 이벤트를 남긴다")
+        void activity_shouldPublishActivityInvalidate_whenCacheFails() {
+            doThrow(new RuntimeException("redis down")).when(cache).updateLastReadSeq(id, memberId, lastMsgSeq);
+
+            sut.activity(new ChatRoomActivityCommand(id, memberId, lastMsgSeq, lastMsgMs));
+
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheActivityInvalidateEvent.class)));
+            then(cache).should(never()).updateActivityScore(any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("활동 이벤트 발행 중 일반 예외는 ChatRoomEventPublishException 으로 감싼다")
+        void activity_shouldWrapUnexpectedOutboxException() {
+            RuntimeException failure = new RuntimeException("outbox failed");
+            doThrow(failure).when(outboxEventListPublishPort).publish(any(ChatRoomEventList.class));
+
+            assertThatThrownBy(() -> sut.activity(new ChatRoomActivityCommand(id, memberId, lastMsgSeq, lastMsgMs)))
+                    .isInstanceOf(ChatRoomEventPublishException.class)
+                    .hasCause(failure);
+
+            then(cache).shouldHaveNoInteractions();
+        }
     }
 
-    private ChatRoom chatRoomWithTitle(String title) {
-        return ChatRoom.rehydrate(
-                id,
-                hostId,
-                title,
-                "description",
-                category,
-                Set.of(hostId),
-                0L,
-                LocalDateTime.now()
-        );
+    @AfterEach
+    void clearSynchronization() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
+    private void complete(int status) {
+        List<TransactionSynchronization> synchronizations = TransactionSynchronizationManager.getSynchronizations();
+        if (status == TransactionSynchronization.STATUS_COMMITTED) {
+            synchronizations.forEach(TransactionSynchronization::afterCommit);
+        }
+        synchronizations.forEach(synchronization -> synchronization.afterCompletion(status));
+        TransactionSynchronizationManager.clearSynchronization();
+    }
+
+    private ChatRoom room(Set<String> memberIds) {
+        return ChatRoom.rehydrate(id, hostId, oldTitle, "description", category, memberIds, 0L, createdAt);
+    }
+
+    private static boolean onlyEvent(AbstractOutboxEventList list, Class<?> type) {
+        return list.getEventList().size() == 1 && type.isInstance(list.getEventList().get(0));
     }
 }

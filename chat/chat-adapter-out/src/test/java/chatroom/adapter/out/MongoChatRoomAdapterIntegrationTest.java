@@ -126,7 +126,7 @@ class MongoChatRoomAdapterIntegrationTest {
             ChatRoom room = chatRoom(roomId1, TITLE_1);
 
             // when
-            sut.save(room);
+            saveRoom(room);
 
             // then
             ChatRoom found = sut.findById(roomId1.toHexString()).orElseThrow();
@@ -141,10 +141,21 @@ class MongoChatRoomAdapterIntegrationTest {
         }
 
         @Test
+        @DisplayName("create는 방과 방장 멤버십(읽음 위치 0)을 함께 저장한다")
+        void createStoresRoomAndHostMembership() {
+            // when
+            sut.create(chatRoom(roomId1, TITLE_1));
+
+            // then
+            assertThat(sut.findById(roomId1.toHexString())).isPresent();
+            assertThat(findMembership(roomId1, HOST_ID).getLastMsgReadSeq()).isZero();
+        }
+
+        @Test
         @DisplayName("deleted=true인 채팅방은 findById에서 조회되지 않는다")
         void findByIdExcludeDeletedRoom() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
             sut.deleteById(roomId1.toHexString());
 
             // when
@@ -158,8 +169,8 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("existsByTitle은 삭제되지 않은 채팅방 제목만 true를 반환한다")
         void existsByTitle() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
-            sut.save(chatRoom(roomId2, TITLE_2));
+            saveRoom(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId2, TITLE_2));
             sut.deleteById(roomId2.toHexString());
 
             // when & then
@@ -177,7 +188,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("updateAndReturn은 수정된 채팅방을 도메인으로 반환한다")
         void updateAndReturn() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             // when
             ChatRoom updated = sut.updateRoomAndReturn(
@@ -214,7 +225,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("updateMessageState는 msgCnt와 lastMsgSeq를 함께 증가시킨다")
         void updateMessageState() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             // when
             sut.updateMessageState(roomId1.toHexString(), 2, 1L);
@@ -229,7 +240,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("decrementMsgCnt는 msgCnt를 감소시킨다")
         void decrementMsgCnt() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
             sut.updateMessageState(roomId1.toHexString(), 2, 1L);
 
             // when
@@ -249,7 +260,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("join은 채팅방 memberIds에 멤버를 추가한다")
         void join() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             // when
             sut.joinMembership(roomId1.toHexString(), MEMBER_ID);
@@ -264,7 +275,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("join은 같은 멤버를 중복 추가하지 않는다")
         void joinIdempotent() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             // when
             sut.joinMembership(roomId1.toHexString(), MEMBER_ID);
@@ -280,7 +291,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("읽음 위치 갱신은 기존 문서가 없으면 같은 ID 규칙으로 멤버십을 생성한다")
         void active_createsMissingMembership() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             // when
             sut.activateMembership(roomId1.toHexString(), MEMBER_ID, READ_SEQ_10);
@@ -312,7 +323,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("getLastReadSeq는 membership의 lastMsgReadSeq를 반환한다")
         void getLastReadSeq() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
             sut.activateMembership(roomId1.toHexString(), MEMBER_ID, READ_SEQ_77);
 
             // when
@@ -326,7 +337,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("leave는 memberIds에서 제거하고 membership도 삭제한다")
         void leave() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
             sut.joinMembership(roomId1.toHexString(), MEMBER_ID);
             sut.activateMembership(roomId1.toHexString(), MEMBER_ID, READ_SEQ_10);
 
@@ -349,7 +360,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("findByIdWithLatest는 최신 메시지를 붙여 반환한다")
         void findByIdWithLatest() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             saveMessage(messageId1, roomId1, "old", oldTime, false);
             MongoChatMessage latest = saveMessage(messageId2, roomId1, "latest", latestTime, false);
@@ -368,7 +379,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("findByIdWithLatest는 deleted=false인 메시지만 최신 메시지로 사용한다")
         void findByIdWithLatestExcludeDeletedMessage() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             MongoChatMessage alive = saveMessage(messageId1, roomId1, "alive", oldTime, false);
             saveMessage(messageId2, roomId1, "deleted-latest", latestTime, true);
@@ -385,7 +396,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("findByIdWithLatest는 메시지가 없으면 latest 필드를 비워 반환한다")
         void findByIdWithLatestWithoutMessage() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             // when
             ChatRoom found = sut.findByIdWithLatestMessage(roomId1.toHexString()).orElseThrow();
@@ -405,8 +416,8 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("listMostPopular는 조회된 채팅방에 최신 메시지를 붙인다")
         void listMostPopularAttachLatestMessages() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
-            sut.save(chatRoom(roomId2, TITLE_2));
+            saveRoom(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId2, TITLE_2));
 
             setPopularity(roomId1, 1);
             setPopularity(roomId2, 2);
@@ -431,9 +442,9 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("listNextPopular는 조회된 다음 채팅방 목록에 최신 메시지를 붙인다")
         void listNextPopularAttachLatestMessages() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
-            sut.save(chatRoom(roomId2, TITLE_2));
-            sut.save(chatRoom(roomId3, TITLE_3));
+            saveRoom(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId2, TITLE_2));
+            saveRoom(chatRoom(roomId3, TITLE_3));
 
             setPopularity(roomId3, 3);
             setPopularity(roomId2, 2);
@@ -458,8 +469,8 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("listMyRoomStates는 사용자의 membership 과 방을 함께 반환한다(정렬은 하지 않는다)")
         void listMyRoomStates() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
-            sut.save(chatRoom(roomId2, TITLE_2));
+            saveRoom(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId2, TITLE_2));
 
             saveMembership(readMembership(roomId1, MEMBER_ID, READ_SEQ_10));
             saveMembership(readMembership(roomId2, MEMBER_ID, READ_SEQ_0));
@@ -487,9 +498,9 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("listMyRoomStates는 사용자의 membership 전체를 읽는다")
         void listMyRoomStatesReadsAllMemberships() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
-            sut.save(chatRoom(roomId2, TITLE_2));
-            sut.save(chatRoom(roomId3, TITLE_3));
+            saveRoom(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId2, TITLE_2));
+            saveRoom(chatRoom(roomId3, TITLE_3));
 
             saveMembership(readMembership(roomId1, MEMBER_ID, READ_SEQ_0));
             saveMembership(readMembership(roomId2, MEMBER_ID, READ_SEQ_0));
@@ -506,9 +517,9 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("listRoomsForPopularityRecompute는 category의 삭제되지 않은 방을 모두 반환한다")
         void listRoomsForPopularityRecompute() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
-            sut.save(chatRoom(roomId2, TITLE_2));
-            sut.save(chatRoom(roomId3, TITLE_3));
+            saveRoom(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId2, TITLE_2));
+            saveRoom(chatRoom(roomId3, TITLE_3));
             sut.deleteById(roomId3.toHexString());
 
             // when
@@ -529,7 +540,7 @@ class MongoChatRoomAdapterIntegrationTest {
         @DisplayName("deleteById는 채팅방 soft delete, membership 삭제, 메시지 soft delete를 함께 수행한다")
         void deleteById() {
             // given
-            sut.save(chatRoom(roomId1, TITLE_1));
+            saveRoom(chatRoom(roomId1, TITLE_1));
 
             saveMembership(readMembership(roomId1, MEMBER_ID, READ_SEQ_10));
             MongoChatMessage message = saveMessage(messageId1, roomId1, "삭제될 메시지", latestTime, false);
@@ -550,6 +561,10 @@ class MongoChatRoomAdapterIntegrationTest {
             assertThat(deletedMessage.isDeleted()).isTrue();
             assertThat(deletedMessage.getDeletedAt()).isNotNull();
         }
+    }
+
+    private void saveRoom(ChatRoom room) {
+        chatRoomRepository.save(MongoChatRoom.fromDomain(room));
     }
 
     private ChatRoom chatRoom(ObjectId id, String title) {
