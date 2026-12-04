@@ -65,10 +65,10 @@ graph TB
     CMD["PriceAlertNotificationCommandService.create"]
     S1["1 · Notification.createPriceAlert<br/>제목 · 본문 · messageParts 포맷"]
     S2["2 · market gRPC FindReceiverIds(code, threshold)<br/>→ 수신자 UUID 목록"]
-    S3["3 · NotificationEventList<br/>= NotificationSaveEvent(영속) + WebNotificationBroadcastEvent(push)"]
+    S3["3 · NotificationEventList<br/>= NotificationSaveEvent × ⌈수신자/N⌉(영속, 묶음별 키)<br/>+ WebNotificationBroadcastEvent × 수신자(push)"]
     S4["4 · OutboxEventListPublishPort.publish"]
     NCONS["notificationEventConsumer"]
-    NSVC["NotificationEventService.handle<br/>@Transactional(notificationMongoTransactionManager)"]
+    NSVC["NotificationEventService.handle<br/>묶음 하나 upsert(트랜잭션 없음)"]
   end
 
   MARKET["market-service"]
@@ -88,6 +88,8 @@ graph TB
 ```
 
 - 쓰기는 **Outbox 경유**(chat/market과 동일 패턴, `../modules/COMMON.md §5.1` 참조). 영속(`NotificationSaveEvent`)과 push(`WebNotificationBroadcastEvent`)를 하나의 `NotificationEventList`로 묶어 발행한다.
+- **저장 이벤트는 수신자를 `notification.price-alert.recipient-chunk-size`(기본 500)명씩 나눠 여러 건으로 낸다.** 수신자 전체를 한 건에 담으면 수천 명에서 Kafka 기본 메시지 한도(1MB)를 넘을 수 있어 크기에 상한을 둔다. 묶음마다 키가 `notificationId:chunkIndex` 로 달라 파티션에 흩어지고, 소비자가 묶음들을 병렬로 저장한다(병렬도 상한은 `notification-event` 파티션 수와 소비자 수 — 인프라 값 확인 필요). 수신자는 생성 시점에 조회한 스냅샷을 그대로 싣는다 — 소비 때 다시 조회하면 그 사이 설정 변경으로 전달된 수신자와 저장된 수신자가 달라진다.
+- 묶음이 저장되는 동안 잠깐 일부 수신자 알림함에만 알림이 보일 수 있다.
 - 수신자 조회는 `PriceAlertRecipientQueryAdapter` → `market-client`의 `PriceAlertSettingClient.findReceiverIds(marketCode, targetChangeRate)`. 임계값 문자열(`PERCENT_3/5/7`)은 `PriceAlertChangeRateThreshold.toBigDecimal`로 `0.0300/0.0500/0.0700`(scale 4)로 변환해 market의 **정확 일치** 조회에 쓴다(→ `MARKET.md §7`).
 - `NotificationSaveEvent`/`WebNotificationBroadcastEvent`는 `@JsonCreator`/`@JsonProperty` 직렬화 계약(Outbox payload). `NotificationSaveEvent`는 `notification-event`(+`.dlq`), `WebNotificationBroadcastEvent`는 `web-notification-broadcast-event`이며 `OutboxDispatchType.BROADCAST`로 빠른 폴링 레인을 사용한다.
 
@@ -112,7 +114,7 @@ graph TB
   - 최신 페이지(`listLatestRecipients`): `receiverId` 기준 `deliveredAt desc, _id desc` `limit` 조회 — **`primaryMongoTemplate`**(primary read).
   - 이전 페이지(`listRecipientsBefore`): 커서(`deliveredAt < ts` 또는 `= ts && _id < lastId`) — **`secondaryMongoTemplate`**(`secondaryPreferred`, replica read). 최신은 primary, 과거 페이지는 secondary로 부하 분리(유지).
 - **master 본문(`Notification`) = Redis 1차 캐시**: 한 알림이 여러 수신자에게 fan-out되는 **공유·불변** 데이터라 캐싱 이득이 크다. `NotificationQueryService`가 recipient의 `notificationId`를 모아 `NotificationCachePort.findByIds`로 조회하고(hit 은 불변이라 그대로 사용), **캐시에 없는 id만** `findMastersByIds`(Mongo primary)로 재조회 후 warm-up한다. recipient 순서대로 조립한다. 키는 `RedisKey.NOTIFICATION_MASTER`(`{noti}:master:%s`), 조회 경로는 `@CacheFailOpen`으로 Redis 장애 시 Mongo 폴백(fail-open).
-- **생성 시 선적재(warm-up on create)**: `NotificationEventService.handle`이 fan-out 저장 후 **커밋 시점(afterCommit)** 에 master 를 캐시에 적재한다. master 는 불변이라 한 번 올려두면 갱신이 필요 없고, 조회 콜드 miss 를 없앤다(롤백 시 유령 항목 방지 위해 커밋 후 실행, 실패는 조회 lazy 적재로 흡수).
+- **생성 시 선적재(warm-up on create)**: `NotificationEventService.handle`이 묶음 저장 직후 master 를 캐시에 적재한다(묶음마다 같은 값을 다시 올린다). master 는 불변이라 한 번 올려두면 갱신이 필요 없고, 조회 콜드 miss 를 없앤다(실패는 조회 lazy 적재로 흡수).
 - **긴 TTL(7일) + LFU 축출**: master 는 불변이라 TTL 은 "만료 방어"가 아니라 **콜드 항목 상한(안전망)** 역할이다. 실제 교체는 Redis 서버 **`maxmemory-policy`(권장 `volatile-lfu`)** 축출이 담당 — 자주 조회되는 master 만 상주하고 안 쓰이는 것은 자동 제거된다. 키 카디널리티가 크므로(알림당 1키) LFU 축출이 없으면 메모리가 무한 증가할 수 있어 **서버 정책 설정이 전제**다(→ 아래 서버 설정, [`../../TODO.md`](../../TODO.md) 5.1).
 - **cache stampede**: 불변 + 싼 조회(Mongo `_id in`) + 선적재 + 긴 TTL 이라 miss 자체가 드물고, 겹쳐도 **재조회 결과가 동일**(불변)하고 싸서 무해하다. 따라서 PER·분산락 같은 별도 장치를 쓰지 않는다. 훗날 특정 hot 키의 콜드 miss 폭풍이 실측되면 `SingleFlight`(in-process 중복 제거)를 reload 경로에 좁게 얹는다.
 - master 는 불변(생성만, soft-delete 커맨드 없음)이라 `NotificationCachePort.invalidate`(Lua `invalidateNotification`)는 대응만 제공하고 현재 호출부 없음(대기).
@@ -179,7 +181,7 @@ graph TB
 
 ## 9. Mongo 스키마 · 인덱스
 
-DB `notification`(authSource `notification`). `MongoConfig`가 커넥션 풀(min 20/max 200), primary read, 스네이크케이스, `notificationMongoTransactionManager`(replica-set 트랜잭션)를 구성. `autoIndexCreation=true`.
+DB `notification`(authSource `notification`). `MongoConfig`가 커넥션 풀(min 20/max 200), primary read, 스네이크케이스, `notificationMongoTransactionManager`(replica-set 트랜잭션)를 구성. 이 트랜잭션 매니저는 현재 쓰는 곳이 없다(저장 이벤트 처리는 트랜잭션 없이 upsert). `autoIndexCreation=true`.
 
 | 컬렉션 | 인덱스 | 비고 |
 |---|---|---|
@@ -192,10 +194,10 @@ DB `notification`(authSource `notification`). `MongoConfig`가 커넥션 풀(min
 
 | 컨슈머 이벤트 | 하는 일 | 사용한 전략 |
 |---|---|---|
-| `PriceAlertDetectedEvent` | 새 알림 ID를 생성하고 `NotificationSaveEvent`·`WebNotificationBroadcastEvent`를 Outbox에 기록 | `(consumer_name,event_id)` unique Inbox를 Outbox 저장과 같은 event DB 트랜잭션에서 선점; 중복이면 알림 생성 전에 성공 종료 |
-| `NotificationSaveEvent` | 알림 본문과 사용자별 수신자 레코드를 MongoDB에 저장 | `notificationId` 문서 저장 + `(notificationId,receiverId)` 자연 키 bulk upsert; 같은 Mongo 트랜잭션에서 반복 저장을 동일 결과로 수렴 |
+| `PriceAlertDetectedEvent` | 알림·수신자 ID 를 정하고 묶음별 `NotificationSaveEvent`·수신자별 `WebNotificationBroadcastEvent`를 Outbox에 기록 | `(consumer_name,event_id)` unique Inbox를 Outbox 저장과 같은 event DB 트랜잭션에서 선점; 중복이면 알림 생성 전에 성공 종료 |
+| `NotificationSaveEvent` | 알림 본문과 그 묶음의 수신자 레코드를 MongoDB에 저장 | `notificationId` 문서 저장 + `(notificationId,receiverId)` 자연 키 bulk upsert. Mongo 트랜잭션 없이 반복 저장을 동일 결과로 수렴(묶음마다 본문을 다시 upsert 해도 내용이 같다) |
 
-market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급해 Kafka `event_id` 헤더에 기록하고, notification Binder는 payload가 아니라 이 헤더를 Command에 전달한다. Inbox INSERT가 성공한 consumer만 알림 ID 생성과 Outbox fan-out을 수행하며, 처리 중 실패하면 Inbox row와 Outbox row가 함께 롤백된다. `NotificationSaveEvent`는 event DB와 MongoDB를 하나의 트랜잭션으로 묶지 않고 도메인 자연 키로 재전달을 흡수한다. 기존 수신자 레코드는 `$setOnInsert` upsert로 보존하므로 이미 읽은 알림의 상태를 중복 이벤트가 되돌리지 않는다.
+market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급해 Kafka `event_id` 헤더에 기록하고, notification Binder는 payload가 아니라 이 헤더를 Command에 전달한다. Inbox INSERT가 성공한 consumer만 알림 ID 생성과 Outbox fan-out을 수행하며(알림 ID 는 원본 `event_id`, 수신자 ID 는 알림 ID + 수신자 ID 에서 `ObjectIdGenerator.generateFrom` 으로 결정), 처리 중 실패하면 Inbox row와 Outbox row가 함께 롤백된다. `NotificationSaveEvent`는 event DB와 MongoDB를 하나의 트랜잭션으로 묶지 않고 도메인 자연 키로 재전달을 흡수한다. 기존 수신자 레코드는 `$setOnInsert` upsert로 보존하므로 이미 읽은 알림의 상태를 중복 이벤트가 되돌리지 않는다.
 
 ## 10. Kafka 계약
 
@@ -204,7 +206,7 @@ market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급�
 | 토픽 | 방향 | 이벤트 | 처리 |
 |---|---|---|---|
 | `price-alert-detected-event` | 소비(group `notification`) | `PriceAlertDetectedEvent`(market-detection 생산) | `priceAlertDetectedEventConsumer` → 알림 생성·fan-out |
-| `notification-event` (`.dlq`) | 소비(group `notification`) | `NotificationSaveEvent` | `notificationEventConsumer` → Mongo 영속 |
+| `notification-event` (`.dlq`) | 소비(group `notification`) | `NotificationSaveEvent`(수신자 묶음, 키 `notificationId:chunkIndex`) | `notificationEventConsumer` → Mongo 영속 |
 | `web-notification-broadcast-event` | 생산(Outbox) | `WebNotificationBroadcastEvent{payload, notificationId}` | **websocket-gateway** 소비 → STOMP push |
 
 - consumer 함수: `priceAlertDetectedEventConsumer`, `notificationEventConsumer`(둘 다 `ack-mode: record`, `start-offset: latest`).
@@ -216,7 +218,7 @@ market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급�
 
 미해결 확인/결정 항목은 [`../../TODO.md`](../../TODO.md)에서 통합 관리한다. notification 관련 항목:
 
-- **TODO 3.3** — `notification-event`에 `.dlq` 토픽이 정의돼 있으나 **DLQ consumer 바인딩이 없고**, `NotificationEventService.handle`에 `@Retryable`/`@Recover`가 없다(단순 `@Transactional`). chat이 갖춘 재시도→DLQ 복구 경로가 없어, Mongo 영속 실패 시 처리 방식(바인더 기본 재시도/유실 여부)이 불명확 → 확인 필요.
+- **TODO 3.3** — `notification-event`에 `.dlq` 토픽이 정의돼 있으나 **DLQ consumer 바인딩이 없고**, `NotificationEventService.handle`에 `@Retryable`/`@Recover`가 없다(트랜잭션 없이 upsert). chat이 갖춘 재시도→DLQ 복구 경로가 없어, Mongo 영속 실패 시 처리 방식(바인더 기본 재시도/유실 여부)이 불명확 → 확인 필요.
 - **게이트웨이 라우트·인가** — `GET /notifications/me`·`PATCH /notifications/{id}/read`는 `ReactiveRouteConfig.notificationRoutes`(`lb://notification-service`, rewrite `/api/v1/${seg}`) + `ReactiveSecurityConfig`(`/notifications/**` `hasRole(USER)`)로 노출·보호된다. (프론트는 실시간 알림을 STOMP로 받고, 이 인박스 REST는 새로고침 후 조회 등에 사용 가능.)
 
 ## 12. 테스트 현황
