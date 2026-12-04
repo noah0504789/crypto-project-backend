@@ -78,7 +78,7 @@ class ChatRoomDlqServiceUnitTest {
             // then
             then(persistence)
                     .should()
-                    .save(argThat(saved ->
+                    .create(argThat(saved ->
                             saved.getId().equals(ROOM_ID)
                                     && saved.getHostId().equals(HOST_ID)
                                     && saved.getTitle().equals(TITLE)
