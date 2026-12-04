@@ -8,7 +8,7 @@ import org.example.common.event.HandleableEvent;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
 import org.example.common.outbox.domain.event.AbstractOutboxEvent;
-import org.example.market.application.port.in.MarketEventHandler;
+import org.example.market.catalog.application.port.in.MarketEventHandler;
 
 @Getter
 @ToString

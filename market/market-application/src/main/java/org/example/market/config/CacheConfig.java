@@ -1,7 +1,7 @@
 package org.example.market.config;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
-import org.example.market.application.cache.MarketCacheNames;
+import org.example.market.catalog.application.cache.MarketCacheNames;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.EnableCaching;
 import org.springframework.cache.caffeine.CaffeineCacheManager;

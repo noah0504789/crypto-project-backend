@@ -62,7 +62,9 @@ class PackageArchitectureTest {
                             "market/market-application",
                             List.of("market/market-adapter-in", "market/market-adapter-out"),
                             "market/market-bootstrap",
-                            List.of("org.example.market.domain..")),
+                            List.of(
+                                    "org.example.market.catalog.domain..",
+                                    "org.example.market.alert.domain..")),
                     new ServiceBoundary(
                             "notification",
                             "notification/notification-domain",
