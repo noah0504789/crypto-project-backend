@@ -10,13 +10,17 @@ import org.springframework.cloud.stream.function.StreamBridge;
 import org.springframework.messaging.Message;
 import org.springframework.stereotype.Component;
 
+import java.util.concurrent.CompletionStage;
+
 @Component
 @RequiredArgsConstructor
 public class KafkaEventPublisher implements EventPublisherPort {
 
     private final StreamBridge streamBridge;
+    private final KafkaOutboxAcknowledgements acknowledgements;
 
-    public void publish(JpaOutbox outbox) {
+    @Override
+    public CompletionStage<Void> publish(JpaOutbox outbox) {
         Message<String> message = KafkaEventFactory.createOutboxEventMessage(
                 outbox.getPayload(),
                 outbox.getPartitionKey(),
@@ -25,9 +29,10 @@ public class KafkaEventPublisher implements EventPublisherPort {
                 outbox.getTransactionId()
         );
 
-        send(outbox.getDestination(), message, "outbox");
+        return acknowledgements.send(streamBridge, outbox.getDestination(), message);
     }
 
+    @Override
     public void publish(JpaDlq dlq) {
         Message<String> message = KafkaEventFactory.createDlqEventMessage(
                 dlq.getPayload(),

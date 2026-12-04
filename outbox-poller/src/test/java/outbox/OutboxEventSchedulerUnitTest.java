@@ -11,6 +11,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Duration;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -45,8 +47,8 @@ class OutboxEventSchedulerUnitTest {
         sut.pollGeneral();
 
         // then
-        verify(outboxPollerService).publishPending(OutboxDispatchType.GENERAL, 100, 3);
-        verify(outboxPollerService, never()).publishPending(eq(OutboxDispatchType.BROADCAST), anyInt(), anyInt());
+        verify(outboxPollerService).publishPending(OutboxDispatchType.GENERAL, 100, 3, Duration.ofSeconds(30));
+        verify(outboxPollerService, never()).publishPending(eq(OutboxDispatchType.BROADCAST), anyInt(), anyInt(), any());
     }
 
     @Test
@@ -62,7 +64,7 @@ class OutboxEventSchedulerUnitTest {
         sut.pollGeneral();
 
         // then
-        verify(outboxPollerService, never()).publishPending(any(), anyInt(), anyInt());
+        verify(outboxPollerService, never()).publishPending(any(), anyInt(), anyInt(), any());
     }
 
     @Test
@@ -78,8 +80,8 @@ class OutboxEventSchedulerUnitTest {
         sut.pollBroadcast();
 
         // then
-        verify(outboxPollerService).publishPending(OutboxDispatchType.BROADCAST, 100, 3);
-        verify(outboxPollerService, never()).publishPending(eq(OutboxDispatchType.GENERAL), anyInt(), anyInt());
+        verify(outboxPollerService).publishPending(OutboxDispatchType.BROADCAST, 100, 3, Duration.ofSeconds(30));
+        verify(outboxPollerService, never()).publishPending(eq(OutboxDispatchType.GENERAL), anyInt(), anyInt(), any());
     }
 
     @Test
@@ -95,7 +97,7 @@ class OutboxEventSchedulerUnitTest {
         sut.pollBroadcast();
 
         // then
-        verify(outboxPollerService, never()).publishPending(any(), anyInt(), anyInt());
+        verify(outboxPollerService, never()).publishPending(any(), anyInt(), anyInt(), any());
     }
 
     private OutboxPollerProperties properties(boolean generalEnabled, boolean broadcastEnabled) {
@@ -104,13 +106,15 @@ class OutboxEventSchedulerUnitTest {
                         generalEnabled,
                         1000,
                         100,
-                        3
+                        3,
+                        30_000L
                 ),
                 new OutboxPollerProperties.Item(
                         broadcastEnabled,
                         1000,
                         100,
-                        3
+                        3,
+                        30_000L
                 )
         );
     }

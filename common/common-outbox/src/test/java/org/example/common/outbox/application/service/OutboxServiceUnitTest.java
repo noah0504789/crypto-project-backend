@@ -6,6 +6,7 @@ import org.example.common.outbox.adapter.out.JpaOutbox;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
 import org.example.common.outbox.domain.OutboxStatus;
+import org.example.common.time.Clock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,14 +17,23 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class OutboxServiceUnitTest {
+
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
     @Mock
     private JpaOutboxRepository jpaOutboxRepository;
@@ -34,11 +44,15 @@ class OutboxServiceUnitTest {
     @Mock
     private EventPublisherPort outboxPublisher;
 
+    @Mock
+    private Clock clock;
+
     private OutboxService sut;
 
     @BeforeEach
     void setUp() {
-        sut = new OutboxService(jpaOutboxRepository, outboxPublisherProvider);
+        lenient().when(clock.now()).thenReturn(NOW);
+        sut = new OutboxService(jpaOutboxRepository, outboxPublisherProvider, clock);
     }
 
     @Test
@@ -77,7 +91,7 @@ class OutboxServiceUnitTest {
         when(outboxPublisherProvider.getObject())
                 .thenReturn(outboxPublisher);
 
-        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAsc(
+        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 eq(OutboxDispatchType.GENERAL),
                 eq(OutboxStatus.PENDING),
                 any(Pageable.class)
@@ -86,10 +100,10 @@ class OutboxServiceUnitTest {
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
 
         // when
-        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3);
+        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
 
         // then
-        verify(jpaOutboxRepository).findByDispatchTypeAndStatusOrderByCreatedAtAsc(
+        verify(jpaOutboxRepository).findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 eq(OutboxDispatchType.GENERAL),
                 eq(OutboxStatus.PENDING),
                 pageableCaptor.capture()
@@ -109,14 +123,16 @@ class OutboxServiceUnitTest {
         when(outboxPublisherProvider.getObject())
                 .thenReturn(outboxPublisher);
 
-        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAsc(
+        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 eq(OutboxDispatchType.GENERAL),
                 eq(OutboxStatus.PENDING),
                 any(Pageable.class)
         )).thenReturn(List.of(outbox));
 
+        when(outboxPublisher.publish(outbox)).thenReturn(CompletableFuture.completedFuture(null));
+
         // when
-        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3);
+        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
 
         // then
         verify(outboxPublisher).publish(outbox);
@@ -134,18 +150,17 @@ class OutboxServiceUnitTest {
         when(outboxPublisherProvider.getObject())
                 .thenReturn(outboxPublisher);
 
-        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAsc(
+        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 eq(OutboxDispatchType.GENERAL),
                 eq(OutboxStatus.PENDING),
                 any(Pageable.class)
         )).thenReturn(List.of(outbox));
 
-        doThrow(new RuntimeException("kafka send failed"))
-                .when(outboxPublisher)
-                .publish(outbox);
+        when(outboxPublisher.publish(outbox))
+                .thenReturn(CompletableFuture.failedFuture(new RuntimeException("kafka send failed")));
 
         // when
-        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3);
+        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
 
         // then
         assertThat(outbox.getRetryCnt()).isEqualTo(1);
@@ -164,7 +179,7 @@ class OutboxServiceUnitTest {
         when(outboxPublisherProvider.getObject())
                 .thenReturn(outboxPublisher);
 
-        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAsc(
+        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 eq(OutboxDispatchType.GENERAL),
                 eq(OutboxStatus.PENDING),
                 any(Pageable.class)
@@ -175,7 +190,7 @@ class OutboxServiceUnitTest {
                 .publish(outbox);
 
         // when
-        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3);
+        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
 
         // then
         assertThat(outbox.getRetryCnt()).isEqualTo(3);
@@ -183,37 +198,69 @@ class OutboxServiceUnitTest {
     }
 
     @Test
-    @DisplayName("한 outbox publish가 실패해도 다음 outbox 처리를 계속한다")
-    void publishPending_whenOneFails_continuesNextOutbox() {
-        // given
-        JpaOutbox failedOutbox = createOutbox("outbox-1", OutboxDispatchType.GENERAL);
-        JpaOutbox successOutbox = createOutbox("outbox-2", OutboxDispatchType.GENERAL);
+    @DisplayName("ACK를 기다리는 동안 다른 키를 발행하고 실패한 키의 뒤 행은 건너뛴다")
+    void publishPending_whenAckFails_skipsSameKeyAndContinuesOtherKey() {
+        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
+        JpaOutbox otherNext = createOutbox("d", OutboxDispatchType.GENERAL, "room-2");
+        CompletableFuture<Void> firstAck = new CompletableFuture<>();
+        givenPending(first, next, other, otherNext);
+        when(outboxPublisher.publish(first)).thenReturn(firstAck);
+        when(outboxPublisher.publish(other)).thenReturn(CompletableFuture.completedFuture(null));
+        when(outboxPublisher.publish(otherNext)).thenAnswer(invocation -> {
+            assertThat(firstAck.isDone()).isFalse();
+            assertThat(first.getStatus()).isEqualTo(OutboxStatus.PENDING);
+            assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+            verify(outboxPublisher, never()).publish(next);
+            firstAck.completeExceptionally(new RuntimeException("broker rejected A"));
+            return CompletableFuture.completedFuture(null);
+        });
 
-        when(outboxPublisherProvider.getObject())
-                .thenReturn(outboxPublisher);
+        assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> sut.publishPending(OutboxDispatchType.GENERAL, 10, 1, Duration.ZERO));
 
-        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAsc(
-                eq(OutboxDispatchType.GENERAL),
-                eq(OutboxStatus.PENDING),
-                any(Pageable.class)
-        )).thenReturn(List.of(failedOutbox, successOutbox));
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.FAILED);
+        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(next.getRetryCnt()).isZero();
+        assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(otherNext.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        verify(outboxPublisher, never()).publish(next);
 
-        doThrow(new RuntimeException("first publish failed"))
-                .when(outboxPublisher)
-                .publish(failedOutbox);
+        givenPending(next);
+        when(outboxPublisher.publish(next)).thenReturn(CompletableFuture.completedFuture(null));
+        sut.publishPending(OutboxDispatchType.GENERAL, 10, 1, Duration.ZERO);
 
-        // when
-        sut.publishPending(OutboxDispatchType.GENERAL, 10, 3);
+        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
 
-        // then
-        verify(outboxPublisher).publish(failedOutbox);
-        verify(outboxPublisher).publish(successOutbox);
+    @Test
+    @DisplayName("재시도 대기 중인 행과 같은 키의 뒤 행은 대기한다")
+    void publishPending_whenRetryIsDeferred_skipsSameKey() {
+        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
+        first.increaseRetryCnt();
+        ReflectionTestUtils.setField(first, "updatedAt", LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()));
+        givenPending(first, next, other);
+        when(outboxPublisher.publish(other)).thenReturn(CompletableFuture.completedFuture(null));
 
-        assertThat(failedOutbox.getStatus()).isEqualTo(OutboxStatus.PENDING);
-        assertThat(failedOutbox.getRetryCnt()).isEqualTo(1);
+        sut.publishPending(OutboxDispatchType.GENERAL, 10, 21, Duration.ofSeconds(30));
 
-        assertThat(successOutbox.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-        assertThat(successOutbox.getRetryCnt()).isZero();
+        verify(outboxPublisher, never()).publish(first);
+        verify(outboxPublisher, never()).publish(next);
+        assertThat(first.getRetryCnt()).isEqualTo(1);
+        assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+
+        when(clock.now()).thenReturn(NOW.plusSeconds(30));
+        givenPending(first, next);
+        when(outboxPublisher.publish(first)).thenReturn(CompletableFuture.completedFuture(null));
+        when(outboxPublisher.publish(next)).thenReturn(CompletableFuture.completedFuture(null));
+
+        sut.publishPending(OutboxDispatchType.GENERAL, 10, 21, Duration.ofSeconds(30));
+
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
 
     @Test
@@ -225,17 +272,19 @@ class OutboxServiceUnitTest {
         when(outboxPublisherProvider.getObject())
                 .thenReturn(outboxPublisher);
 
-        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAsc(
+        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 eq(OutboxDispatchType.BROADCAST),
                 eq(OutboxStatus.PENDING),
                 any(Pageable.class)
         )).thenReturn(List.of(outbox));
 
+        when(outboxPublisher.publish(outbox)).thenReturn(CompletableFuture.completedFuture(null));
+
         // when
-        sut.publishPending(OutboxDispatchType.BROADCAST, 20, 5);
+        sut.publishPending(OutboxDispatchType.BROADCAST, 20, 5, Duration.ZERO);
 
         // then
-        verify(jpaOutboxRepository).findByDispatchTypeAndStatusOrderByCreatedAtAsc(
+        verify(jpaOutboxRepository).findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 eq(OutboxDispatchType.BROADCAST),
                 eq(OutboxStatus.PENDING),
                 eq(PageRequest.of(0, 20))
@@ -246,13 +295,24 @@ class OutboxServiceUnitTest {
         assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
 
+    private void givenPending(JpaOutbox... rows) {
+        when(outboxPublisherProvider.getObject()).thenReturn(outboxPublisher);
+        when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
+                OutboxDispatchType.GENERAL, OutboxStatus.PENDING, PageRequest.of(0, 10)
+        )).thenReturn(List.of(rows));
+    }
+
     private JpaOutbox createOutbox(String id, OutboxDispatchType dispatchType) {
+        return createOutbox(id, dispatchType, "partition-" + id);
+    }
+
+    private JpaOutbox createOutbox(String id, OutboxDispatchType dispatchType, String partitionKey) {
         return JpaOutbox.ofPending(
                 id,
                 "tx-" + id,
                 "aggregate-" + id,
                 "chat-message-topic",
-                "partition-" + id,
+                partitionKey,
                 "{\"message\":\"hello\"}",
                 "ChatMessageCreatedEvent",
                 OutboxDomainType.CHAT,

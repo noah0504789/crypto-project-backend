@@ -2,6 +2,7 @@ package event;
 
 import org.example.common.dlq.adapter.out.JpaDlq;
 import org.example.outboxpoller.infra.event.KafkaEventPublisher;
+import org.example.outboxpoller.infra.event.KafkaOutboxAcknowledgements;
 import org.example.outboxpoller.infra.exception.OutboxPollerInfrastructureException;
 import org.example.common.outbox.adapter.out.JpaOutbox;
 import org.junit.jupiter.api.DisplayName;
@@ -15,6 +16,9 @@ import org.springframework.cloud.stream.function.StreamBridge;
 import org.springframework.kafka.support.KafkaHeaders;
 import org.springframework.messaging.Message;
 
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
@@ -24,6 +28,9 @@ class KafkaEventPublisherUnitTest {
 
     @Mock
     private StreamBridge streamBridge;
+
+    @Mock
+    private KafkaOutboxAcknowledgements acknowledgements;
 
     @InjectMocks
     private KafkaEventPublisher sut;
@@ -40,17 +47,19 @@ class KafkaEventPublisherUnitTest {
         when(outbox.getTransactionId()).thenReturn("tx-1");
         when(outbox.getEventType()).thenReturn("ChatMessageCreatedEvent");
 
-        when(streamBridge.send(eq("chat-outbox-out-0"), any(Message.class)))
-                .thenReturn(true);
+        CompletableFuture<Void> ack = new CompletableFuture<>();
+        when(acknowledgements.send(eq(streamBridge), eq("chat-outbox-out-0"), any(Message.class)))
+                .thenReturn(ack);
 
         ArgumentCaptor<Message<String>> messageCaptor =
                 ArgumentCaptor.forClass(Message.class);
 
         // when
-        sut.publish(outbox);
+        CompletionStage<Void> published = sut.publish(outbox);
 
         // then
-        verify(streamBridge).send(eq("chat-outbox-out-0"), messageCaptor.capture());
+        assertThat(published).isSameAs(ack);
+        verify(acknowledgements).send(eq(streamBridge), eq("chat-outbox-out-0"), messageCaptor.capture());
 
         Message<String> message = messageCaptor.getValue();
 
@@ -61,27 +70,18 @@ class KafkaEventPublisherUnitTest {
     }
 
     @Test
-    @DisplayName("JpaOutbox publish 실패 시 예외가 발생한다")
+    @DisplayName("StreamBridge가 Outbox 메시지를 수락하지 않으면 발행 실패가 된다")
     void publishOutbox_throwsExceptionWhenSendFails() {
-        // given
+        KafkaEventPublisher publisher = new KafkaEventPublisher(streamBridge, new KafkaOutboxAcknowledgements());
         JpaOutbox outbox = mock(JpaOutbox.class);
-
         when(outbox.getDestination()).thenReturn("chat-outbox-out-0");
         when(outbox.getPayload()).thenReturn("{}");
-        when(outbox.getPartitionKey()).thenReturn("room-1");
-        when(outbox.getTransactionId()).thenReturn("tx-1");
-        when(outbox.getEventType()).thenReturn("ChatMessageCreatedEvent");
+        when(streamBridge.send(eq("chat-outbox-out-0"), any(Message.class))).thenReturn(false);
 
-        when(streamBridge.send(eq("chat-outbox-out-0"), any(Message.class)))
-                .thenReturn(false);
-
-        // when & then
-        assertThatThrownBy(() -> sut.publish(outbox))
+        assertThatThrownBy(() -> publisher.publish(outbox))
                 .isInstanceOf(OutboxPollerInfrastructureException.class)
                 .hasMessageContaining("outbox publish failed")
                 .hasMessageContaining("destination=chat-outbox-out-0");
-
-        verify(streamBridge).send(eq("chat-outbox-out-0"), any(Message.class));
     }
 
     @Test

@@ -80,9 +80,9 @@ graph TB
   RB["비즈니스 write 롤백 시<br/>outbox row 도 함께 롤백"]
 
   subgraph R["폴링 (relay) — outbox-poller, 비동기"]
-    S6["6 · OutboxService.publishPending(dispatchType)<br/>PENDING 을 createdAt 오름차순 batchSize 만큼 조회"]
+    S6["6 · OutboxService.publishPending(dispatchType)<br/>PENDING 을 createdAt, id 오름차순 batchSize 만큼 조회"]
     S7["7 · EventPublisherPort.publish(outbox)<br/>→ KafkaEventPublisher"]
-    RES{"전송 결과"}
+    RES{"Kafka ACK 결과"}
     OK["outbox.markPublished()"]
     RETRY["increaseRetryCnt()"]
     EXH{"maxRetryCnt 초과"}
@@ -111,8 +111,8 @@ graph TB
 
 #### 폴링 흐름 (relay, 비동기 · outbox-poller)
 
-6. **`OutboxService.publishPending(dispatchType)`**(`@Transactional("transactionManager")`, `outbox-poller`가 스케줄 호출): `findByDispatchTypeAndStatusOrderByCreatedAtAsc(dispatchType, PENDING, batchSize)`로 오래된 것부터 조회.
-7. 각 건마다 `EventPublisherPort.publish(outbox)`(→ `KafkaEventPublisher`, outbox-poller에만 존재해 `ObjectProvider`로 지연 주입)로 Kafka 전송 후 `outbox.markPublished()`. 실패 시 `increaseRetryCnt()`, `maxRetryCnt` 초과면 `markFailed()`. 토픽은 `outbox.getDestination()`(= `aggregateType`), 발행 배치는 `dispatchType`(`GENERAL`/`BROADCAST`)으로 분리된다.
+6. **`OutboxService.publishPending(dispatchType)`**(`@Transactional("transactionManager")`, `outbox-poller`가 스케줄 호출): `createdAt, id` 오름차순으로 PENDING 배치를 조회한다.
+7. 각 건은 `EventPublisherPort.publish(outbox)`의 전송 future가 성공한 뒤 `outbox.markPublished()`로 전이한다. 실패 시 `increaseRetryCnt()`, `maxRetryCnt`에 도달하면 `markFailed()`로 전이한다. 같은 토픽·키의 다음 행은 앞 행의 ACK를 기다리고, 서로 다른 키는 병렬로 전송한다. 토픽은 `outbox.getDestination()`(= `aggregateType`), 발행 배치는 `dispatchType`(`GENERAL`/`BROADCAST`)으로 분리된다.
 
 #### 이벤트/엔티티 구성
 

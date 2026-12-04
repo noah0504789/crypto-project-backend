@@ -8,6 +8,10 @@ api-path:
     stop: /stop
 
 spring:
+  task:
+    scheduling:
+      pool:
+        size: 3
   sql:
     init:
       mode: always
@@ -26,6 +30,11 @@ spring:
   cloud:
     stream:
       default-binder: kafka
+      kafka:
+        default:
+          producer:
+            configuration:
+              linger.ms: 0
 #      kafka:
 #        binder:
 #          transaction:
@@ -37,12 +46,14 @@ poller:
       enabled: true
       fixed-delay-ms: 5000
       batch-size: 1000
-      max-retry-cnt: 3
+      max-retry-cnt: 21
+      retry-delay-ms: 30000
     broadcast:
       enabled: true
       fixed-delay-ms: 300
       batch-size: 1000
-      max-retry-cnt: 3
+      max-retry-cnt: 21
+      retry-delay-ms: 30000
   dlq:
     enabled: false
     fixed-delay-ms: 10000
