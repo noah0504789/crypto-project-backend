@@ -1,5 +1,8 @@
 package org.example.arch;
 
+import static com.tngtech.archunit.base.DescribedPredicate.not;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAnyPackage;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +20,11 @@ import java.util.stream.Stream;
 
 @AnalyzeClasses(packages = "org.example.arch")
 class PackageArchitectureTest {
+
+    private static final List<String> ADAPTER_IN_APPLICATION_SERVICE_EXEMPTIONS =
+            List.of(
+                    "oauth2-authorization-server/oauth2-authorization-server-adapter-in",
+                    "oauth2-client/oauth2-client-adapter-in");
 
     private static final List<ServiceBoundary> SERVICE_BOUNDARIES =
             List.of(
@@ -166,6 +174,31 @@ class PackageArchitectureTest {
                                 "jakarta.persistence..");
 
         checkAllowingEmpty(rule, importMainClasses(moduleDirectoriesEndingWith("-application")));
+    }
+
+    @ArchTest
+    static void adapter_in_modules_must_not_depend_on_application_services(JavaClasses ignored) {
+        ArchRule rule =
+                noClasses()
+                        .should()
+                        .dependOnClassesThat(
+                                resideInAPackage("..application.service..")
+                                        .and(
+                                                not(
+                                                        resideInAnyPackage(
+                                                                "..application.service.command..",
+                                                                "..application.service.query..",
+                                                                "..application.service.result.."))));
+
+        List<String> adapterInModules =
+                moduleDirectoriesEndingWith("-adapter-in").stream()
+                        .filter(
+                                directory ->
+                                        !ADAPTER_IN_APPLICATION_SERVICE_EXEMPTIONS.contains(
+                                                directory))
+                        .toList();
+
+        checkAllowingEmpty(rule, importMainClasses(adapterInModules));
     }
 
     @ArchTest
