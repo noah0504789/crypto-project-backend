@@ -3,6 +3,7 @@ package org.example.common.dlq.application.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.exception.DlqNotFoundException;
+import org.example.common.dlq.application.port.in.DlqRecordUseCase;
 import org.example.common.dlq.domain.DlqStatus;
 import org.example.common.dlq.adapter.out.JpaDlqRepository;
 import org.example.common.dlq.adapter.out.JpaDlq;
@@ -17,7 +18,7 @@ import java.util.List;
 @Slf4j
 @Component
 @RequiredArgsConstructor
-public class DlqService {
+public class DlqService implements DlqRecordUseCase {
 
     private final ObjectProvider<EventPublisherPort> eventPublisherProvider;
     private final JpaDlqRepository jpaDlqRepository;
@@ -32,6 +33,7 @@ public class DlqService {
         jpaDlqRepository.saveAll(dlqList);
     }
 
+    @Override
     @Transactional("transactionManager")
     public void complete(String id) {
         JpaDlq dlq = jpaDlqRepository.findById(id)
@@ -40,6 +42,7 @@ public class DlqService {
         dlq.markCompleted();
     }
 
+    @Override
     @Transactional("transactionManager")
     public void fail(String id, String errorMessage) {
         JpaDlq dlq = jpaDlqRepository.findById(id)

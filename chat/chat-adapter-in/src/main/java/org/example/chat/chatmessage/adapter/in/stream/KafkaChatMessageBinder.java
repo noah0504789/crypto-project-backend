@@ -8,7 +8,7 @@ import org.example.chat.chatmessage.application.port.out.ChatMessageMetricsPort;
 import org.example.common.event.HandleableEvent;
 import org.example.common.event.RecoverableEvent;
 import org.example.common.enums.KafkaHeaderKey;
-import org.example.common.dlq.application.service.DlqService;
+import org.example.common.dlq.application.port.in.DlqRecordUseCase;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.Message;
@@ -40,7 +40,7 @@ public class KafkaChatMessageBinder {
     }
 
     @Bean
-    public Consumer<Message<RecoverableEvent<ChatMessageDlqHandler>>> chatMessageDlqEventConsumer(ChatMessageDlqHandler handler, DlqService dlqService) {
+    public Consumer<Message<RecoverableEvent<ChatMessageDlqHandler>>> chatMessageDlqEventConsumer(ChatMessageDlqHandler handler, DlqRecordUseCase dlqRecord) {
         return message -> {
             MessageHeaders headers = message.getHeaders();
             String dlqId = headers.get(KafkaHeaderKey.DLQ_ID.value())+"";
@@ -51,13 +51,13 @@ public class KafkaChatMessageBinder {
             try {
                 event.handle(handler);
             } catch (RuntimeException e) {
-                dlqService.fail(dlqId, e.getMessage());
+                dlqRecord.fail(dlqId, e.getMessage());
 
                 log.error("[dlq] handling failed. dlqId={}, txId={}", dlqId, txId, e);
                 return;
             }
 
-            dlqService.complete(dlqId);
+            dlqRecord.complete(dlqId);
 
             log.debug("[dlq] mark completed. dlqId={}, txId={}", dlqId, txId);
         };

@@ -2,7 +2,7 @@ package org.example.chat.chatroom.adapter.in.stream;
 
 import org.example.chat.chatroom.application.port.in.ChatRoomDlqHandler;
 import org.example.chat.chatroom.application.port.in.ChatRoomEventHandler;
-import org.example.common.dlq.application.service.DlqService;
+import org.example.common.dlq.application.port.in.DlqRecordUseCase;
 import org.example.common.enums.KafkaHeaderKey;
 import org.example.common.event.HandleableEvent;
 import org.example.common.event.RecoverableEvent;
@@ -31,7 +31,7 @@ class KafkaChatRoomBinderUnitTest {
     private ChatRoomDlqHandler chatRoomDlqHandler;
 
     @Mock
-    private DlqService dlqService;
+    private DlqRecordUseCase dlqRecord;
 
     @InjectMocks
     private KafkaChatRoomBinder sut;
@@ -78,7 +78,7 @@ class KafkaChatRoomBinderUnitTest {
             RecoverableEvent<ChatRoomDlqHandler> event = mock(RecoverableEvent.class);
 
             Consumer<Message<RecoverableEvent<ChatRoomDlqHandler>>> consumer =
-                    sut.chatRoomDlqEventConsumer(chatRoomDlqHandler, dlqService);
+                    sut.chatRoomDlqEventConsumer(chatRoomDlqHandler, dlqRecord);
 
             Message<RecoverableEvent<ChatRoomDlqHandler>> message = MessageBuilder
                     .withPayload(event)
@@ -90,12 +90,12 @@ class KafkaChatRoomBinderUnitTest {
             consumer.accept(message);
 
             // then
-            InOrder inOrder = inOrder(event, dlqService);
+            InOrder inOrder = inOrder(event, dlqRecord);
 
             inOrder.verify(event).handle(chatRoomDlqHandler);
-            inOrder.verify(dlqService).complete(dlqId);
+            inOrder.verify(dlqRecord).complete(dlqId);
 
-            verify(dlqService, never()).fail(anyString(), anyString());
+            verify(dlqRecord, never()).fail(anyString(), anyString());
         }
 
         @Test
@@ -112,7 +112,7 @@ class KafkaChatRoomBinderUnitTest {
                     .handle(chatRoomDlqHandler);
 
             Consumer<Message<RecoverableEvent<ChatRoomDlqHandler>>> consumer =
-                    sut.chatRoomDlqEventConsumer(chatRoomDlqHandler, dlqService);
+                    sut.chatRoomDlqEventConsumer(chatRoomDlqHandler, dlqRecord);
 
             Message<RecoverableEvent<ChatRoomDlqHandler>> message = MessageBuilder
                     .withPayload(event)
@@ -125,8 +125,8 @@ class KafkaChatRoomBinderUnitTest {
 
             // then
             verify(event).handle(chatRoomDlqHandler);
-            verify(dlqService).fail(dlqId, "recover failed");
-            verify(dlqService, never()).complete(anyString());
+            verify(dlqRecord).fail(dlqId, "recover failed");
+            verify(dlqRecord, never()).complete(anyString());
         }
     }
 }

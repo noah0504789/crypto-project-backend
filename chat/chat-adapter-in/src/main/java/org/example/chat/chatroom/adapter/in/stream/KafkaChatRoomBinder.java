@@ -3,7 +3,7 @@ package org.example.chat.chatroom.adapter.in.stream;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatroom.application.port.in.ChatRoomDlqHandler;
 import org.example.chat.chatroom.application.port.in.ChatRoomEventHandler;
-import org.example.common.dlq.application.service.DlqService;
+import org.example.common.dlq.application.port.in.DlqRecordUseCase;
 import org.example.common.enums.KafkaHeaderKey;
 import org.example.common.event.HandleableEvent;
 import org.example.common.event.RecoverableEvent;
@@ -24,7 +24,7 @@ public class KafkaChatRoomBinder {
     }
 
     @Bean
-    public Consumer<Message<RecoverableEvent<ChatRoomDlqHandler>>> chatRoomDlqEventConsumer(ChatRoomDlqHandler handler, DlqService dlqService) {
+    public Consumer<Message<RecoverableEvent<ChatRoomDlqHandler>>> chatRoomDlqEventConsumer(ChatRoomDlqHandler handler, DlqRecordUseCase dlqRecord) {
         return message -> {
             MessageHeaders headers = message.getHeaders();
             String dlqId = headers.get(KafkaHeaderKey.DLQ_ID.value())+"";
@@ -35,13 +35,13 @@ public class KafkaChatRoomBinder {
             try {
                 event.handle(handler);
             } catch (RuntimeException e) {
-                dlqService.fail(dlqId, e.getMessage());
+                dlqRecord.fail(dlqId, e.getMessage());
 
                 log.error("[dlq] handling failed. dlqId={}, txId={}", dlqId, txId, e);
                 return;
             }
 
-            dlqService.complete(dlqId);
+            dlqRecord.complete(dlqId);
 
             log.debug("[dlq] mark completed. dlqId={}, txId={}", dlqId, txId);
         };
