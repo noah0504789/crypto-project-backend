@@ -190,7 +190,6 @@ SUBSCRIBE /topic/chat/{roomId}
 | `common-outbox` `OutboxEventListListener` | 직렬화·DB 저장 실패 | 로그 | **이벤트 유실**. Outbox에 안 들어가면 재발행 경로가 없다 |
 | `common-outbox` `DlqEventListListener` | DLQ 적재 실패 | 로그 | 마지막 안전망이 뚫린다 |
 | `chat-application` `ChatMessageEventService` · `ChatRoomEventService` | 보상(recover) 실패 | 로그 | 캐시-우선 쓰기의 정합성 복구가 실패한 상태로 남는다 |
-| `chat-adapter-in` `GrpcChatMessageExceptionAdvice` | 보상 실패 | 로그 | 위와 같음 |
 | `websocket-gateway` `Stomp*Adapter` 3종 | STOMP 푸시 실패 | 로그 | 사용자가 알림·메시지를 못 받는데 서버는 정상으로 보인다 |
 
 착수 시: 각 지점에 카운터를 먼저 심고(이름 규약 필요), 그 다음 룰·채널을 정한다. 카운터 없이 룰부터 만들 수 없다.

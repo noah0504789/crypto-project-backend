@@ -13,6 +13,7 @@ contract · client · common 은 계약/공통
 - domain은 프레임워크 비의존(코어만). `chat/chat-domain/build.gradle` 참고.
 - application은 domain(api) + contract + 인프라 common에 의존. Infrastructure 구현체에 직접 의존하지 않는다.
 - adapter는 application에 의존(domain은 전이 노출).
+- adapter-in은 application 구현(`..application.service..`)이 아니라 인바운드 포트(`port/in`)를 받는다. 입출력 모델(`service.command`·`query`·`result`)은 허용. `PackageArchitectureTest`가 강제한다(oauth2 두 모듈은 T25 전까지 예외).
 - domain 객체가 외부 시스템(Repository/Kafka/Redis/gRPC)을 직접 호출하지 않는다.
 - 계층 강제는 convention plugin이 아니라 `project(...)` 의존과 `common:common-arch-test`(ArchUnit)로 이루어진다. 아키텍처 변경 시 `:common:common-arch-test:test`를 실행한다.
 
