@@ -118,7 +118,6 @@ graph TB
 - **긴 TTL(7일) + LFU 축출**: master 는 불변이라 TTL 은 "만료 방어"가 아니라 **콜드 항목 상한(안전망)** 역할이다. 실제 교체는 Redis 서버 **`maxmemory-policy`(권장 `volatile-lfu`)** 축출이 담당 — 자주 조회되는 master 만 상주하고 안 쓰이는 것은 자동 제거된다. 키 카디널리티가 크므로(알림당 1키) LFU 축출이 없으면 메모리가 무한 증가할 수 있어 **서버 정책 설정이 전제**다(→ 아래 서버 설정, [`../../TODO.md`](../../TODO.md) 5.1).
 - **cache stampede**: 불변 + 싼 조회(Mongo `_id in`) + 선적재 + 긴 TTL 이라 miss 자체가 드물고, 겹쳐도 **재조회 결과가 동일**(불변)하고 싸서 무해하다. 따라서 PER·분산락 같은 별도 장치를 쓰지 않는다. 훗날 특정 hot 키의 콜드 miss 폭풍이 실측되면 `SingleFlight`(in-process 중복 제거)를 reload 경로에 좁게 얹는다.
 - master 는 불변(생성만, soft-delete 커맨드 없음)이라 `NotificationCachePort.invalidate`(Lua `invalidateNotification`)는 대응만 제공하고 현재 호출부 없음(대기).
-- 포트의 `listLatestInboxItems`/`listInboxItemsBefore`(본문까지 조인한 기존 메서드)는 남아 있으나 조회 경로에서는 더 이상 쓰지 않는다.
 - 읽음(`markAsRead`): `notificationId + receiverId + read=false` 조건 `updateFirst`로 `read=true, readAt` 설정. `modifiedCount>0`이면 성공. **recipient 상태만 바꾸므로 master 캐시와 무관**.
 - 저장: `save`(notification 단건) + `saveRecipients`(recipient `BulkOperations.UNORDERED`, `BATCH_SIZE=1000`).
 

@@ -6,7 +6,7 @@ import org.springframework.data.mongodb.repository.MongoRepository;
 import java.util.List;
 import java.util.Set;
 
-public interface MongoNotificationRepository extends MongoRepository<MongoNotification, ObjectId>, MongoNotificationRepositoryCustom {
+public interface MongoNotificationRepository extends MongoRepository<MongoNotification, ObjectId> {
 
     List<MongoNotification> findByIdInAndDeletedFalse(Set<ObjectId> ids);
 }

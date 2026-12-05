@@ -5,13 +5,11 @@ import org.bson.types.ObjectId;
 import org.example.common.time.Clock;
 import org.example.notification.application.port.out.NotificationPersistencePort;
 import org.example.notification.domain.model.Notification;
-import org.example.notification.application.service.result.NotificationInboxItem;
 import org.example.notification.domain.model.NotificationRecipient;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
 import java.util.*;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Repository
@@ -42,42 +40,6 @@ public class MongoNotificationAdapter implements NotificationPersistencePort {
                 .toList();
 
         notificationRecipientRepository.saveAllBulk(documents);
-    }
-
-    @Override
-    public List<NotificationInboxItem> listLatestInboxItems(UUID receiverId, int limit) {
-        if (receiverId == null || limit <= 0) {
-            return List.of();
-        }
-
-        List<MongoNotificationRecipient> recipients = notificationRecipientRepository.listLatest(receiverId, limit);
-
-        return findInboxItemsByRecipientsFromPrimary(recipients);
-    }
-
-    @Override
-    public List<NotificationInboxItem> listInboxItemsBefore(
-            UUID receiverId,
-            String lastRecipientId,
-            Long lastDeliveredAtMs,
-            int limit
-    ) {
-        if (receiverId == null
-                || lastRecipientId == null
-                || lastRecipientId.isBlank()
-                || !ObjectId.isValid(lastRecipientId)
-                || lastDeliveredAtMs == null
-                || limit <= 0
-        ) {
-            return List.of();
-        }
-
-        ObjectId lastRecipientObjectId = new ObjectId(lastRecipientId);
-        Instant lastDeliveredAt = Instant.ofEpochMilli(lastDeliveredAtMs);
-
-        List<MongoNotificationRecipient> recipients = notificationRecipientRepository.listHistoricalBefore(receiverId, lastRecipientObjectId, lastDeliveredAt, limit);
-
-        return findInboxItemsByRecipientsFromSecondary(recipients);
     }
 
     @Override
@@ -159,59 +121,5 @@ public class MongoNotificationAdapter implements NotificationPersistencePort {
         return mongoRecipients.stream()
                 .map(MongoNotificationRecipient::toDomain)
                 .toList();
-    }
-
-    private List<NotificationInboxItem> findInboxItemsByRecipientsFromPrimary(List<MongoNotificationRecipient> mongoRecipients) {
-        return findInboxItemsByRecipients(mongoRecipients, notificationRepository::findByIdInAndDeletedFalse);
-    }
-
-    private List<NotificationInboxItem> findInboxItemsByRecipientsFromSecondary(List<MongoNotificationRecipient> mongoRecipients) {
-        return findInboxItemsByRecipients(mongoRecipients, notificationRepository::findByIdInAndDeletedFalseFromSecondary);
-    }
-
-    private List<NotificationInboxItem> findInboxItemsByRecipients(
-            List<MongoNotificationRecipient> mongoRecipients,
-            Function<Set<ObjectId>,
-            List<MongoNotification>> notificationFinder
-    ) {
-        if (mongoRecipients == null || mongoRecipients.isEmpty()) {
-            return List.of();
-        }
-
-        Set<ObjectId> notificationIds = mongoRecipients.stream()
-                .map(MongoNotificationRecipient::getNotificationId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-
-        if (notificationIds.isEmpty()) {
-            return List.of();
-        }
-
-        List<NotificationRecipient> recipients = mongoRecipients.stream()
-                .map(MongoNotificationRecipient::toDomain)
-                .toList();
-
-        Map<String, Notification> notificationMap = notificationFinder.apply(notificationIds)
-                .stream()
-                .map(MongoNotification::toDomain)
-                .collect(Collectors.toMap(
-                        Notification::getId,
-                        Function.identity()
-                ));
-
-        return recipients.stream()
-                .map(recipient -> toInboxItem(recipient, notificationMap))
-                .filter(Objects::nonNull)
-                .toList();
-    }
-
-    private NotificationInboxItem toInboxItem(NotificationRecipient recipient, Map<String, Notification> notificationMap) {
-        Notification notification = notificationMap.get(recipient.getNotificationId());
-
-        if (notification == null) {
-            return null;
-        }
-
-        return NotificationInboxItem.of(notification, recipient);
     }
 }
