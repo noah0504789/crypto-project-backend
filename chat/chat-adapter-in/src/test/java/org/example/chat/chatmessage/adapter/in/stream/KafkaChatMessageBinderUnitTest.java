@@ -7,7 +7,7 @@ import org.example.chat.chatmessage.application.event.ChatMessagePersistEvent;
 import org.example.common.enums.KafkaHeaderKey;
 import org.example.common.event.HandleableEvent;
 import org.example.common.event.RecoverableEvent;
-import org.example.common.dlq.application.service.DlqService;
+import org.example.common.dlq.application.port.in.DlqRecordUseCase;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -33,7 +33,7 @@ class KafkaChatMessageBinderUnitTest {
     private ChatMessageDlqHandler chatMessageDlqHandler;
 
     @Mock
-    private DlqService dlqService;
+    private DlqRecordUseCase dlqRecord;
 
     @Mock
     private ChatMessageMetricsPort metrics;
@@ -94,7 +94,7 @@ class KafkaChatMessageBinderUnitTest {
             RecoverableEvent<ChatMessageDlqHandler> event = mock(RecoverableEvent.class);
 
             Consumer<Message<RecoverableEvent<ChatMessageDlqHandler>>> consumer =
-                    sut.chatMessageDlqEventConsumer(chatMessageDlqHandler, dlqService);
+                    sut.chatMessageDlqEventConsumer(chatMessageDlqHandler, dlqRecord);
 
             Message<RecoverableEvent<ChatMessageDlqHandler>> message = MessageBuilder
                     .withPayload(event)
@@ -106,12 +106,12 @@ class KafkaChatMessageBinderUnitTest {
             consumer.accept(message);
 
             // then
-            InOrder inOrder = inOrder(event, dlqService);
+            InOrder inOrder = inOrder(event, dlqRecord);
 
             inOrder.verify(event).handle(chatMessageDlqHandler);
-            inOrder.verify(dlqService).complete(dlqId);
+            inOrder.verify(dlqRecord).complete(dlqId);
 
-            verify(dlqService, never()).fail(anyString(), anyString());
+            verify(dlqRecord, never()).fail(anyString(), anyString());
         }
 
         @Test
@@ -128,7 +128,7 @@ class KafkaChatMessageBinderUnitTest {
                     .handle(chatMessageDlqHandler);
 
             Consumer<Message<RecoverableEvent<ChatMessageDlqHandler>>> consumer =
-                    sut.chatMessageDlqEventConsumer(chatMessageDlqHandler, dlqService);
+                    sut.chatMessageDlqEventConsumer(chatMessageDlqHandler, dlqRecord);
 
             Message<RecoverableEvent<ChatMessageDlqHandler>> message = MessageBuilder
                     .withPayload(event)
@@ -141,8 +141,8 @@ class KafkaChatMessageBinderUnitTest {
 
             // then
             verify(event).handle(chatMessageDlqHandler);
-            verify(dlqService).fail(dlqId, "recover failed");
-            verify(dlqService, never()).complete(anyString());
+            verify(dlqRecord).fail(dlqId, "recover failed");
+            verify(dlqRecord, never()).complete(anyString());
         }
     }
 }
