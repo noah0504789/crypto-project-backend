@@ -48,7 +48,7 @@ public class GrpcChatMessageService extends ChatMessageServiceGrpc.ChatMessageSe
         if (Context.current().isCancelled()) {
             log.warn("[grpc] request cancelled: phase={}", phase);
 
-            throw new ChatMessageGrpcCancelledException(null, "client cancelled or deadline exceeded: " + phase);
+            throw new ChatMessageGrpcCancelledException("client cancelled or deadline exceeded: " + phase);
         }
     }
 }

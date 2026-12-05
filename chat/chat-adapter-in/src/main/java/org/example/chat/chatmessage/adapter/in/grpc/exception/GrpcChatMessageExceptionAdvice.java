@@ -2,23 +2,16 @@ package org.example.chat.chatmessage.adapter.in.grpc.exception;
 
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import net.devh.boot.grpc.server.advice.GrpcAdvice;
 import net.devh.boot.grpc.server.advice.GrpcExceptionHandler;
-import org.example.chat.chatmessage.application.service.ChatMessageCommandService;
-import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
-import org.example.chat.chatmessage.application.exception.ChatMessageCacheException;
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
 import org.example.common.grpc.exception.AbstractGrpcExceptionAdvice;
 
 @Slf4j
 @GrpcAdvice
-@RequiredArgsConstructor
 public class GrpcChatMessageExceptionAdvice extends AbstractGrpcExceptionAdvice {
-
-    private final ChatMessageCommandService chatMessageCommandService;
 
     @GrpcExceptionHandler(ChatRoomNotFoundException.class)
     public StatusRuntimeException handleChatRoomNotFound(ChatRoomNotFoundException e) {
@@ -30,8 +23,6 @@ public class GrpcChatMessageExceptionAdvice extends AbstractGrpcExceptionAdvice 
 
     @GrpcExceptionHandler(ChatMessageGrpcCancelledException.class)
     public StatusRuntimeException handleCancelled(ChatMessageGrpcCancelledException e) {
-        compensateIfNeeded(e);
-
         log.warn("[grpc] CANCELLED: {}", e.getMessage(), e);
 
         return Status.CANCELLED
@@ -51,54 +42,5 @@ public class GrpcChatMessageExceptionAdvice extends AbstractGrpcExceptionAdvice 
         return Status.INTERNAL
                 .withDescription("chat message event publish failed")
                 .asRuntimeException();
-    }
-
-    @GrpcExceptionHandler(ChatMessageCacheException.class)
-    public StatusRuntimeException handleCache(ChatMessageCacheException e) {
-        compensateIfNeeded(e.getRollbackTarget());
-
-        log.error("[grpc] INTERNAL(cache): {}", e.getMessage(), e);
-
-        return Status.INTERNAL
-                .withDescription("chat message cache save failed")
-                .asRuntimeException();
-    }
-
-    @GrpcExceptionHandler(ChatMessageResourceExhaustedException.class)
-    public StatusRuntimeException handleResourceExhausted(ChatMessageResourceExhaustedException e) {
-        log.warn("[grpc] RESOURCE_EXHAUSTED: {}", e.getMessage(), e);
-
-        return Status.RESOURCE_EXHAUSTED
-                .withDescription("chat message save rejected due to db resource exhaustion")
-                .asRuntimeException();
-    }
-
-    private void compensateIfNeeded(ChatMessageGrpcException e) {
-        if (!e.requiresRollback()) {
-            return;
-        }
-
-        compensateIfNeeded(e.getRollbackTarget());
-    }
-
-    private void compensateIfNeeded(ChatMessage rollbackTarget) {
-        if (rollbackTarget == null) {
-            return;
-        }
-
-        try {
-            chatMessageCommandService.hardDelete(
-                    rollbackTarget.getId(),
-                    rollbackTarget.getRoomId()
-            );
-        } catch (Exception compensationEx) {
-            log.error(
-                    "[grpc] save compensation failed: chatMessageId={}, roomId={}, error={}",
-                    rollbackTarget.getId(),
-                    rollbackTarget.getRoomId(),
-                    compensationEx.getMessage(),
-                    compensationEx
-            );
-        }
     }
 }
