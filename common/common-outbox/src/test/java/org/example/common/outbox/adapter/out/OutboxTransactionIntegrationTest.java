@@ -150,6 +150,11 @@ class OutboxTransactionIntegrationTest {
             return OutboxDomainType.MARKET;
         }
 
+        @Override
+        public String getMessageType() {
+            return "test.event.v1";
+        }
+
         public String getDetail() {
             return "business record created";
         }
