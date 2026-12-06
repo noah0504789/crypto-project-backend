@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import org.example.apigateway.config.ReactiveSecurityConfig;
 import org.example.apigateway.config.TestDownstreamServerConfig;
 import org.example.apigateway.config.TestGatewayCorsConfig;
@@ -38,6 +39,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.reactive.server.WebTestClient;
 import reactor.core.publisher.Mono;
@@ -69,27 +71,73 @@ class GrpcBlacklistDeadlineE2ETest {
     @Autowired
     private TestDownstreamServerConfig.TestDownstreamServers downstreamServers;
 
+    @Autowired
+    private Server delayedBlacklistServer;
+
     @BeforeEach
     void setUp() {
         downstreamServers.reset();
     }
 
     @Test
-    @DisplayName("blacklist gRPC 응답이 deadline을 넘으면 보호 경로를 500으로 차단한다")
+    @DisplayName("blacklist gRPC 응답이 deadline을 넘으면 보호 경로를 503으로 차단한다")
     void protectedRoute_shouldFailClosed_whenBlacklistGrpcDeadlineExceeded() {
         webTestClient.get()
                 .uri("/user/me/profile")
                 .headers(headers -> headers.setBearerAuth("user-token"))
                 .exchange()
-                .expectStatus().is5xxServerError();
+                .expectStatus().isEqualTo(503)
+                .expectHeader().doesNotExist("WWW-Authenticate");
 
         assertThat(downstreamServers.userRequestCount()).isZero();
+    }
+
+    @Test
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    @DisplayName("blacklist gRPC 서버가 내려가면 보호 경로를 503으로 차단한다")
+    void protectedRoute_shouldFailClosed_whenBlacklistGrpcServerIsDown() throws InterruptedException {
+        delayedBlacklistServer.shutdownNow();
+        assertThat(delayedBlacklistServer.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+
+        webTestClient.get()
+                .uri("/user/me/profile")
+                .headers(headers -> headers.setBearerAuth("user-token"))
+                .exchange()
+                .expectStatus().isEqualTo(503)
+                .expectHeader().doesNotExist("WWW-Authenticate");
+
+        assertThat(downstreamServers.userRequestCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("blacklist에 있는 토큰은 401로 차단한다")
+    void protectedRoute_shouldRejectBlacklistedToken() {
+        webTestClient.get()
+                .uri("/user/me/profile")
+                .headers(headers -> headers.setBearerAuth("blacklisted-token"))
+                .exchange()
+                .expectStatus().isUnauthorized()
+                .expectHeader().valueEquals("WWW-Authenticate", "Bearer");
+
+        assertThat(downstreamServers.userRequestCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("blacklist에 없는 정상 토큰은 다운스트림으로 전달한다")
+    void protectedRoute_shouldForwardValidToken() {
+        webTestClient.get()
+                .uri("/user/me/profile")
+                .headers(headers -> headers.setBearerAuth("valid-token"))
+                .exchange()
+                .expectStatus().isOk();
+
+        assertThat(downstreamServers.userRequestCount()).isEqualTo(1);
     }
 
     @TestConfiguration
     static class DelayedBlacklistGrpcConfig {
 
-        private static final Duration DEADLINE = Duration.ofMillis(200);
+        private static final Duration DEADLINE = Duration.ofMillis(500);
 
         @Bean(destroyMethod = "shutdownNow")
         Server delayedBlacklistServer() throws IOException {
@@ -97,6 +145,10 @@ class GrpcBlacklistDeadlineE2ETest {
                     .addService(new BlacklistTokenServiceGrpc.BlacklistTokenServiceImplBase() {
                         @Override
                         public void exists(GrpcExistsBlacklistTokenRequest request, StreamObserver<BoolValue> responseObserver) {
+                            if (!request.getAccessToken().equals("user-token")) {
+                                responseObserver.onNext(BoolValue.of(request.getAccessToken().equals("blacklisted-token")));
+                                responseObserver.onCompleted();
+                            }
                         }
                     })
                     .build()
@@ -105,7 +157,7 @@ class GrpcBlacklistDeadlineE2ETest {
 
         @Bean(destroyMethod = "shutdownNow")
         ManagedChannel delayedBlacklistChannel(Server delayedBlacklistServer) {
-            return ManagedChannelBuilder.forAddress("localhost", delayedBlacklistServer.getPort())
+            return ManagedChannelBuilder.forTarget("dns:///127.0.0.1:" + delayedBlacklistServer.getPort())
                     .usePlaintext()
                     .build();
         }
