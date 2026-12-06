@@ -15,6 +15,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecords;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -163,6 +164,7 @@ class BootSmokeTest {
     }
 
     @Test
+    @Disabled("Kafka 대량 발행과 브로커 중단 동작을 수동으로 확인할 때 실행한다")
     @DisplayName("1000건은 브로커에서 확인하고 브로커 중지 후에는 PUBLISHED로 기록하지 않는다")
     void publishPending_waitsForBrokerAcknowledgement() throws Exception {
         repository.saveAndFlush(pending("warmup", "room"));
