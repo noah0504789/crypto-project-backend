@@ -1,6 +1,12 @@
 package chatroom.adapter.out;
 
 import config.TestRedisConfig;
+import org.example.chat.cache.application.port.out.CacheRepairPort;
+import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
+import org.example.chat.chatroom.application.properties.MyChatRoomProperties;
+import org.example.chat.chatroom.application.service.ChatRoomQueryRepairService;
+import org.example.chat.chatroom.application.service.ChatRoomQueryService;
+import org.example.chat.chatroom.application.service.query.ListPopularChatRoomsQuery;
 import org.example.chat.chatroom.adapter.out.cache.RedisChatRoomAdapter;
 import org.example.chat.chatroom.application.service.result.ChatRoomCacheLookupResult;
 import org.example.chat.chatroom.domain.model.ChatRoom;
@@ -23,12 +29,21 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.test.context.ContextConfiguration;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.example.common.enums.RedisKey.CHAT_MESSAGE_INFO;
 import static org.example.common.enums.RedisKey.CHAT_ROOM_INFO;
+import static org.example.common.enums.RedisKey.CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX;
 import static org.example.common.enums.RedisKey.CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 @DataRedisTest(properties = "spring.data.redis.repositories.enabled=false")
 @ContextConfiguration(
@@ -94,11 +109,35 @@ class RedisChatRoomFailOpenIntegrationTest {
     }
 
     @Test
-    @DisplayName("목록 인덱스 조회 실패는 바깥 AOP의 기존 반환값을 유지한다")
-    void listPopularRooms_shouldPreserveAspectDefaultWhenIndexLookupFails() {
+    @DisplayName("목록 인덱스를 읽을 수 없으면 인덱스 없음으로 반환한다")
+    void roomLists_shouldReturnNoIndexWhenIndexLookupFails() {
+        String memberId = "member-1";
         replaceWithString(CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(CATEGORY.name()));
+        replaceWithString(CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(memberId));
 
-        assertThat(adapter.listPopularRooms(CATEGORY, 10)).isNull();
+        assertThat(adapter.listPopularRooms(CATEGORY, 10).hasNoIndex()).isTrue();
+        assertThat(adapter.listPopularRoomsAfter(CATEGORY, FIRST_ROOM, 2L, 10).hasNoIndex()).isTrue();
+        assertThat(adapter.listLatestActiveRooms(memberId, 10).hasNoIndex()).isTrue();
+        assertThat(adapter.listActiveRoomsBefore(memberId, FIRST_ROOM, 2L, 10).hasNoIndex()).isTrue();
+    }
+
+    @Test
+    @DisplayName("인기 방 인덱스 조회에 실패해도 조회 서비스는 DB 결과를 반환한다")
+    void queryService_shouldReturnDatabaseRoomsWhenIndexLookupFails() {
+        replaceWithString(CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(CATEGORY.name()));
+        ChatRoom room = ChatRoom.create(FIRST_ROOM, "host", "방", "설명", CATEGORY, CREATED_AT);
+        ChatRoomPersistencePort persistence = mock(ChatRoomPersistencePort.class);
+        when(persistence.listPopularRooms(CATEGORY, 10)).thenReturn(List.of(room));
+        CacheRepairPort cacheRepair = mock(CacheRepairPort.class);
+        when(cacheRepair.repair(anyString(), any()))
+                .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get());
+        ChatRoomQueryRepairService repair = new ChatRoomQueryRepairService(
+                adapter, persistence, mock(MyChatRoomProperties.class), cacheRepair);
+        ChatRoomQueryService query = new ChatRoomQueryService(adapter, persistence, repair);
+
+        assertThat(query.listPopularRooms(ListPopularChatRoomsQuery.firstPage(CATEGORY, 10)))
+                .containsExactly(room);
+        verify(persistence).listPopularRooms(CATEGORY, 10);
     }
 
     private void saveRoom(String id) {
