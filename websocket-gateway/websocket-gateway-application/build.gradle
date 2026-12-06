@@ -5,4 +5,5 @@ plugins {
 dependencies {
     implementation project(':common:common-grpc-client')
     implementation project(':notification:notification-contract')
+    implementation(libs.slf4j.api)
 }

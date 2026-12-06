@@ -3,12 +3,10 @@ plugins {
 }
 
 dependencies {
-    api project(':common:common-jpa')
-    api project(':common:common-exception')
-    api project(':common:common-event')
-    api project(':common:common-util')
-    api(libs.jackson.annotations)
+    api project(':common:common-outbox-core')
 
+    implementation project(':common:common-jpa')
+    implementation project(':common:common-event')
     implementation project(':common:common-time')
     implementation(libs.jackson.databind)
 

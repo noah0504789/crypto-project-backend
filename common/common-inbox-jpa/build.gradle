@@ -1,0 +1,12 @@
+plugins {
+    id 'crypto-common-library'
+}
+
+dependencies {
+    api project(':common:common-inbox-core')
+
+    implementation project(':common:common-jpa')
+
+    testImplementation project(':common:common-test')
+    testImplementation project(':common:common-outbox-jpa')
+}
