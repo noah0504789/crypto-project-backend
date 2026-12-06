@@ -2,6 +2,7 @@ package org.example.market.alert.application.service;
 
 import lombok.RequiredArgsConstructor;
 import org.example.market.alert.application.port.in.PriceAlertSettingCommandUseCase;
+import org.example.common.time.Clock;
 import org.example.market.alert.application.port.out.PriceAlertSettingPersistencePort;
 import org.example.market.alert.application.service.command.ChangePriceAlertSettingsCommand;
 import org.example.market.alert.application.service.command.ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand;
@@ -25,6 +26,8 @@ import java.util.stream.Collectors;
 public class PriceAlertSettingCommandService implements PriceAlertSettingCommandUseCase {
 
     private final PriceAlertSettingPersistencePort priceAlertSettingPersistencePort;
+
+    private final Clock clock;
 
     @Override
     @Transactional
@@ -67,7 +70,7 @@ public class PriceAlertSettingCommandService implements PriceAlertSettingCommand
         Map<String, Long> enabledMarkets = priceAlertSettingPersistencePort.findEnabledMarketIdsByCodes(codes);
         Map<String, PriceAlertSetting> existing = priceAlertSettingPersistencePort.findSettingsByCodes(userPublicId, codes);
         Set<PriceAlertSetting> changed = new LinkedHashSet<>();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = clock.nowLocalDateTime();
 
         for (UpdatePriceAlertSettingCommand command : commands) {
             PriceAlertSetting setting = existing.get(command.code());
@@ -90,7 +93,7 @@ public class PriceAlertSettingCommandService implements PriceAlertSettingCommand
         Map<String, Long> enabledMarkets = priceAlertSettingPersistencePort.findEnabledMarketIdsByCodes(codes);
         Map<String, PriceAlertSetting> existing = priceAlertSettingPersistencePort.findSettingsByCodes(userPublicId, codes);
         List<PriceAlertSetting> created = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = clock.nowLocalDateTime();
 
         for (CreatePriceAlertSettingCommand command : commands) {
             Long marketId = enabledMarkets.get(command.code());

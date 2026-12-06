@@ -1,5 +1,6 @@
 package org.example.market.alert.application.service;
 
+import org.example.common.time.Clock;
 import org.example.market.alert.application.port.out.PriceAlertSettingPersistencePort;
 import org.example.market.alert.application.service.command.ChangePriceAlertSettingsCommand;
 import org.example.market.alert.application.service.command.ChangePriceAlertSettingsCommand.CreatePriceAlertSettingCommand;
@@ -47,6 +48,9 @@ class PriceAlertSettingCommandServiceUnitTest {
     @Mock
     private PriceAlertSettingPersistencePort persistencePort;
 
+    @Mock
+    private Clock clock;
+
     @Captor
     private ArgumentCaptor<List<PriceAlertSetting>> savedSettings;
 
@@ -54,7 +58,8 @@ class PriceAlertSettingCommandServiceUnitTest {
 
     @BeforeEach
     void setUp() {
-        sut = new PriceAlertSettingCommandService(persistencePort);
+        sut = new PriceAlertSettingCommandService(persistencePort, clock);
+        org.mockito.Mockito.lenient().when(clock.nowLocalDateTime()).thenReturn(CREATED_AT.plusDays(1));
     }
 
     @Test
@@ -84,6 +89,7 @@ class PriceAlertSettingCommandServiceUnitTest {
         verify(persistencePort).findSettingsByCodes(USER_ID, codes);
         verify(persistencePort).saveAll(savedSettings.capture());
         assertThat(savedSettings.getValue()).singleElement().satisfies(setting -> {
+            assertThat(setting.getCreatedAt()).isEqualTo(CREATED_AT.plusDays(1));
             assertThat(setting.getId()).isNull();
             assertThat(setting.getUserPublicId()).isEqualTo(USER_ID);
             assertThat(setting.getMarketId()).isEqualTo(1L);
@@ -116,7 +122,7 @@ class PriceAlertSettingCommandServiceUnitTest {
         verify(persistencePort).saveAll(List.of(btc));
         assertThat(btc.isEnabled()).isFalse();
         assertThat(btc.getTargetChangeRate()).isEqualByComparingTo(NEW_RATE);
-        assertThat(btc.getUpdatedAt()).isAfter(CREATED_AT);
+        assertThat(btc.getUpdatedAt()).isEqualTo(CREATED_AT.plusDays(1));
         assertThat(inactive.isEnabled()).isTrue();
         assertThat(inactive.getTargetChangeRate()).isEqualByComparingTo(INITIAL_RATE);
         verifyNoMoreInteractions(persistencePort);
