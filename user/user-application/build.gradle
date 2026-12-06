@@ -7,6 +7,6 @@ dependencies {
 
     implementation project(':common:common-exception')
     implementation project(':common:common-validation')
-    implementation project(':common:common-jpa')
+    implementation project(':common:common-tx')
     implementation(libs.spring.security.crypto)
 }
