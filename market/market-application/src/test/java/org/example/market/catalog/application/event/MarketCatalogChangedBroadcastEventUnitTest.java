@@ -17,9 +17,9 @@ class MarketCatalogChangedBroadcastEventUnitTest {
     }
 
     @Test
-    @DisplayName("카탈로그 패키지의 클래스 이름을 Outbox와 Kafka 이벤트 타입으로 사용한다")
+    @DisplayName("카탈로그 이벤트의 논리 이름을 Outbox와 Kafka 이벤트 타입으로 사용한다")
     void getMessageType_shouldUseCatalogEventType() {
         assertThat(MarketCatalogChangedBroadcastEvent.of().getMessageType())
-                .isEqualTo("org.example.market.catalog.application.event.MarketCatalogChangedBroadcastEvent");
+                .isEqualTo("market.catalog.changed.broadcast.v1");
     }
 }

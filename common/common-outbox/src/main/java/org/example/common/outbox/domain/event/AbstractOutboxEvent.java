@@ -25,10 +25,9 @@ public abstract class AbstractOutboxEvent {
         return OutboxDispatchType.GENERAL;
     }
 
+    /** Kafka __TypeId__ 헤더 값. 클래스 이름이 아니라 {@link org.example.common.enums.KafkaMessageType}의 논리 이름을 반환한다. */
     @JsonIgnore
-    public String getMessageType() {
-        return this.getClass().getName();
-    }
+    public abstract String getMessageType();
 
     @JsonIgnore
     public abstract OutboxDomainType getDomainType();

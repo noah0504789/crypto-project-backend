@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.ToString;
 import org.example.chat.chatroom.application.port.in.ChatRoomDlqHandler;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
+import org.example.common.enums.KafkaMessageType;
 import org.example.common.enums.KafkaTopic;
 import org.example.common.event.RecoverableEvent;
 import org.example.common.dlq.domain.event.AbstractDlqEvent;
@@ -34,6 +35,11 @@ public class ChatRoomCacheDeleteDlqEvent extends AbstractDlqEvent implements Rec
         this.category = category;
         this.title = title;
         this.memberIds = memberIds;
+    }
+
+    @Override
+    public String getMessageType() {
+        return KafkaMessageType.CHAT_ROOM_CACHE_DELETE_DLQ.getValue();
     }
 
     @Override

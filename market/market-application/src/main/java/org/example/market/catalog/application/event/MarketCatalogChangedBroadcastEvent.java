@@ -3,6 +3,7 @@ package org.example.market.catalog.application.event;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import lombok.Getter;
 import lombok.ToString;
+import org.example.common.enums.KafkaMessageType;
 import org.example.common.enums.KafkaTopic;
 import org.example.common.event.HandleableEvent;
 import org.example.common.outbox.domain.OutboxDispatchType;
@@ -22,6 +23,11 @@ public class MarketCatalogChangedBroadcastEvent extends AbstractOutboxEvent impl
     @Override
     public OutboxDispatchType getDispatchType() {
         return OutboxDispatchType.BROADCAST;
+    }
+
+    @Override
+    public String getMessageType() {
+        return KafkaMessageType.MARKET_CATALOG_CHANGED_BROADCAST.getValue();
     }
 
     @Override

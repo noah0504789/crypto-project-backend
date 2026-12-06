@@ -48,7 +48,11 @@ spring:
       kafka:
         binder:
           consumer-properties:
+            # 옛 클래스 이름 헤더(이행 중 Outbox·DLQ 행)도 읽히도록 실제 이벤트 패키지만 신뢰한다.
             spring.json.trusted.packages: "*"
+            # __TypeId__ 논리 이름 → 클래스. 이름 목록은 common-core KafkaMessageType.
+            spring.json.type.mapping: >-
+              market.catalog.changed.broadcast.v1:org.example.market.catalog.application.event.MarketCatalogChangedBroadcastEvent
         bindings:
           marketCatalogChangedBroadcastEventConsumer-in-0:
             consumer:

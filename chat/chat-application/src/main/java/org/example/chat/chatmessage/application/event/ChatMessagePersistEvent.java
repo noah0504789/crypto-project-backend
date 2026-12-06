@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.ToString;
 import org.example.chat.chatmessage.application.port.in.ChatMessageEventHandler;
+import org.example.common.enums.KafkaMessageType;
 import org.example.common.enums.KafkaTopic;
 import org.example.common.event.HandleableEvent;
 import org.example.common.outbox.domain.OutboxDomainType;
@@ -30,6 +31,11 @@ public class ChatMessagePersistEvent extends AbstractOutboxEvent implements Hand
     @Override
     public void handle(ChatMessageEventHandler handler, String txId) {
         handler.handle(this, txId);
+    }
+
+    @Override
+    public String getMessageType() {
+        return KafkaMessageType.CHAT_MESSAGE_PERSIST.getValue();
     }
 
     @Override

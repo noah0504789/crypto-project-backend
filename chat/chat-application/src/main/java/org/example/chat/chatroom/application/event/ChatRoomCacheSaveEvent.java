@@ -5,6 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Getter;
 import lombok.ToString;
 import org.example.chat.chatroom.application.port.in.ChatRoomEventHandler;
+import org.example.common.enums.KafkaMessageType;
 import org.example.common.enums.KafkaTopic;
 import org.example.common.event.HandleableEvent;
 import org.example.common.outbox.domain.OutboxDomainType;
@@ -25,6 +26,11 @@ public class ChatRoomCacheSaveEvent extends AbstractOutboxEvent implements Handl
     @Override
     public void handle(ChatRoomEventHandler handler, String txId) {
         handler.handle(this, txId);
+    }
+
+    @Override
+    public String getMessageType() {
+        return KafkaMessageType.CHAT_ROOM_CACHE_SAVE.getValue();
     }
 
     @Override

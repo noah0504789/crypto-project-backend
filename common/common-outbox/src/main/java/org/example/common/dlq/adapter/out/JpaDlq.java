@@ -64,7 +64,7 @@ public class JpaDlq extends BaseEntity {
         return JpaDlq.builder()
                 .id(event.generateId())
                 .sourceId(event.getSourceId())
-                .eventType(event.getClass().getName())
+                .eventType(event.getMessageType())
                 .aggregateId(event.getAggregateId())
                 .aggregateType(event.getAggregateType())
                 .transactionId(transactionId)
