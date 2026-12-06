@@ -1,7 +1,6 @@
 package org.example.chat.chatmessage.application.event;
 
 import org.example.chat.chatmessage.application.port.in.ChatMessageEventHandler;
-import org.example.common.enums.KafkaMessageType;
 import org.example.common.event.HandleableEvent;
 import org.example.contract.chatmessage.ChatMessagePayload;
 
