@@ -1,0 +1,10 @@
+plugins {
+    id 'crypto-common-library'
+}
+
+dependencies {
+    api(libs.spring.messaging)
+
+    implementation project(':common:common-core')
+    implementation project(':common:common-util')
+}

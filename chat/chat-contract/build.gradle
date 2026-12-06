@@ -1,7 +1,3 @@
 plugins {
     id 'crypto-common-library'
 }
-
-dependencies {
-    api project(':common:common-outbox')
-}

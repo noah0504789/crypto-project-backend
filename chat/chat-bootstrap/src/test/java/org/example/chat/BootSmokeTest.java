@@ -1,5 +1,6 @@
 package org.example.chat;
 
+import org.example.common.test.outbox.OutboxStorageSmokeTest;
 import org.example.common.test.testcontainer.KafkaTestContainerInitializer;
 import org.example.common.test.testcontainer.MongoDBTestContainerInitializer;
 import org.example.common.test.testcontainer.ReadWriteMysqlTestContainerInitializer;
@@ -28,7 +29,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         MongoDBTestContainerInitializer.class,
         KafkaTestContainerInitializer.class
 })
-class BootSmokeTest {
+class BootSmokeTest implements OutboxStorageSmokeTest {
 
     @MockitoBean
     RedissonClient redissonClient;

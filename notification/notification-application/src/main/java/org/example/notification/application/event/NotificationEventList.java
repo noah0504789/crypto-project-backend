@@ -10,6 +10,11 @@ import org.example.notification.contract.event.WebNotificationBroadcastEvent;
 import org.example.notification.contract.event.WebNotificationPayload;
 import org.example.notification.domain.model.Notification;
 
+import org.example.common.outbox.domain.event.OutboxEnvelope;
+import org.example.common.outbox.domain.OutboxDispatchType;
+import org.example.common.outbox.domain.OutboxDomainType;
+import org.example.common.enums.KafkaMessageType;
+import org.example.common.enums.KafkaTopic;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -44,11 +49,12 @@ public class NotificationEventList extends AbstractOutboxEventList {
         }
         recipientPayloads.stream()
                 .map(NotificationRecipientPayload::receiverId)
-                .map(receiverId -> WebNotificationBroadcastEvent.of(
+                .map(receiverId -> new OutboxEnvelope<>(WebNotificationBroadcastEvent.of(
                         webNotificationPayload,
                         notification.getId(),
-                        receiverId.toString()
-                ))
+                        receiverId.toString()), KafkaMessageType.NOTIFICATION_WEB_BROADCAST.getValue(),
+                        KafkaTopic.WEB_NOTIFICATION_BROADCAST.getTopicName(), notification.getId(), receiverId.toString(),
+                        OutboxDispatchType.BROADCAST, OutboxDomainType.NOTIFICATION))
                 .forEach(events::add);
 
         return of(events.toArray(AbstractOutboxEvent[]::new));

@@ -1,10 +1,6 @@
 server.port: 8500
 
 spring:
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
-      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
   cloud:
     function:
       definition: priceAlertDetectionProcessor
@@ -21,6 +17,9 @@ spring:
         streams:
           binder:
             configuration:
+              spring.json.type.mapping: >-
+                upbit.ticker.v1:org.example.upbitconnector.contract.event.UpbitTickerEvent,
+                price.alert.detected.v1:org.example.marketdetection.contract.event.PriceAlertDetectedEvent
               processing.guarantee: exactly_once_v2
             # 함수 이름이 바뀌어도 소비 그룹과 state store 디렉터리가 유지되도록 고정한다.
             application-id: market-detection

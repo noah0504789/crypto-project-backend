@@ -106,7 +106,7 @@ graph TB
 
 표본 `build.gradle`로 확인한 실제 의존 방향(안쪽 domain을 향함):
 
-- `*-contract` → `common:common-outbox` (`chat/chat-contract/build.gradle`)
+- 채팅·알림 방송 계약은 record로 정의하고 생산 애플리케이션에서 OutboxEnvelope에 라우팅 정보를 담는다.
 - `*-domain` → `common:common-core`만 (프레임워크 비의존, `chat/chat-domain/build.gradle`)
 - `*-application` → `*-domain`(`api`) + `*-contract` + 인프라 common + 영속/Kafka 라이브러리 (`chat/chat-application/build.gradle`)
 - `*-adapter-out` → `*-application`(도메인은 전이 노출) (`chat/chat-adapter-out/build.gradle`)
@@ -177,12 +177,12 @@ graph TB
 | common-time | 시각 조회·존 변환·경과시간 측정 | `Clock`(주입 인터페이스)/`ClockService`(`monotonicTimeNanos` 포함), `ServiceTimeConverter`(`ZONE_ID=Asia/Seoul`) |
 | common-jpa | JPA + Read Replica 라우팅 | `ReadReplica`, `ReadReplicaAspect`, `DataSourceContextHolder`, `ReplicationRoutingDataSource`, `BaseEntity` |
 | common-event | 이벤트 계약/메시지 생성 | `KafkaEvent`, `KafkaEventFactory`, `HandleableEvent`, `RecoverableEvent` |
-| common-inbox | Consumer Inbox 멱등 처리 | `AbstractInboxEvent`, `Inbox`, `InboxService`, `InboxException` |
+| common-inbox-core / common-inbox-jpa | Consumer Inbox 멱등 처리 | `AbstractInboxEvent`, `Inbox`, `InboxRecordPort` / `JpaInboxRecordAdapter`, `InboxException` |
 | common-tx | 트랜잭션 커밋 후 실행 | `AfterCommitExecutor` |
 | common-web | REST 예외 처리 | `GlobalExceptionHandler`(`@RestControllerAdvice`) |
 | common-grpc-server | gRPC 서버 예외 처리 | `AbstractGrpcExceptionAdvice` |
 | common-grpc-client | gRPC client 비동기 연결·오류 처리 | `GrpcFutures`, `GrpcExceptionTranslator`, `GrpcClientException`, `GrpcFailureCode` |
-| common-outbox | Outbox/DLQ 도메인·서비스 | `Outbox`, `Dlq`, `OutboxService`, `OutboxEventListListener` |
+| common-outbox-core / common-outbox-jpa | Outbox/DLQ 도메인·서비스 | `Outbox`, `Dlq`, `OutboxService`, `OutboxEventListListener` |
 | common-redis | Redis 코덱·Fail-open | `RedisValueCodec`, `RedisHashCodec`, `CacheFailOpen(Aspect)` |
 | common-redisson | 분산락 | `DistributedLockExecutor`, `RedissonConfig` |
 | common-id | Snowflake ID 생성 | (직접 열람 안 함, `idgen.yml`/user에서 사용) |
@@ -226,7 +226,32 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 ### 7.2 Kafka (Spring Cloud Stream / Streams)
 
 - 공통 설정: `git-config-repo/infrastructure/kafka.yml`(멱등 producer acks=all, JsonDeserializer, isolation read_committed).
-- 이벤트 헤더 계약(`common-core/KafkaHeaderKey`): `transaction_id`, `__TypeId__`, `dlq_id`, `KafkaHeaders.KEY`(partition key). `__TypeId__`는 클래스 이름이 아니라 논리 이름(`common-core/KafkaMessageType`)이다. 소비자는 서비스별 `spring.json.type.mapping`으로 논리 이름을 클래스에 매핑하고, 옛 클래스 이름 헤더는 좁힌 `spring.json.trusted.packages` 안에서만 읽는다.
+- 이벤트 헤더 계약(`common-core/KafkaHeaderKey`): `transaction_id`, `__TypeId__`, `dlq_id`, `KafkaHeaders.KEY`(partition key). `__TypeId__`는 클래스 이름이 아니라 논리 이름(`common-core/KafkaMessageType`)이다. 소비자는 서비스별 `spring.json.type.mapping`으로 논리 이름을 클래스에 매핑하고, 기존 FQCN 헤더도 읽는다. 소비자 매핑을 먼저 배포하고 생산자를 전환한다. 기존 Outbox·DLQ 및 토픽 레코드 소진 후 trusted packages 범위를 검토한다.
+
+| 논리 타입 헤더 | 수신 이벤트 |
+|---|---|
+| `chat.message.broadcast.v1` | `ChatMessageBroadcastEvent` |
+| `chat.message.persist.dlq.v1` | `ChatMessagePersistDlqEvent` |
+| `chat.message.persist.v1` | `ChatMessagePersistEvent` |
+| `chat.room.active.dlq.v1` | `ChatRoomActiveDlqEvent` |
+| `chat.room.active.v1` | `ChatRoomActiveEvent` |
+| `chat.room.badge.broadcast.v1` | `MyChatRoomBadgeBroadcastEvent` |
+| `chat.room.cache.activity-invalidate.dlq.v1` | `ChatRoomCacheActivityInvalidateDlqEvent` |
+| `chat.room.cache.activity-invalidate.v1` | `ChatRoomCacheActivityInvalidateEvent` |
+| `chat.room.cache.delete.dlq.v1` | `ChatRoomCacheDeleteDlqEvent` |
+| `chat.room.cache.delete.v1` | `ChatRoomCacheDeleteEvent` |
+| `chat.room.cache.info-invalidate.dlq.v1` | `ChatRoomCacheInfoInvalidateDlqEvent` |
+| `chat.room.cache.info-invalidate.v1` | `ChatRoomCacheInfoInvalidateEvent` |
+| `chat.room.cache.save.dlq.v1` | `ChatRoomCacheSaveDlqEvent` |
+| `chat.room.cache.save.v1` | `ChatRoomCacheSaveEvent` |
+| `chat.room.cache.update.dlq.v1` | `ChatRoomCacheUpdateDlqEvent` |
+| `chat.room.cache.update.v1` | `ChatRoomCacheUpdateEvent` |
+| `market.catalog.changed.broadcast.v1` | `MarketCatalogChangedBroadcastEvent` |
+| `notification.save.v1` | `NotificationSaveEvent` |
+| `notification.web.broadcast.v1` | `WebNotificationBroadcastEvent` |
+| `price.alert.detected.v1` | `PriceAlertDetectedEvent` |
+| `upbit.ticker.v1` | `UpbitTickerEvent` |
+
 - 토픽 카탈로그(`common-core/KafkaTopic`): `chatroom-event(.dlq)`, `chatroom-broadcast-event`, `chatmessage-event(.dlq)`, `chatmessage-broadcast-event`, `notification-event(.dlq)`, `web-notification-broadcast-event`, `market-broadcast-event`, `price-alert-detected-event`. `upbit-ticker-event`는 `upbit-connector`가 발행하고 market-detection Kafka Streams가 소비한다.
 - Kafka Streams: `market-detection`의 `KafkaMarketDetectionBinder` + `PriceAlertDetectionProcessor`가 WindowStore `upbit-ticker-store`를 다루고, 계산은 `-application`의 `PriceChange`가 담당한다.
 

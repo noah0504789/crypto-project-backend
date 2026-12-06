@@ -5,11 +5,12 @@ plugins {
 dependencies {
     api project(':chat:chat-domain')
 
+    implementation project(':common:common-event')
     implementation project(':common:common-time')
     implementation project(':common:common-exception')
     implementation project(':common:common-validation')
     implementation project(':common:common-core')
-    implementation project(':common:common-outbox')
+    implementation project(':common:common-outbox-core')
     implementation project(':common:common-tx')
     implementation project(':chat:chat-contract')
 }

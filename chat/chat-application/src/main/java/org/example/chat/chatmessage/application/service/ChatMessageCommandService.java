@@ -3,7 +3,6 @@ package org.example.chat.chatmessage.application.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatmessage.application.event.ChatMessageEventList;
-import org.example.chat.chatmessage.application.event.ChatMessagePersistEvent;
 import org.example.chat.chatmessage.application.mapper.ChatMessagePayloadMapper;
 import org.example.chat.chatmessage.application.port.in.ChatMessageCommandUseCase;
 import org.example.chat.chatmessage.application.service.command.ChatMessageSaveCommand;
@@ -20,9 +19,7 @@ import org.example.common.time.Clock;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
 import org.example.common.tx.AfterCommitExecutor;
-import org.example.contract.chatmessage.ChatMessageBroadcastEvent;
 import org.example.contract.chatmessage.ChatMessagePayload;
-import org.example.contract.chatroom.MyChatRoomBadgeBroadcastEvent;
 import org.example.contract.chatroom.MyChatRoomBadgePayload;
 import org.springframework.retry.annotation.Backoff;
 import org.springframework.retry.annotation.Recover;
@@ -127,11 +124,7 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
             MyChatRoomBadgePayload myChatRoomBadgePayload = MyChatRoomBadgePayload.ofLastMessage(message.getRoomId(), memberIds, message.getContent(), message.createdAtInstant());
 
             ChatMessageEventList chatMessageEventList =
-                    ChatMessageEventList.of(
-                            new ChatMessagePersistEvent(chatMessagePayload),
-                            new ChatMessageBroadcastEvent(chatMessagePayload, clientMessageId),
-                            new MyChatRoomBadgeBroadcastEvent(myChatRoomBadgePayload)
-                    );
+                    ChatMessageEventList.forSavedMessage(chatMessagePayload, myChatRoomBadgePayload, clientMessageId);
 
             outboxEventListPublishPort.publish(chatMessageEventList);
         } catch (TemporaryOutboxPersistenceException e) {

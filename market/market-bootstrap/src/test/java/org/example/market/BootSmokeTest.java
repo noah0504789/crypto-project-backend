@@ -1,5 +1,6 @@
 package org.example.market;
 
+import org.example.common.test.outbox.OutboxStorageSmokeTest;
 import org.example.common.test.testcontainer.KafkaTestContainerInitializer;
 import org.example.common.test.testcontainer.ReadWriteMysqlTestContainerInitializer;
 import org.junit.jupiter.api.DisplayName;
@@ -23,7 +24,7 @@ import org.springframework.test.context.ContextConfiguration;
         ReadWriteMysqlTestContainerInitializer.class,
         KafkaTestContainerInitializer.class
 })
-class BootSmokeTest {
+class BootSmokeTest implements OutboxStorageSmokeTest {
 
     @Test
     @DisplayName("ApplicationContext가 정상 부팅된다")

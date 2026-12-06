@@ -5,16 +5,18 @@ plugins {
 ext.dockerImageName = "crypto-outbox-poller"
 
 dependencies {
+    implementation project(':common:common-event')
     implementation project(':common:common-actuator-webmvc')
     implementation project(':common:common-validation')
     implementation project(':common:common-exception')
     implementation project(':common:common-core')
-    implementation project(':common:common-outbox')
+    implementation project(':common:common-outbox-jpa')
     implementation(libs.spring.boot.starter.data.jpa)
     implementation(libs.spring.cloud.starter.stream.kafka)
     implementation(libs.spring.cloud.config.client)
     implementation(libs.spring.cloud.starter.bus.kafka)
     implementation(libs.micrometer.registry.prometheus)
 
+    testImplementation project(':common:common-jpa')
     testImplementation project(':common:common-test')
 }

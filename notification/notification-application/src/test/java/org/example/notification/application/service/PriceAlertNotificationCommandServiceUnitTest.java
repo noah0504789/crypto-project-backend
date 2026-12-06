@@ -1,7 +1,7 @@
 package org.example.notification.application.service;
 
 import org.example.common.time.Clock;
-import org.example.common.inbox.application.service.InboxService;
+import org.example.common.inbox.application.port.out.InboxRecordPort;
 import org.example.common.inbox.exception.DuplicateInboxException;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
@@ -53,7 +53,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
     private OutboxEventListPublishPort outboxEventListPublishPort;
 
     @Mock
-    private InboxService inboxService;
+    private InboxRecordPort inboxRecordPort;
 
     private PriceAlertNotificationCommandService sut;
 
@@ -89,7 +89,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                 idGeneratorPort,
                 priceAlertRecipientQueryPort,
                 outboxEventListPublishPort,
-                inboxService,
+                inboxRecordPort,
                 new PriceAlertNotificationProperties(MAX_EVENT_AGE, CHUNK_SIZE)
         );
     }
@@ -108,7 +108,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
                     PriceAlertNotificationCreateCommand.CONSUMER_NAME,
                     EVENT_ID,
                     new RuntimeException("duplicate")
-            )).when(inboxService).save(
+            )).when(inboxRecordPort).record(
                     PriceAlertNotificationCreateCommand.CONSUMER_NAME,
                     EVENT_ID
             );
@@ -134,7 +134,7 @@ class PriceAlertNotificationCommandServiceUnitTest {
 
             sut.create(command);
 
-            verify(inboxService).save(PriceAlertNotificationCreateCommand.CONSUMER_NAME, EVENT_ID);
+            verify(inboxRecordPort).record(PriceAlertNotificationCreateCommand.CONSUMER_NAME, EVENT_ID);
             verifyNoInteractions(idGeneratorPort);
             verify(clock, never()).nowLocalDateTime();
             verify(priceAlertRecipientQueryPort, never()).findReceiverIds(anyString(), anyString());

@@ -9,11 +9,11 @@ import org.springframework.stereotype.Component;
 public class WebNotificationBroadcastEventMapper {
 
     public WebNotificationCommand toCommand(WebNotificationBroadcastEvent event) {
-        WebNotificationPayload payload = event.getPayload();
+        WebNotificationPayload payload = event.payload();
 
         return new WebNotificationCommand(
-                event.getPartitionKey(),
-                event.getNotificationId(),
+                event.partitionKey(),
+                event.notificationId(),
                 payload.type(),
                 payload.title(),
                 payload.body(),

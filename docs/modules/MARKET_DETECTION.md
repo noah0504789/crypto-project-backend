@@ -30,7 +30,7 @@ Upbit 실시간 시세(`upbit-ticker-event`)를 소비해 **단기 이동평균 
 | 진입점·네트워크 | `org.example.marketdetection.Main`, 포트 `8500`, `market-detection-bootstrap`(`crypto-market-detection`) |
 | Kafka Streams | `spring-cloud-stream-binder-kafka-streams`, `spring-cloud-starter-bus-kafka`, `application-id: market-detection`, `processing.guarantee: exactly_once_v2` |
 | 서비스 모듈 | `upbit-connector-contract`(소비 이벤트 타입); 수집·스로틀·발행은 `upbit-connector` 담당 |
-| 공통·설정 | Config `market-detection,eureka-client,kafka,monitoring`; `common-inbox` 전이 JPA는 auto-config 및 component scan에서 제외 |
+| 공통·설정 | Config `market-detection,eureka-client,kafka,monitoring`; 이벤트 계약은 `common-inbox-core`를 사용한다 |
 | 외부 접속 | 직접 접속 없음. 브로커 공통 설정은 `infrastructure/kafka.yml`에서 로드 |
 
 의존성 전체 그래프는 [`docs/dependencies.md`](../dependencies.md)에서 확인할 수 있다.

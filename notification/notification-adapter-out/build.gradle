@@ -3,6 +3,8 @@ plugins {
 }
 
 dependencies {
+    implementation project(':common:common-outbox-jpa')
+    implementation project(':common:common-inbox-jpa')
     implementation project(':common:common-validation')
     implementation project(':common:common-time')
     implementation project(':common:common-core')

@@ -1,5 +1,6 @@
 package org.example.upbitconnector.adapter.out.upbit;
 
+import org.example.common.enums.KafkaMessageType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.event.KafkaEventFactory;
@@ -29,7 +30,7 @@ public class KafkaUpbitTickerPublishAdapter implements UpbitTickerPublishPort {
 
     private void send(UpbitTickerEvent event) {
         Message<UpbitTickerEvent> message =
-                KafkaEventFactory.createEventMessage(event, event.code(), UpbitTickerEvent.class.getName());
+                KafkaEventFactory.createEventMessage(event, event.code(), KafkaMessageType.UPBIT_TICKER.getValue());
 
         if (!streamBridge.send(OUTPUT_BINDING, message)) {
             throw new IllegalStateException("Upbit ticker publish failed. code=" + event.code());

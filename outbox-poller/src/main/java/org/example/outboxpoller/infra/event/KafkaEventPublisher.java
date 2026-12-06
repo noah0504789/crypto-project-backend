@@ -2,9 +2,9 @@ package org.example.outboxpoller.infra.event;
 
 import lombok.RequiredArgsConstructor;
 import org.example.common.outbox.application.port.out.EventPublisherPort;
-import org.example.common.dlq.adapter.out.JpaDlq;
+import org.example.common.dlq.application.port.out.DlqMessage;
 import org.example.common.event.KafkaEventFactory;
-import org.example.common.outbox.adapter.out.JpaOutbox;
+import org.example.common.outbox.application.port.out.OutboxMessage;
 import org.example.outboxpoller.infra.exception.OutboxPollerInfrastructureException;
 import org.springframework.cloud.stream.function.StreamBridge;
 import org.springframework.messaging.Message;
@@ -20,30 +20,30 @@ public class KafkaEventPublisher implements EventPublisherPort {
     private final KafkaOutboxAcknowledgements acknowledgements;
 
     @Override
-    public CompletionStage<Void> publish(JpaOutbox outbox) {
+    public CompletionStage<Void> publish(OutboxMessage outbox) {
         Message<String> message = KafkaEventFactory.createOutboxEventMessage(
-                outbox.getPayload(),
-                outbox.getPartitionKey(),
-                outbox.getEventType(),
-                outbox.getId(),
-                outbox.getTransactionId()
+                outbox.payload(),
+                outbox.partitionKey(),
+                outbox.eventType(),
+                outbox.id(),
+                outbox.transactionId()
         );
 
-        return acknowledgements.send(streamBridge, outbox.getDestination(), message);
+        return acknowledgements.send(streamBridge, outbox.destination(), message);
     }
 
     @Override
-    public void publish(JpaDlq dlq) {
+    public void publish(DlqMessage dlq) {
         Message<String> message = KafkaEventFactory.createDlqEventMessage(
-                dlq.getPayload(),
-                dlq.getAggregateId(),
-                dlq.getEventType(),
-                dlq.getId(),
-                dlq.getTransactionId(),
-                dlq.getId()
+                dlq.payload(),
+                dlq.partitionKey(),
+                dlq.eventType(),
+                dlq.id(),
+                dlq.transactionId(),
+                dlq.id()
         );
 
-        send(dlq.getDestination(), message, "dlq");
+        send(dlq.destination(), message, "dlq");
     }
 
     private void send(String destination, Message<String> message, String source) {

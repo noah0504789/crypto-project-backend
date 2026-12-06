@@ -1,0 +1,14 @@
+plugins {
+    id 'crypto-common-library'
+}
+
+dependencies {
+    api project(':common:common-outbox-core')
+
+    implementation project(':common:common-jpa')
+    implementation project(':common:common-event')
+    implementation project(':common:common-time')
+    implementation(libs.jackson.databind)
+
+    testImplementation project(':common:common-test')
+}

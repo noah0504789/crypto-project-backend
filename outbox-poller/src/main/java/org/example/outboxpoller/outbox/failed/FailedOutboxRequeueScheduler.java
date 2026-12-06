@@ -2,7 +2,7 @@ package org.example.outboxpoller.outbox.failed;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.example.common.outbox.application.service.OutboxService;
+import org.example.common.outbox.adapter.out.OutboxService;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 

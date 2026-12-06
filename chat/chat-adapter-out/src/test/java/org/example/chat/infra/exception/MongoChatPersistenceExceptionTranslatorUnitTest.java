@@ -7,7 +7,6 @@ import org.example.chat.chatmessage.application.exception.ChatMessagePersistExce
 import org.example.chat.exception.ChatPersistenceException;
 import org.example.chat.chatmessage.application.exception.DuplicateChatMessageException;
 import org.example.chat.exception.TemporaryChatPersistenceException;
-import org.hibernate.exception.JDBCConnectionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -128,26 +127,6 @@ class MongoChatPersistenceExceptionTranslatorUnitTest {
             // given
             SQLTransientConnectionException cause =
                     new SQLTransientConnectionException("connection failure");
-
-            RuntimeException exception = new RuntimeException(cause);
-
-            // when
-            ChatPersistenceException result =
-                    MongoChatPersistenceExceptionTranslator.translate(message, exception);
-
-            // then
-            assertThat(result)
-                    .isInstanceOf(TemporaryChatPersistenceException.class)
-                    .hasMessage(message)
-                    .hasCause(exception);
-        }
-
-        @Test
-        @DisplayName("JDBCConnectionException이 cause에 포함되어 있으면 TemporaryChatPersistenceException으로 변환한다")
-        void translateJdbcConnectionExceptionCause() {
-            // given
-            JDBCConnectionException cause =
-                    new JDBCConnectionException("jdbc connection failure", null);
 
             RuntimeException exception = new RuntimeException(cause);
 

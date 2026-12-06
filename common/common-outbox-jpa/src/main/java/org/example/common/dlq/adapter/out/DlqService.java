@@ -1,0 +1,79 @@
+package org.example.common.dlq.adapter.out;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.example.common.exception.DlqNotFoundException;
+import org.example.common.dlq.application.port.in.DlqRecordUseCase;
+import org.example.common.dlq.domain.DlqStatus;
+import org.example.common.outbox.application.port.out.EventPublisherPort;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class DlqService implements DlqRecordUseCase {
+
+    private final ObjectProvider<EventPublisherPort> eventPublisherProvider;
+    private final JpaDlqRepository jpaDlqRepository;
+
+    @Transactional("transactionManager")
+    public void save(JpaDlq dlq) {
+        jpaDlqRepository.save(dlq);
+    }
+
+    @Transactional("transactionManager")
+    public void saveAll(List<JpaDlq> dlqList) {
+        jpaDlqRepository.saveAll(dlqList);
+    }
+
+    @Override
+    @Transactional("transactionManager")
+    public void complete(String id) {
+        JpaDlq dlq = jpaDlqRepository.findById(id)
+                .orElseThrow(() -> new DlqNotFoundException(id));
+
+        dlq.markCompleted();
+    }
+
+    @Override
+    @Transactional("transactionManager")
+    public void fail(String id, String errorMessage) {
+        JpaDlq dlq = jpaDlqRepository.findById(id)
+                .orElseThrow(() -> new DlqNotFoundException(id));
+
+        dlq.markFailed(errorMessage);
+    }
+
+    @Transactional("transactionManager")
+    public void publishPending(int batchSize) {
+        EventPublisherPort publisher = eventPublisherProvider.getObject();
+        List<JpaDlq> pendings = jpaDlqRepository.findByStatusOrderByCreatedAtAsc(DlqStatus.PENDING, PageRequest.of(0, batchSize));
+
+        for (JpaDlq dlq : pendings) {
+            try {
+                publisher.publish(dlq.toMessage());
+                dlq.markPublished();
+
+                log.info("[dlq] publish success: dlqId={}, txId={}, eventType={}",
+                        dlq.getId(),
+                        dlq.getTransactionId(),
+                        dlq.getEventType()
+                );
+            } catch (Exception e) {
+                dlq.markPublishFailed();
+                log.error("[dlq] publish failed: dlqId={}, txId={}, eventType={}, error={}",
+                        dlq.getId(),
+                        dlq.getTransactionId(),
+                        dlq.getEventType(),
+                        e.getMessage(),
+                        e
+                );
+            }
+        }
+    }
+}
