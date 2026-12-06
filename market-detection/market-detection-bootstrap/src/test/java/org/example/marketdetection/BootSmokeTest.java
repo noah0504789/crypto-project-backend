@@ -2,6 +2,13 @@ package org.example.marketdetection;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import org.apache.kafka.common.header.internals.RecordHeaders;
+import org.example.marketdetection.contract.event.PriceAlertDetectedEvent;
+import org.example.upbitconnector.contract.event.UpbitTickerEvent;
+import org.springframework.kafka.support.serializer.JsonSerde;
+import org.springframework.kafka.support.serializer.JsonSerializer;
 import org.example.common.test.testcontainer.KafkaTestContainerInitializer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,5 +50,27 @@ class BootSmokeTest {
         // 수집·발행은 upbit-connector로 이관됐다. 발행 바인딩이 남아 있으면 이중 발행이다.
         assertThat(environment.getProperty("spring.cloud.stream.bindings.upbitTickerEvent-out-0.destination"))
                 .isNull();
+    }
+
+    @Test
+    void streamsReadsTickerHeadersAndWritesLogicalAlertType() {
+        String mapping = environment.getRequiredProperty(
+                "spring.cloud.stream.kafka.streams.binder.configuration.spring.json.type.mapping");
+        var config = Map.of(JsonSerializer.TYPE_MAPPINGS, mapping);
+        try (var ticker = new JsonSerde<>(UpbitTickerEvent.class);
+             var alert = new JsonSerde<>(PriceAlertDetectedEvent.class)) {
+            ticker.configure(config, false);
+            alert.configure(config, false);
+            for (String type : new String[] {"upbit.ticker.v1", UpbitTickerEvent.class.getName()}) {
+                var headers = new RecordHeaders();
+                headers.add("__TypeId__", type.getBytes(StandardCharsets.UTF_8));
+                byte[] json = "{\"code\":\"KRW-BTC\"}".getBytes(StandardCharsets.UTF_8);
+                assertThat(ticker.deserializer().deserialize("input", headers, json).code()).isEqualTo("KRW-BTC");
+            }
+            var headers = new RecordHeaders();
+            alert.serializer().serialize("output", headers, PriceAlertDetectedEvent.builder().code("KRW-BTC").build());
+            assertThat(new String(headers.lastHeader("__TypeId__").value(), StandardCharsets.UTF_8))
+                    .isEqualTo("price.alert.detected.v1");
+        }
     }
 }

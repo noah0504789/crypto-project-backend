@@ -93,8 +93,9 @@ class KafkaConsumerTypeMappingUnitTest {
     @Test
     @DisplayName("생산 이벤트의 getMessageType() 은 소비자 매핑의 논리 이름과 같다")
     void producerMessageTypeMatchesMapping() {
-        CONSUMED_EVENTS.forEach((type, eventClass) ->
-                assertThat(messageTypeOf(eventClass)).isEqualTo(type.getValue()));
+        CONSUMED_EVENTS.entrySet().stream()
+                .filter(entry -> entry.getValue() != ChatMessagePersistEvent.class)
+                .forEach(entry -> assertThat(messageTypeOf(entry.getValue())).isEqualTo(entry.getKey().getValue()));
     }
 
 

@@ -11,5 +11,6 @@ dependencies {
     implementation project(':notification:notification-application')
     implementation(libs.spring.cloud.starter.stream.kafka)
 
+    testImplementation project(':common:common-outbox-core')
     testImplementation project(':common:common-test')
 }

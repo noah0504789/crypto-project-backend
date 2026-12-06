@@ -2,7 +2,7 @@ package org.example.outboxpoller;
 
 import org.example.common.outbox.adapter.out.JpaOutbox;
 import org.example.common.outbox.adapter.out.JpaOutboxRepository;
-import org.example.common.outbox.application.service.OutboxService;
+import org.example.common.outbox.adapter.out.OutboxService;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
 import org.example.common.outbox.domain.OutboxStatus;

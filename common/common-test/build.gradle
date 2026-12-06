@@ -9,4 +9,6 @@ dependencies {
     api(libs.testcontainers.kafka)
     api(libs.testcontainers.mongodb)
     api(libs.testcontainers.mysql)
+
+    implementation project(':common:common-outbox-core')
 }

@@ -3,7 +3,7 @@ package outbox;
 import org.example.outboxpoller.outbox.OutboxPollerProperties;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.outboxpoller.outbox.OutboxEventScheduler;
-import org.example.common.outbox.application.service.OutboxService;
+import org.example.common.outbox.adapter.out.OutboxService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

@@ -1,6 +1,6 @@
 package outbox;
 
-import org.example.common.outbox.application.service.OutboxService;
+import org.example.common.outbox.adapter.out.OutboxService;
 import org.example.outboxpoller.outbox.failed.FailedOutboxPollerProperties;
 import org.example.outboxpoller.outbox.failed.FailedOutboxPollerState;
 import org.example.outboxpoller.outbox.failed.FailedOutboxPollerStateInitializer;

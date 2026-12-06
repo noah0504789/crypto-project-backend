@@ -84,6 +84,12 @@ class PackageArchitectureTest {
                             List.of("org.example.notification.domain..")));
 
     @ArchTest
+    static void event_core_modules_are_persistence_free(JavaClasses ignored) {
+        noClasses().should().dependOnClassesThat().resideInAnyPackage("jakarta.persistence..", "org.springframework.data..")
+                .check(importMainClasses(List.of("common/common-outbox-core", "common/common-inbox-core")));
+    }
+
+    @ArchTest
     static void common_modules_must_not_depend_on_service_packages(JavaClasses ignored) {
         ArchRule rule =
                 noClasses()
@@ -156,7 +162,9 @@ class PackageArchitectureTest {
                         .dependOnClassesThat()
                         .resideInAnyPackage("..adapter.in..", "..adapter.out..");
 
-        checkAllowingEmpty(rule, importMainClasses(moduleDirectoriesEndingWith("-application")));
+        List<String> modules = new ArrayList<>(moduleDirectoriesEndingWith("-application"));
+        modules.add("common/common-outbox-jpa");
+        checkAllowingEmpty(rule, importMainClasses(modules));
     }
 
     /** 모듈 그래프 검사는 외부 라이브러리 의존을 못 잡는다. 기술 구현은 adapter-out 이 갖는다. */
@@ -282,6 +290,7 @@ class PackageArchitectureTest {
         try (Stream<Path> dirs = Files.list(commonRoot)) {
             return dirs.filter(Files::isDirectory)
                     .map(path -> path.getFileName().toString())
+                    .filter(name -> Files.isRegularFile(commonRoot.resolve(name).resolve("build.gradle")))
                     .filter(name -> name.startsWith("common-"))
                     .filter(name -> !name.equals("common-arch-test"))
                     .sorted()

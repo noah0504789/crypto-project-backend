@@ -34,11 +34,11 @@ class WebNotificationBroadcastEventSerdeUnitTest {
         WebNotificationBroadcastEvent restored =
                 objectMapper.readValue(json, WebNotificationBroadcastEvent.class);
 
-        assertThat(restored.getNotificationId()).isEqualTo("notification-1");
-        assertThat(restored.getPayload().title()).isEqualTo("가격 알림");
-        assertThat(restored.getPayload().messageParts()).hasSize(1);
-        assertThat(restored.getPayload().data()).isEqualTo(data);
-        assertThat(restored.getPayload().data().changeRate()).isEqualTo(0.05);
+        assertThat(restored.notificationId()).isEqualTo("notification-1");
+        assertThat(restored.payload().title()).isEqualTo("가격 알림");
+        assertThat(restored.payload().messageParts()).hasSize(1);
+        assertThat(restored.payload().data()).isEqualTo(data);
+        assertThat(restored.payload().data().changeRate()).isEqualTo(0.05);
     }
 
     @Test
@@ -52,7 +52,7 @@ class WebNotificationBroadcastEventSerdeUnitTest {
 
         String json = objectMapper.writeValueAsString(event);
 
-        assertThat(objectMapper.readValue(json, WebNotificationBroadcastEvent.class).getPartitionKey())
+        assertThat(objectMapper.readValue(json, WebNotificationBroadcastEvent.class).partitionKey())
                 .isEqualTo("receiver-1");
     }
 }

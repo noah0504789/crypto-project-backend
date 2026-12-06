@@ -468,6 +468,6 @@ class ChatRoomCommandServiceUnitTest {
     }
 
     private static boolean onlyEvent(AbstractOutboxEventList list, Class<?> type) {
-        return list.getEventList().size() == 1 && type.isInstance(list.getEventList().get(0));
+        return list.getEventList().size() == 1 && type.isInstance(list.getEventList().get(0).getBody());
     }
 }

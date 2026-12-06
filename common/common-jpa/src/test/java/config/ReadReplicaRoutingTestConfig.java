@@ -2,7 +2,7 @@ package config;
 
 import com.zaxxer.hikari.HikariDataSource;
 import org.example.common.jpa.aop.ReadReplicaAspect;
-import org.example.common.jpa.annotation.ReadReplica;
+import org.example.common.tx.ReadReplica;
 import org.example.common.jpa.datasource.DataSourceType;
 import org.example.common.jpa.datasource.ReplicationRoutingDataSource;
 import org.springframework.beans.factory.annotation.Qualifier;

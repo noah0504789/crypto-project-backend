@@ -1,5 +1,6 @@
 package org.example.notification;
 
+import org.example.common.test.outbox.OutboxStorageSmokeTest;
 import org.example.common.test.testcontainer.KafkaTestContainerInitializer;
 import org.example.common.test.testcontainer.MongoDBTestContainerInitializer;
 import org.example.common.test.testcontainer.ReadWriteMysqlTestContainerInitializer;
@@ -32,7 +33,7 @@ import static org.assertj.core.api.Assertions.assertThat;
         MongoDBTestContainerInitializer.class,
         KafkaTestContainerInitializer.class
 })
-class BootSmokeTest {
+class BootSmokeTest implements OutboxStorageSmokeTest {
 
     @Autowired
     Environment environment;

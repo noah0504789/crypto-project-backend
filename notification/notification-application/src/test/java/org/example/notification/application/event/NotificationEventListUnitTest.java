@@ -7,6 +7,7 @@ import org.example.notification.domain.model.Notification;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import org.example.common.outbox.domain.event.OutboxEnvelope;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -32,9 +33,9 @@ class NotificationEventListUnitTest {
                 NotificationEventList.forPriceAlert(notification(), recipients, CHUNK_SIZE, PRICE_ALERT_PAYLOAD);
 
         assertThat(eventList.getEventList()).hasSize(3);
-        assertThat(eventList.getEventList().get(0)).isInstanceOf(NotificationSaveEvent.class);
+        assertThat(eventList.getEventList().get(0).getBody()).isInstanceOf(NotificationSaveEvent.class);
         assertThat(eventList.getEventList().subList(1, 3))
-                .allMatch(WebNotificationBroadcastEvent.class::isInstance);
+                .extracting(OutboxEnvelope::getBody).allMatch(WebNotificationBroadcastEvent.class::isInstance);
     }
 
     @Test
@@ -44,7 +45,7 @@ class NotificationEventListUnitTest {
                 NotificationEventList.forPriceAlert(notification(), recipientPayloads(), CHUNK_SIZE, PRICE_ALERT_PAYLOAD);
 
         assertThat(eventList.getEventList().subList(1, 3))
-                .extracting(event -> ((WebNotificationBroadcastEvent) event).getPartitionKey())
+                .extracting(event -> event.getPartitionKey())
                 .containsExactly(RECEIVER_1.toString(), RECEIVER_2.toString());
     }
 
@@ -55,15 +56,15 @@ class NotificationEventListUnitTest {
                 NotificationEventList.forPriceAlert(notification(), recipientPayloads(), CHUNK_SIZE, PRICE_ALERT_PAYLOAD);
 
         WebNotificationBroadcastEvent webEvent =
-                (WebNotificationBroadcastEvent) eventList.getEventList().get(1);
+                (WebNotificationBroadcastEvent) eventList.getEventList().get(1).getBody();
 
-        assertThat(webEvent.getNotificationId()).isEqualTo(NOTIFICATION_ID);
-        assertThat(webEvent.getPayload().type()).isEqualTo("PRICE_ALERT");
-        assertThat(webEvent.getPayload().title()).isEqualTo("가격 알림");
-        assertThat(webEvent.getPayload().messageParts()).isNotEmpty();
-        assertThat(webEvent.getPayload().messageParts().get(0).text()).isEqualTo("KRW-BTC");
-        assertThat(webEvent.getPayload().messageParts().get(0).bold()).isTrue();
-        assertThat(webEvent.getPayload().data()).isEqualTo(PRICE_ALERT_PAYLOAD);
+        assertThat(webEvent.notificationId()).isEqualTo(NOTIFICATION_ID);
+        assertThat(webEvent.payload().type()).isEqualTo("PRICE_ALERT");
+        assertThat(webEvent.payload().title()).isEqualTo("가격 알림");
+        assertThat(webEvent.payload().messageParts()).isNotEmpty();
+        assertThat(webEvent.payload().messageParts().get(0).text()).isEqualTo("KRW-BTC");
+        assertThat(webEvent.payload().messageParts().get(0).bold()).isTrue();
+        assertThat(webEvent.payload().data()).isEqualTo(PRICE_ALERT_PAYLOAD);
     }
 
     @Test
@@ -78,6 +79,7 @@ class NotificationEventListUnitTest {
                 NotificationEventList.forPriceAlert(notification(), recipients, 2, PRICE_ALERT_PAYLOAD);
 
         List<NotificationSaveEvent> saveEvents = eventList.getEventList().stream()
+                .map(OutboxEnvelope::getBody)
                 .filter(NotificationSaveEvent.class::isInstance)
                 .map(NotificationSaveEvent.class::cast)
                 .toList();
@@ -95,7 +97,7 @@ class NotificationEventListUnitTest {
                 .extracting(NotificationRecipientPayload::id)
                 .containsExactly("recipient-0", "recipient-1", "recipient-2", "recipient-3", "recipient-4");
         assertThat(eventList.getEventList())
-                .filteredOn(WebNotificationBroadcastEvent.class::isInstance)
+                .extracting(OutboxEnvelope::getBody).filteredOn(WebNotificationBroadcastEvent.class::isInstance)
                 .hasSize(5);
     }
 
