@@ -94,13 +94,13 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
 
     private Map<String, ChatMessagePersistEvent> deduplicate(List<ChatMessagePersistEvent> events) {
         Map<String, ChatMessagePersistEvent> eventsById = new LinkedHashMap<>();
-        events.forEach(event -> eventsById.putIfAbsent(event.getPayload().id(), event));
+        events.forEach(event -> eventsById.putIfAbsent(event.payload().id(), event));
         return eventsById;
     }
 
     private Map<String, ChatMessage> toDomains(Map<String, ChatMessagePersistEvent> eventsById) {
         return eventsById.values().stream()
-                .map(event -> ChatMessagePayloadMapper.toDomain(event.getPayload()))
+                .map(event -> ChatMessagePayloadMapper.toDomain(event.payload()))
                 .collect(Collectors.toMap(ChatMessage::getId, domain -> domain));
     }
 
@@ -138,8 +138,8 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
             ChatMessagePersistEvent left,
             ChatMessagePersistEvent right
     ) {
-        return Comparator.comparing((ChatMessagePersistEvent event) -> event.getPayload().createdAt())
-                .thenComparing(event -> event.getPayload().id())
+        return Comparator.comparing((ChatMessagePersistEvent event) -> event.payload().createdAt())
+                .thenComparing(event -> event.payload().id())
                 .compare(left, right) >= 0 ? left : right;
     }
 
@@ -149,7 +149,7 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
             Map<String, ChatMessage> domainsById
     ) {
         latestEventByRoom.forEach((roomId, event) -> {
-            ChatMessage domain = domainsById.get(event.getPayload().id());
+            ChatMessage domain = domainsById.get(event.payload().id());
             metrics.recordRoomCounter(
                     () -> chatRoomPersistencePort.updateMessageState(
                             roomId,
@@ -161,7 +161,7 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
     }
 
     private void handlePersistence(ChatMessagePersistEvent event, String txId) {
-        ChatMessage domain = ChatMessagePayloadMapper.toDomain(event.getPayload());
+        ChatMessage domain = ChatMessagePayloadMapper.toDomain(event.payload());
         String id = domain.getId();
         String roomId = domain.getRoomId();
 
@@ -206,14 +206,14 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
         );
 
         events.forEach(event -> {
-            ChatMessagePayload payload = event.getPayload();
+            ChatMessagePayload payload = event.payload();
             ChatMessage domain = ChatMessagePayloadMapper.toDomain(payload);
 
             runRecover(
                     txId,
                     e,
                     () -> publishPersistDlqEvent(domain, e.getMessage()),
-                    event.getPayload()
+                    event.payload()
             );
         });
     }

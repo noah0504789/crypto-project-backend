@@ -11,7 +11,7 @@ import java.util.function.Supplier;
 @Getter
 public abstract class AbstractOutboxEventList {
 
-    private final List<AbstractOutboxEvent> eventList;
+    private final List<OutboxEnvelope<?>> eventList;
     private final String txId;
 
     protected AbstractOutboxEventList() {
@@ -31,7 +31,9 @@ public abstract class AbstractOutboxEventList {
     }
 
     public void addEvent(AbstractOutboxEvent event) {
-        this.eventList.add(event);
+        this.eventList.add(event instanceof OutboxEnvelope<?> envelope ? envelope : new OutboxEnvelope<>(
+                event, event.getMessageType(), event.getAggregateType(), event.getAggregateId(),
+                event.getPartitionKey(), event.getDispatchType(), event.getDomainType()));
     }
 
     private String generateTxId() {

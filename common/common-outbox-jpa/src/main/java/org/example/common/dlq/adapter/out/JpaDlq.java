@@ -1,6 +1,7 @@
 package org.example.common.dlq.adapter.out;
 
 import jakarta.persistence.*;
+import org.example.common.dlq.application.port.out.DlqMessage;
 import lombok.*;
 import org.example.common.dlq.domain.DlqStatus;
 import org.example.common.dlq.domain.event.AbstractDlqEvent;
@@ -94,5 +95,8 @@ public class JpaDlq extends BaseEntity {
     public void markFailed(String errorMessage) {
         this.status = DlqStatus.CONSUME_FAILED;
         this.errorMessage = errorMessage;
+    }
+    public DlqMessage toMessage() {
+        return new DlqMessage(id, transactionId, eventType, aggregateId, getDestination(), payload);
     }
 }

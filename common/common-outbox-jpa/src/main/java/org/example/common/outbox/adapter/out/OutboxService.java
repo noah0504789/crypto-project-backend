@@ -1,9 +1,7 @@
-package org.example.common.outbox.application.service;
+package org.example.common.outbox.adapter.out;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.example.common.outbox.adapter.out.JpaOutbox;
-import org.example.common.outbox.adapter.out.JpaOutboxRepository;
 import org.example.common.outbox.application.port.out.EventPublisherPort;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxStatus;
@@ -104,7 +102,7 @@ public class OutboxService {
 
         CompletionStage<Void> send;
         try {
-            send = publisher.publish(outbox);
+            send = publisher.publish(outbox.toMessage());
         } catch (Exception e) {
             send = CompletableFuture.failedFuture(e);
         }

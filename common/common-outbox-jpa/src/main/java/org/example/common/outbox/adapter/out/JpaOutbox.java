@@ -1,6 +1,7 @@
 package org.example.common.outbox.adapter.out;
 
 import jakarta.persistence.*;
+import org.example.common.outbox.application.port.out.OutboxMessage;
 import lombok.*;
 import org.example.common.jpa.BaseEntity;
 import org.example.common.outbox.domain.OutboxDispatchType;
@@ -114,5 +115,8 @@ public class JpaOutbox extends BaseEntity {
         }
 
         return this.retryCnt >= maxRetryCnt;
+    }
+    public OutboxMessage toMessage() {
+        return new OutboxMessage(id, transactionId, eventType, partitionKey, getDestination(), payload);
     }
 }

@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 public class MyChatRoomBadgeBroadcastEventMapper {
 
     public MyChatRoomBadgeCommand toCommand(MyChatRoomBadgeBroadcastEvent event) {
-        MyChatRoomBadgePayload payload = event.getPayload();
+        MyChatRoomBadgePayload payload = event.payload();
 
         return new MyChatRoomBadgeCommand(
                 payload.id(),

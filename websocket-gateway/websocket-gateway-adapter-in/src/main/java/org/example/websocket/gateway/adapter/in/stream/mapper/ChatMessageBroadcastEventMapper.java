@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 public class ChatMessageBroadcastEventMapper {
 
     public ChatMessageBroadcastCommand toCommand(ChatMessageBroadcastEvent event) {
-        ChatMessagePayload payload = event.getPayload();
+        ChatMessagePayload payload = event.payload();
 
         return new ChatMessageBroadcastCommand(
                 payload.id(),
@@ -17,7 +17,7 @@ public class ChatMessageBroadcastEventMapper {
                 payload.writerId(),
                 payload.content(),
                 payload.createdAt() == null ? 0L : payload.createdAt().toEpochMilli(),
-                event.getClientMessageId()
+                event.clientMessageId()
         );
     }
 }

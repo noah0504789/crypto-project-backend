@@ -1,12 +1,10 @@
-package org.example.common.dlq.application.service;
+package org.example.common.dlq.adapter.out;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.exception.DlqNotFoundException;
 import org.example.common.dlq.application.port.in.DlqRecordUseCase;
 import org.example.common.dlq.domain.DlqStatus;
-import org.example.common.dlq.adapter.out.JpaDlqRepository;
-import org.example.common.dlq.adapter.out.JpaDlq;
 import org.example.common.outbox.application.port.out.EventPublisherPort;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
@@ -58,7 +56,7 @@ public class DlqService implements DlqRecordUseCase {
 
         for (JpaDlq dlq : pendings) {
             try {
-                publisher.publish(dlq);
+                publisher.publish(dlq.toMessage());
                 dlq.markPublished();
 
                 log.info("[dlq] publish success: dlqId={}, txId={}, eventType={}",
