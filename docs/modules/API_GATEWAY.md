@@ -145,7 +145,7 @@ graph TB
 ```
 
   issuer URI는 `git-config-repo/dynamic/jwt.yml`이 공통 `application.yml`의 `uri.internal.oauth2-authorization-server`를 참조한다.
-- 형식·서명·issuer·`id` 검증에 실패한 토큰은 원격 blacklist 조회를 시작하지 않는다. gRPC 오류는 인증 실패 경로로 전파하는 fail-closed 동작이며, 요청 취소 시 gRPC future도 취소한다.
+- 형식·서명·issuer·`id` 검증에 실패한 토큰은 원격 blacklist 조회를 시작하지 않는다. 일반 HTTP 보호 경로에서 gRPC 오류는 503으로 응답하고 다운스트림 호출을 차단한다. 요청 취소 시 gRPC future도 취소한다.
 - **audience(`aud`) 검증은 확인되지 않음.** 위 검증기 외에 aud를 확인하는 코드는 없다(`ReactiveJwtDecoderConfig.java` 전체 검토 기준).
 - 사용 claim: `id`(`JwtClaimKey.USER_ID`), `roles`(`JwtClaimKey.ROLES`) — `JwtClaimKey`.
 - Access Token 읽는 위치: 일반 요청은 `Authorization: Bearer` 헤더(Spring Security 기본), WebSocket은 `?access_token=` 쿼리 파라미터(§6).
@@ -288,7 +288,7 @@ Gateway가 생성·추가하는 헤더는 다음과 같다. Route·인증·Rate 
 | 상황 | 처리 | 근거 |
 |---|---|---|
 | 일반 HTTP 인증 실패(401) | 커스텀 `authenticationEntryPoint` — `WWW-Authenticate: Bearer` + JSON body(`timestamp`,`status`,`error:"UNAUTHORIZED"`,`message`,`path`) | `ReactiveSecurityConfig.java` |
-| blacklist gRPC 조회 실패(500) | 원격 오류를 그대로 전파해 요청을 차단하고 downstream을 호출하지 않음(fail-closed) | `GrpcBlacklistDeadlineE2ETest` |
+| blacklist gRPC 조회 실패(503) | 인증 서버 장애나 deadline 초과 시 요청을 차단하고 다운스트림을 호출하지 않음(fail-closed) | `GrpcBlacklistDeadlineE2ETest` |
 | 일반 HTTP 인가 실패(403) | 커스텀 `accessDeniedHandler` — JSON body(`timestamp`,`status`,`error:"FORBIDDEN"`,`message`,`path`) | `ReactiveSecurityConfig.java` |
 | WebSocket 핸드셰이크 인증 실패(401) | `WebsocketHandshakeAuthWebFilter.unauthorized` — 상태코드만 설정, JSON body 없음 | `WebsocketHandshakeAuthWebFilter.java:97-100` |
 | Rate Limit 초과(429) | `RequestRateLimiterGatewayFilterFactory` — 상태코드와 Rate Limit 헤더 설정, body 없음 | `ReactiveRouteConfig`, `RateLimitConfig` |
