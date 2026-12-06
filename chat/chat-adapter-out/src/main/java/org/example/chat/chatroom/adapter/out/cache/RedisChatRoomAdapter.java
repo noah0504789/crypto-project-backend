@@ -23,6 +23,7 @@ import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import static org.example.common.enums.RedisKey.*;
@@ -97,95 +98,60 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     }
 
     @Override
-    @CacheFailOpen
     public ChatRoomCacheLookupResult listPopularRooms(ChatRoomCategory category, int limit) {
-        String popularKey = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
-
-        List<String> orderedIds = registry.getReplicaZSet(popularKey).reverseRange(0, limit - 1).stream()
-                .filter(Objects::nonNull)
-                .toList();
-
-        return lookupByOrderedIds(orderedIds);
+        String key = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
+        return lookupByOrderedIds(readIndexSafely(key, () -> registry.getReplicaZSet(key)
+                .reverseRange(0, limit - 1).stream().filter(Objects::nonNull).toList()));
     }
 
     @Override
-    @CacheFailOpen
     public ChatRoomCacheLookupResult listPopularRoomsAfter(ChatRoomCategory category, String lastRoomId, Long lastPopularity, int limit) {
-        ZSetOperations<String, String> zOps = replicaHashRedisTemplate.opsForZSet();
-
-        String popularKey = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
-        int buffer = limit * 2;
-
-        Stream<String> s1 = zOps.reverseRangeByScore(
-                popularKey,
-                Double.NEGATIVE_INFINITY,
-                Math.nextDown(lastPopularity.doubleValue()),
-                0L,
-                limit
-        ).stream();
-
-        Stream<String> s2 = zOps.reverseRangeByScoreWithScores(
-                        popularKey,
-                        lastPopularity.doubleValue(),
-                        lastPopularity.doubleValue(),
-                        0L,
-                        buffer
-                ).stream()
-                .map(ZSetOperations.TypedTuple::getValue).filter(Objects::nonNull)
-                .filter(roomId -> roomId.compareTo(lastRoomId) < 0);
-
-        List<String> orderedIds = Stream.concat(s2, s1)
-                .filter(Objects::nonNull)
-                .limit(limit)
-                .toList();
-
-        return lookupByOrderedIds(orderedIds);
+        String key = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
+        return lookupByOrderedIds(readIndexSafely(key, () -> readIndexAfter(
+                replicaHashRedisTemplate.opsForZSet(), key, lastRoomId, lastPopularity, limit)));
     }
 
     @Override
-    @CacheFailOpen
     public ChatRoomCacheLookupResult listLatestActiveRooms(String memberId, int limit) {
-        String recentRoomKey = CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(memberId);
-
-        List<String> orderedIds = registry.getMasterZSet(recentRoomKey).reverseRange(0, limit - 1).stream()
-                .filter(Objects::nonNull)
-                .toList();
-
-        return lookupByOrderedIds(orderedIds);
+        String key = CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(memberId);
+        return lookupByOrderedIds(readIndexSafely(key, () -> registry.getMasterZSet(key)
+                .reverseRange(0, limit - 1).stream().filter(Objects::nonNull).toList()));
     }
 
     @Override
-    @CacheFailOpen
     public ChatRoomCacheLookupResult listActiveRoomsBefore(String memberId, String lastRoomId, Long lastScore, int limit) {
-        ZSetOperations<String, String> zOps = masterHashRedisTemplate.opsForZSet();
+        String key = CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(memberId);
+        return lookupByOrderedIds(readIndexSafely(key, () -> readIndexAfter(
+                masterHashRedisTemplate.opsForZSet(), key, lastRoomId, lastScore, limit)));
+    }
 
-        String recentRoomKey = CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(memberId);
-        int buffer = limit * 2;
-
-        Stream<String> s1 = zOps.reverseRangeByScore(
-                recentRoomKey,
-                Double.NEGATIVE_INFINITY,
-                Math.nextDown(lastScore.doubleValue()),
-                0L,
-                limit
+    private List<String> readIndexAfter(
+            ZSetOperations<String, String> zSet, String key, String lastRoomId, long lastScore, int limit
+    ) {
+        double score = lastScore;
+        Stream<String> lowerScores = zSet.reverseRangeByScore(
+                key, Double.NEGATIVE_INFINITY, Math.nextDown(score), 0L, limit
         ).stream();
-
-        Stream<String> s2 = zOps.reverseRangeByScoreWithScores(
-                        recentRoomKey,
-                        lastScore.doubleValue(),
-                        lastScore.doubleValue(),
-                        0L,
-                        buffer
-                ).stream()
-                .map(ZSetOperations.TypedTuple::getValue).filter(Objects::nonNull)
+        Stream<String> tiedScores = zSet.reverseRangeByScoreWithScores(
+                key, score, score, 0L, limit * 2
+        ).stream()
+                .map(ZSetOperations.TypedTuple::getValue)
+                .filter(Objects::nonNull)
                 .filter(roomId -> roomId.compareTo(lastRoomId) < 0);
 
-        List<String> orderedIds = Stream.concat(s2, s1)
+        return Stream.concat(tiedScores, lowerScores)
                 .filter(Objects::nonNull)
                 .limit(limit)
                 .toList();
+    }
 
-        return lookupByOrderedIds(orderedIds);
+    private List<String> readIndexSafely(String key, Supplier<List<String>> read) {
+        try {
+            return read.get();
+        } catch (RedisConnectionFailureException | RedisSystemException | QueryTimeoutException e) {
+            log.warn("[cache] room index lookup failed. key={}", key, e);
+            return List.of();
+        }
     }
 
     @Override
