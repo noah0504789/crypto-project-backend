@@ -7,7 +7,7 @@
 > - **재검증 조건**: 아래 중 하나라도 변경되면 이 문서를 다시 검증한다.
 >   - 파사드 재수출 목록(`common/build.gradle`) 변경
 >   - `common-core`의 계약 enum/프로퍼티(`RedisKey`·`KafkaTopic`·`KafkaHeaderKey`·`StompDestination`·`JwtClaimKey`·`HttpHeaderKey`·`RoleKey`·`AuthTokenKey` 등) 변경
->   - `common-outbox`/`common-event`의 도메인·이벤트 계약 변경
+>   - `common-outbox-core`/`common-event`의 도메인·이벤트 계약 변경
 >   - `common-jpa`의 Read Replica 라우팅(`@ReadReplica`·`ReadReplicaAspect`) 변경
 >   - `common-arch-test`의 ArchUnit 규칙(`ModuleArchitectureTest`·`PackageArchitectureTest`) 변경
 >   - `common-actuator-*`의 배포 readiness/제어(`DeploymentReadiness`·`DeploymentReadinessHealthIndicator`·`DeploymentControlAuthFilter`) 또는 `git-config-repo/infrastructure/monitoring.yml` health group 변경
@@ -31,14 +31,14 @@
 | `common-core` | 계약 상수·공통 예외·프로퍼티·검증·시계 | enums(`RedisKey`·`KafkaTopic`·`KafkaHeaderKey`·`StompDestination`·`JwtClaimKey`·`JwtHeaderKey`·`HttpHeaderKey`·`AuthTokenKey`·`RoleKey`·`PriceAlertChangeRateThreshold`), 예외(`InfrastructureException`·`InvalidRequestException`·`ResourceNotFoundException` 등), 프로퍼티(`JwtProperties`·`ApiPathProperties`·`AppRedisProperties`·`FrontendProperties`), `ValidationResult`·`@NotBlankIfPresent`, `Clock`/`ClockService`, `ServiceTimeConverter`(서비스 존 `ZONE_ID` 상수 + LocalDateTime↔Instant 변환) | validation starter |
 | `common-jpa` | JPA + Read Replica 라우팅, DB 일시 장애 판정 | `BaseEntity`, `@ReadReplica`, `ReadReplicaAspect`, `DataSourceContextHolder`, `DataSourceType`, `ReplicationRoutingDataSource`, `TransientPersistenceFailures`(Outbox·DLQ·Mongo 번역기가 공유하는 재시도 판정) | data-jpa, aop, mysql(runtime) |
 | `common-event` | Kafka 이벤트 계약·메시지 생성·발행 유틸 | `KafkaEvent`, `KafkaEventFactory`, `HandleableEvent`, `ProducibleEvent`, `RecoverableEvent`, `TypedKey`/`TypedPayload` | common-core, stream-kafka |
-| `common-inbox` | Consumer Inbox 멱등 처리 | `AbstractInboxEvent`, `Inbox`/`InboxService`, `InboxException` 계층 | common-jpa, common-core, common-util, spring-messaging |
+| `common-inbox-core` / `common-inbox-jpa` | 소비 중복 판정 | core의 `InboxRecordPort`를 JPA 어댑터가 구현 | JPA는 구현 모듈에서 사용 |
 | `common-web` | REST(MVC) 공통 | `GlobalExceptionHandler`(`@RestControllerAdvice`), `CursorPage`/`CursorPages`, `MessageConverterConfig` | common-core, web, validation |
 | `common-exception` | 공통 예외 계층·`ErrorResponse` | `InfrastructureException`, `InvalidRequestException`, `ResourceNotFoundException`, `ForbiddenException`, `ServiceUnavailableException`(503), `ConflictException`(409), `ErrorResponse` 등 9종 | 없음(외부 의존 0) |
 | `common-time` | 시각 조회·존 변환·경과시간 측정 | `Clock`/`ClockService`(`monotonicTimeNanos` 포함), `ServiceTimeConverter` | spring-boot 코어 |
 | `common-validation` | Bean Validation 공통 | `ValidationResult`, `FieldErrorDetail`, `NotBlankIfPresent(+Validator)`, `common-validation-messages.properties` | spring-boot-starter-validation |
 | `common-grpc-server` | gRPC 서버 예외 처리 | `AbstractGrpcExceptionAdvice` | common-core, common-exception, grpc server starter |
 | `common-grpc-client` | gRPC client future·오류 처리 | `GrpcFutures`(ListenableFuture 변환, 매핑·취소 전파, 동기 경계 join), `GrpcExceptionTranslator`, `GrpcClientException`, `GrpcFailureCode` | grpc-stub |
-| `common-outbox` | Outbox/DLQ 도메인·서비스(헥사고날) | `Outbox`/`OutboxStatus`/`OutboxService`/`OutboxEventListListener`, `Dlq`/`DlqStatus`/`DlqService`, `Abstract*OutboxEvent(List)`, `*PublishPort` | common-jpa, common-event, common-util, jackson |
+| `common-outbox-core` / `common-outbox-jpa` | Outbox·DLQ | core에 발행 계약과 예외, JPA에 저장·폴링 구현 | 폴러는 전송할 값만 Kafka에 전달 |
 | `common-redis` | Redis 코덱·Fail-open·연산 | `RedisValueCodec`, `RedisHashCodec`, `RedisCodecSupport`/`RedisCodecException`(codec 공통 헬퍼: str/parse/toJson/fromJson), `CacheFailOpen`(+`Aspect`), `StringRedisHashOperations`, `RedisConnectionFactorySupport` | common-core, data-redis, aop, jackson |
 | `common-redisson` | 분산락 | `DistributedLockExecutor`(`tryExecute`: 획득·경합·오류를 결과로 반환), `DistributedLockPolicy`, `RedissonConfig` | common-core, redisson starter |
 | `common-id` | ID 생성 | `SnowflakeIdGenerator`/`SnowflakeIdProvider`, `@SnowflakeId`, `ObjectIdGenerator`(Mongo `ObjectId` — `generate` 무작위, `generateFrom(seed)` 같은 seed 면 같은 값), `IdGenProperties` | common-core, mongodb-bson, data-jpa |
@@ -57,12 +57,14 @@
 `common-core`는 **여러 서비스가 공유하는 계약 문자열·상수의 단일 출처**다. 아래는 외부 계약(→ `external-contracts.md`)으로 취급한다.
 
 - `RedisKey`(pattern + expectedArgCount, hash tag `{chat}`/`{auth}`/`{session}`), `KafkaTopic`·`KafkaHeaderKey`(`event_id`·`transaction_id`·`dlq_id`·`__TypeId__` 등), `StompDestination`, `JwtClaimKey`/`JwtHeaderKey`, `HttpHeaderKey`(`X-User-Id` 등), `AuthTokenKey`(refresh 쿠키명 등), `RoleKey`(`ROLE_*`).
-- 예외 계층: `InfrastructureException`/`InvalidRequestException`/`ResourceNotFoundException`을 기반으로 각 서비스·common 모듈이 파생(예: `common-outbox`의 `*PersistenceException`, `common-config`의 예외). REST 매핑은 `common-web/GlobalExceptionHandler`, gRPC 서버 매핑은 `common-grpc-server`가 담당한다.
+- 예외 계층: `InfrastructureException`/`InvalidRequestException`/`ResourceNotFoundException`을 기반으로 각 서비스·common 모듈이 파생(예: `common-outbox-core`의 `*PersistenceException`, `common-config`의 예외). REST 매핑은 `common-web/GlobalExceptionHandler`, gRPC 서버 매핑은 `common-grpc-server`가 담당한다.
 - 프로퍼티 레코드: `JwtProperties`(`keyName`·`jwksUri`·`signUri`·TTL 등, → `SPRING_CLOUD_CONFIG.md`/`OAUTH2_*`), `ApiPathProperties`, `AppRedisProperties`, `FrontendProperties`.
 
 ## 5. 핵심 패턴 모듈
 
-### 5.1 common-outbox (Outbox/DLQ)
+### 5.1 common-outbox-core / common-outbox-jpa (Outbox/DLQ)
+
+계약 모듈은 방송 이벤트 데이터만 제공한다. 생산 서비스가 발행용 봉투를 조립하고 JPA 리스너가 업무 트랜잭션에서 저장한다. 일반·DLQ 폴러는 저장된 행을 각각 OutboxMessage·DlqMessage로 변환해 Kafka 발행 포트에 전달한다.
 
 Outbox 패턴의 핵심 모듈. **비즈니스 DB write와 이벤트 기록을 같은 트랜잭션에 묶어(transactional outbox)** 발행 유실을 막고, 실제 Kafka 전송은 `outbox-poller`가 별도로 폴링해 수행한다. 서비스는 Kafka로 직접 쏘지 않고 이 흐름만 사용한다.
 
@@ -72,7 +74,7 @@ graph TB
     S1["1 · 비즈니스 서비스<br/>OutboxEventListPublishPort.publish(eventList)"]
     S2["2 · SpringOutboxEventListPublishAdapter<br/>null·empty면 skip"]
     S3["3 · ApplicationEventPublisher.publishEvent<br/>어댑터에 생성자 주입된 publisher"]
-    S4["4 · OutboxEventListListener.handleOutboxEventList<br/>@EventListener — 발행 스레드에서 동기 실행<br/>직렬화 + event.toOutbox(txId, payload)"]
+    S4["4 · OutboxEventListListener.handleOutboxEventList<br/>@EventListener — 발행 스레드에서 동기 실행<br/>직렬화 + JpaOutbox.from(event, txId, payload)"]
     S5["5 · OutboxService.saveAll<br/>@Transactional(transactionManager)"]
   end
 
@@ -106,7 +108,7 @@ graph TB
 1. **서비스가 이벤트 목록 발행**: 비즈니스 서비스가 `OutboxEventListPublishPort.publish(eventList)`를 호출한다(예: `ChatMessageCommandService`, `ChatRoomCommandService`). 도메인 객체가 Spring 빈을 들고 있지 않아도 되도록, 발행은 이 포트를 통한다.
 2. **`SpringOutboxEventListPublishAdapter`**(adapter-out): `eventList`가 null/empty면 skip, 아니면 생성자 주입된 `ApplicationEventPublisher.publishEvent(eventList)`로 Spring 이벤트를 던진다. 직렬화/저장 예외는 `OutboxPersistenceExceptionTranslator`로 번역해 호출자에게 전파(재시도 판단은 호출자 `@Retryable` 몫).
 3. **`ApplicationEventPublisher.publishEvent`**: 빈 생성 시점부터 주입된 publisher라 기동 완료(`ApplicationReadyEvent`) 전에 들어온 요청·Kafka 소비의 발행도 리스너에 도달한다. 과거의 정적 홀더(`EventUtils`)는 기동 완료 전 발행을 조용히 버려 업무 데이터만 커밋되고 Outbox 행이 빠질 수 있어 제거했다.
-4. **`OutboxEventListListener.handleOutboxEventList`**(adapter-in, `@EventListener`): **`@TransactionalEventListener`가 아니라 `@EventListener`이므로 발행 스레드에서 동기 실행되어 호출자의 트랜잭션 안에서 돈다.** 각 `AbstractOutboxEvent`를 `objectMapper.writeValueAsString`으로 직렬화하고 `event.toOutbox(txId, payload)`로 `Outbox` row를 만들어 모은 뒤 `OutboxService.saveAll`. → **호출자가 같은 JPA 트랜잭션에서 업무 쓰기와 발행을 수행하면 함께 롤백**된다. 이 흐름을 유지하려면 리스너를 `@Async`나 커밋 이후 실행으로 바꾸지 않는다. 직렬화 실패는 `OutboxPersistenceException`, DB 실패는 `OutboxPersistenceExceptionTranslator.translate`(→ `Temporary*` 가능)로 던져 호출 트랜잭션을 되돌린다.
+4. **`OutboxEventListListener.handleOutboxEventList`**(adapter-in, `@EventListener`): **`@TransactionalEventListener`가 아니라 `@EventListener`이므로 발행 스레드에서 동기 실행되어 호출자의 트랜잭션 안에서 돈다.** 각 `OutboxEnvelope`의 본문을 `objectMapper.writeValueAsString`으로 직렬화하고 `JpaOutbox.from(event, txId, payload)`로 `Outbox` row를 만들어 모은 뒤 `OutboxService.saveAll`. → **호출자가 같은 JPA 트랜잭션에서 업무 쓰기와 발행을 수행하면 함께 롤백**된다. 이 흐름을 유지하려면 리스너를 `@Async`나 커밋 이후 실행으로 바꾸지 않는다. 직렬화 실패는 `OutboxPersistenceException`, DB 실패는 `OutboxPersistenceExceptionTranslator.translate`(→ `Temporary*` 가능)로 던져 호출 트랜잭션을 되돌린다.
 5. **`OutboxService.saveAll`**(application, `@Transactional("transactionManager")`): `OutboxRepository`로 MySQL outbox 테이블에 `PENDING` 상태로 저장. 여기까지가 커맨드 응답 이전에 끝난다.
 
 #### 폴링 흐름 (relay, 비동기 · outbox-poller)
@@ -116,8 +118,8 @@ graph TB
 
 #### 이벤트/엔티티 구성
 
-- **`AbstractOutboxEventList`**: `List<AbstractOutboxEvent>` + `txId`(생성자에서 `EventIdUtils.generateTxId()`로 채번, 한 커맨드에서 나온 이벤트들을 묶는 추적/멱등 키). 정적 `of(supplier, events...)`로 조립. 발행은 포트 경유.
-- **`AbstractOutboxEvent`**: `aggregateType`(=목적지/토픽)·`aggregateId`·`partitionKey`는 `@JsonIgnore`(outbox 컬럼이지 wire payload가 아님). `toOutbox`가 `Outbox`를 `PENDING`/`retryCnt=0`으로 만든다. 기본값: `getDispatchType()=GENERAL`(하위가 `BROADCAST` override), `getMessageType()=클래스 FQCN`. `getDomainType()`은 `abstract`라 각 이벤트가 자신의 도메인을 직접 반환한다(chat→`CHAT`, market→`MARKET`, notification→`NOTIFICATION`). 라우팅은 `aggregateType`/`dispatchType`이 결정, `domainType`은 메타데이터. JPA 저장은 `JpaOutbox(catalog="event")`로 `event.outbox`를 명시해 서비스 datasource의 기본 DB와 무관하게 공용 Outbox를 사용한다.
+- **`AbstractOutboxEventList`**: `List<OutboxEnvelope>` + `txId`(생성자에서 `EventIdUtils.generateTxId()`로 채번, 한 커맨드에서 나온 이벤트들을 묶는 추적/멱등 키). 정적 `of(supplier, events...)`로 조립. 발행은 포트 경유.
+- **`AbstractOutboxEvent`**: `aggregateType`(=목적지/토픽)·`aggregateId`·`partitionKey`는 `@JsonIgnore`(outbox 컬럼이지 wire payload가 아님). `JpaOutbox.from`이 `Outbox`를 `PENDING`/`retryCnt=0`으로 만든다. 기본값: `getDispatchType()=GENERAL`(하위가 `BROADCAST` override), `getMessageType()`은 각 이벤트가 정한 논리 이름. `getDomainType()`은 `abstract`라 각 이벤트가 자신의 도메인을 직접 반환한다(chat→`CHAT`, market→`MARKET`, notification→`NOTIFICATION`). 라우팅은 `aggregateType`/`dispatchType`이 결정, `domainType`은 메타데이터. JPA 저장은 `JpaOutbox(catalog="event")`로 `event.outbox`를 명시해 서비스 datasource의 기본 DB와 무관하게 공용 Outbox를 사용한다.
 - **`Outbox`**(JPA `@Entity extends BaseEntity`): `id`(`EventIdUtils`), `transactionId`, `aggregateId`, `aggregateType`, `partitionKey`, `@Lob payload`, `eventType`, `domainType`/`dispatchType`/`status`(enum STRING). 상태 변경은 도메인 메서드로만: `markPublished()`·`markFailed()`·`increaseRetryCnt()`·`isRetryExhausted(int)`.
 
 #### 구조·대칭
@@ -128,13 +130,13 @@ graph TB
 
 #### Consumer Inbox
 
-호출 consumer 서비스가 `@Transactional("transactionManager")` 경계를 소유하고, 트랜잭션 시작 직후 `InboxService.save(consumerName,eventId)`를 호출한다. 이 메서드는 `inbox`의 `(consumer_name,event_id)`를 `InboxRepository.insertAndFlush()`의 `saveAndFlush()`로 즉시 INSERT해 비즈니스 처리 전에 unique 중복 검사를 확정한다. 동시 중복은 unique constraint에서 대기 후 하나만 성공하며, 최초 처리 실패 시 Inbox row와 Outbox write가 호출 서비스의 트랜잭션에서 함께 롤백되어 Kafka 재시도가 다시 처리할 수 있다. 서로 다른 consumer가 같은 이벤트를 각각 처리해야 하므로 event ID 단독이 아니라 consumer name과의 복합 unique를 사용한다.
+호출 consumer 서비스가 `@Transactional("transactionManager")` 경계를 소유하고, 트랜잭션 시작 직후 `InboxRecordPort.record(consumerName,eventId)`를 호출한다. 이 메서드는 `inbox`의 `(consumer_name,event_id)`를 `InboxRepository.insertAndFlush()`의 `saveAndFlush()`로 즉시 INSERT해 비즈니스 처리 전에 unique 중복 검사를 확정한다. 동시 중복은 unique constraint에서 대기 후 하나만 성공하며, 최초 처리 실패 시 Inbox row와 Outbox write가 호출 서비스의 트랜잭션에서 함께 롤백되어 Kafka 재시도가 다시 처리할 수 있다. 서로 다른 consumer가 같은 이벤트를 각각 처리해야 하므로 event ID 단독이 아니라 consumer name과의 복합 unique를 사용한다.
 
 중복 INSERT는 트랜잭션을 rollback-only로 만들 수 있으므로 `DuplicateInboxException`은 호출 서비스 밖의 Kafka adapter가 중복 성공으로 변환한다. `Inbox`는 `Persistable<String>`을 구현해 새 객체의 `isNew()`를 true로 반환한다. 할당된 ID가 있어도 `saveAndFlush()`가 persist를 선택하며, 저장·조회 후에는 `@PostPersist`·`@PostLoad`로 신규 상태를 해제한다. 이 신규 판정이 없으면 merge 경로에서 기존 행을 갱신해 중복 선점을 우회할 수 있다. MySQL 중복 키 오류(1062, SQLState 23000)만 중복으로 변환하고, 그 외 무결성·영속성 오류는 실패로 전파한다. 실제 MySQL 통합 테스트로 순차·동시 재전달, 소비자별 독립 처리, Inbox·Outbox 롤백과 재처리를 검증한다.
 
 이 패턴은 자연 키가 없고 반복 실행 시 새로운 알림·fan-out처럼 결과가 누적되는 consumer에 사용한다. 자연 키 INSERT, 값 덮어쓰기, 삭제처럼 연산 자체가 멱등한 consumer에는 처리 이력 저장 비용을 추가하지 않는다. 외부 REST/STOMP 호출은 event DB 트랜잭션으로 원자화되지 않는다.
 
-### 5.2 common-event / common-inbox
+### 5.2 common-event / common-inbox-core / common-inbox-jpa
 - `KafkaEvent`·`ProducibleEvent`·`HandleableEvent`·`RecoverableEvent`가 이벤트 계약 인터페이스. payload 타입 키는 `TypedKey`/`TypedPayload`.
 - `KafkaEventFactory`가 Kafka `Message` 생성 책임을 집중한다. 일반 이벤트는 `createEventMessage`, Outbox는 `createOutboxEventMessage`, DLQ는 `createDlqEventMessage`를 사용하고 공통 헤더 조립은 private 메서드가 담당한다. Outbox/DLQ 발행의 `event_id`는 각각 레코드 ID를 사용해 poll 재시도에도 동일하게 유지한다. `KafkaEvent`는 partition key 계약만 제공하며, 발행 adapter가 Factory를 직접 호출한다.
 - `AbstractInboxEvent`는 Inbox 중복 제거 대상이라는 타입 의미와 header용 `eventId` 발급(`issueEventId()`)을 제공한다. `eventId`를 필드로 보관하지 않는 것이 핵심이다 — 보관하면 역직렬화 때 생성자가 다시 돌아 소비 측 객체에 무의미한 값이 남고, 그 값을 처리 기준으로 쓰면 멱등성이 깨진다. 발행 adapter가 발급해 Kafka `event_id` 헤더에만 싣고, consumer adapter는 header를 Command에 전달한다.
@@ -198,7 +200,7 @@ graph TB
 ## 6. 사용처(대표)
 
 - 전 서비스: `common-core`(계약/예외), `common-web` 또는 `common-grpc-server`(서버 예외 매핑), `common-grpc-client`(client 연결), `common-actuator-*`(모니터링).
-- Kafka/Outbox 사용 서비스(chat·market·notification·outbox-poller 등): `common-event`·`common-outbox`.
+- Kafka/Outbox 사용 서비스(chat·market·notification·outbox-poller 등): `common-event`·`common-outbox-core`, 저장을 담당하는 서비스는 `common-outbox-jpa`.
 - JPA 서비스(user·market 등): `common-jpa`(+ Read Replica). Mongo 서비스(chat·notification): `common-mongo`.
 - ID 필요 서비스(user 등): `common-id`(Snowflake, `idgen.yml`). 분산락 필요 시 `common-redisson`.
   - `SnowflakeIdProvider`는 `@ConditionalOnProperty(prefix="idgen", name="epoch")`로 **idgen 설정을 로드하는 서비스에서만 등록**된다(`@PostConstruct`가 epoch 등을 검증). `@SnowflakeId`를 쓰는 서비스(user·market)는 config.name에 `idgen`을 포함해야 한다. `common-id`를 넓게 스캔하지만 snowflake ID를 안 쓰는 서비스(websocket-gateway 등)는 idgen이 없어 이 빈이 등록되지 않으므로 부팅이 깨지지 않는다.

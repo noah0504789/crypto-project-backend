@@ -33,8 +33,7 @@ Upbit 시세(`upbit-ticker-event`)를 소비해 이동평균 대비 변동률을
 - **Streams 토폴로지 주의**: window/retention(`price-alert-detection.store`, `price-alert-detection.window-minutes`)을 바꾸면 산식·상태 크기에 직접 영향. **state store 이름(`upbit-ticker-store`)은 changelog 토픽과 묶여 있어 바꾸지 않는다.**
 - **시간 설정 검증 유지**: `max-event-age`와 store duration은 양수여야 하고, retention은 store window와 탐지 window를 모두 포함해야 한다. 잘못된 값은 시작 시 `PriceAlertDetectionProperties` 검증으로 차단한다.
 - **토픽 바인딩은 계약**: `git-config-repo/dynamic/market-detection.yml`의 `spring.cloud.stream.bindings`(Streams processor in/out `upbit-ticker-event` → `price-alert-detected-event`)·Kafka Streams EOS(`exactly_once_v2`)를 함께 본다.
-- **DataSource/JPA 자동설정 제외 유지**: 이 서비스는 DB가 없지만 발행 계약(`PriceAlertDetectedEvent` → `AbstractInboxEvent` → `common-inbox` → `common-jpa`)이 `spring-boot-starter-data-jpa`를 전이로 끌어온다. `market-detection.yml`의 `spring.autoconfigure.exclude`(`DataSourceAutoConfiguration`·`HibernateJpaAutoConfiguration`)를 제거하면 `DataSourceAutoConfiguration`이 강제 활성화돼 부팅이 실패한다. 지우지 않는다(상세: `../docs/modules/MARKET_DETECTION.md §3`).
-- **common 영속 서비스 빈 스캔 제외 유지**: `Main`은 `@ComponentScan(basePackages="org.example")` + `@ConfigurationPropertiesScan(basePackages="org.example")`로 common 빈을 넓게 스캔하되, `org.example.common.(outbox|dlq|inbox).*`를 `excludeFilters`로 제외한다. `common-inbox`의 `InboxService`가 JPA Repository를 요구하는데 이 서비스는 이벤트 생성(발행)만 하고 Inbox 영속은 소비자(notification) 몫이라 필요 없다. 이 필터를 지우면 부팅이 실패한다.
+- DB 없는 서비스의 런타임에는 Inbox·Outbox JPA 구현을 추가하지 않는다.
 - **소비 타입은 선언된 타입으로 결정된다**: `upbit-ticker-event`의 값은 `upbit-connector-contract`의 `UpbitTickerEvent`이며, Kafka `__TypeId__` 헤더는 이 바인딩에서 전달되지 않는다(관찰 근거: `../docs/modules/UPBIT_CONNECTOR.md` §6.1). 함수 시그니처 타입을 바꾸면 곧 계약 변경이다.
 - **KafkaEvent 발행 규약**: Streams 처리 결과는 KStream key(`code`)와 value로 발행한다. 목적지는 바인딩이 결정하므로 토픽 변경은 `market-detection.yml`에서 한다.
 - **시간 조회**: `System.nanoTime()`·`System.currentTimeMillis()`를 직접 호출하지 않고 `common-time`의 `Clock`을 주입받는다.
