@@ -7,7 +7,7 @@ import org.example.chat.exception.ChatPersistenceException;
 import org.example.chat.exception.TemporaryChatPersistenceException;
 import org.example.chat.chatmessage.application.exception.DuplicateChatMessageException;
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
-import org.example.common.jpa.exception.TransientPersistenceFailures;
+import org.example.common.tx.TransientStorageFailures;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.MongoTransactionException;
 
@@ -56,7 +56,7 @@ public final class MongoChatPersistenceExceptionTranslator {
 
     /** 공통 일시 장애 판정에 Mongo 트랜잭션 실패와 조회 시간 제한(maxTime) 초과를 더한다. */
     public static boolean isTemporaryFailure(Throwable t) {
-        return TransientPersistenceFailures.isTransient(t)
+        return TransientStorageFailures.isTransient(t)
                 || hasCause(t, MongoTransactionException.class)
                 || hasCause(t, MongoExecutionTimeoutException.class)
                 || hasTransientTransactionLabel(t);

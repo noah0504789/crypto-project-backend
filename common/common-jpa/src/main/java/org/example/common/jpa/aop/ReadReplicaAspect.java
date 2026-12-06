@@ -13,7 +13,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Order(1)
 public class ReadReplicaAspect {
 
-    @Around("@annotation(org.example.common.jpa.annotation.ReadReplica) || @within(org.example.common.jpa.annotation.ReadReplica)")
+    @Around("@annotation(org.example.common.tx.ReadReplica) || @within(org.example.common.tx.ReadReplica)")
     public Object routeToReadReplica(ProceedingJoinPoint joinPoint) throws Throwable {
         if (isWriteTransactionActive()) {
             return joinPoint.proceed();

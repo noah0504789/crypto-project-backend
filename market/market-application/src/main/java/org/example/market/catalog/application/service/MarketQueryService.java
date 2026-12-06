@@ -1,7 +1,7 @@
 package org.example.market.catalog.application.service;
 
 import lombok.RequiredArgsConstructor;
-import org.example.common.jpa.annotation.ReadReplica;
+import org.example.common.tx.ReadReplica;
 import org.example.market.catalog.application.cache.MarketCacheNames;
 import org.example.market.catalog.application.port.in.MarketQueryUseCase;
 import org.example.market.catalog.application.port.out.MarketPersistencePort;

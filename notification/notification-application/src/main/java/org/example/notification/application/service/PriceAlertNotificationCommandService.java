@@ -3,7 +3,7 @@ package org.example.notification.application.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.time.Clock;
-import org.example.common.inbox.application.service.InboxService;
+import org.example.common.inbox.application.port.out.InboxRecordPort;
 import org.example.common.inbox.exception.DuplicateInboxException;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
@@ -32,7 +32,7 @@ public class PriceAlertNotificationCommandService implements PriceAlertNotificat
     private final PriceAlertNotificationIdGeneratorPort idGeneratorPort;
     private final PriceAlertRecipientQueryPort priceAlertRecipientQueryPort;
     private final OutboxEventListPublishPort outboxEventListPublishPort;
-    private final InboxService inboxService;
+    private final InboxRecordPort inboxRecordPort;
     private final PriceAlertNotificationProperties properties;
 
     @Override
@@ -41,7 +41,7 @@ public class PriceAlertNotificationCommandService implements PriceAlertNotificat
             rollbackFor = DuplicateInboxException.class
     )
     public void create(PriceAlertNotificationCreateCommand command) {
-        inboxService.save(command.consumerName(), command.eventId());
+        inboxRecordPort.record(command.consumerName(), command.eventId());
 
         if (isStale(command.occurredAtMs())) {
             log.info(
