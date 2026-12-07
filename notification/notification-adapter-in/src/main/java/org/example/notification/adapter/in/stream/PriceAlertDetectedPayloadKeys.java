@@ -1,8 +1,8 @@
-package org.example.marketdetection.contract.event;
+package org.example.notification.adapter.in.stream;
 
 import org.example.common.event.TypedKey;
 
-public final class PriceAlertDetectedPayloadKeys {
+final class PriceAlertDetectedPayloadKeys {
 
     private PriceAlertDetectedPayloadKeys() {
     }

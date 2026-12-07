@@ -18,6 +18,10 @@ public abstract class AbstractInboxEvent {
     }
 
     public final String extractEventId(Message<?> message) {
+        return readEventId(message);
+    }
+
+    public static String readEventId(Message<?> message) {
         Object header = message.getHeaders().get(KafkaHeaderKey.EVENT_ID.value());
 
         if (header instanceof byte[] bytes) {

@@ -32,15 +32,15 @@ class KafkaNotificationBinderUnitTest {
         KafkaNotificationBinder binder = new KafkaNotificationBinder();
         Consumer<Message<PriceAlertDetectedEvent>> consumer =
                 binder.priceAlertDetectedEventConsumer(useCase);
-        PriceAlertDetectedEvent event = PriceAlertDetectedEvent.builder()
-                .code("KRW-BTC")
-                .price(110.0)
-                .occurredAtMs(1_000L)
-                .avgInterval(3)
-                .avgPrice(100.0)
-                .changeRate(0.1)
-                .threshold("PERCENT_3")
-                .build();
+        PriceAlertDetectedEvent event = new PriceAlertDetectedEvent(
+                "KRW-BTC",
+                110.0,
+                1_000L,
+                3,
+                100.0,
+                0.1,
+                "PERCENT_3"
+        );
         doThrow(new DuplicateInboxException(
                 "notification.price-alert-detected",
                 EVENT_ID,

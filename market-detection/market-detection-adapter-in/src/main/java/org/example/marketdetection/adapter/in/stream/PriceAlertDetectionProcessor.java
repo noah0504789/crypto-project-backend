@@ -2,6 +2,7 @@ package org.example.marketdetection.adapter.in.stream;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.UUID;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -171,7 +172,7 @@ public class PriceAlertDetectionProcessor implements Processor<String, UpbitTick
         RecordHeaders headers = new RecordHeaders(record.headers());
         headers.add(
                 KafkaHeaderKey.EVENT_ID.value(),
-                event.issueEventId().getBytes(StandardCharsets.UTF_8)
+                UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8)
         );
 
         context.forward(new Record<>(code, event, pricePoint.timestamp(), headers));

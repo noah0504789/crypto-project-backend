@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -91,6 +92,19 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
                         new JsonSerde<>(PriceAlertDetectedEvent.class).deserializer());
     }
 
+    @Test
+    void detectedEventKeepsTheKafkaJsonFields() throws Exception {
+        var event = new PriceAlertDetectedEvent(CODE, 110.0, 1_000L, 3, 100.0, 0.1, "PERCENT_3");
+        try (var serde = new JsonSerde<>(PriceAlertDetectedEvent.class)) {
+            byte[] payload = serde.serializer().serialize(OUTPUT_TOPIC, event);
+            ObjectMapper mapper = new ObjectMapper();
+            assertThat(mapper.readTree(payload)).isEqualTo(mapper.readTree("""
+                    {"code":"KRW-BTC","price":110.0,"occurredAtMs":1000,"avgInterval":3,
+                     "avgPrice":100.0,"changeRate":0.1,"threshold":"PERCENT_3"}
+                    """));
+        }
+    }
+
     @AfterEach
     void tearDown() {
         if (testDriver != null) {
@@ -134,7 +148,7 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
 
         assertThat(outputTopic.readValuesToList())
                 .isNotEmpty()
-                .allSatisfy(event -> assertThat(event.getOccurredAtMs()).isEqualTo(9_000L));
+                .allSatisfy(event -> assertThat(event.occurredAtMs()).isEqualTo(9_000L));
     }
 
     @Test
@@ -159,12 +173,13 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
         inputTopic.pipeInput(CODE, tickerEvent(110.0, 2_000L), Instant.ofEpochMilli(2_000L));
 
         // then
-        List<PriceAlertDetectedEvent> events = outputTopic.readValuesToList();
+        var records = outputTopic.readRecordsToList();
+        List<PriceAlertDetectedEvent> events = records.stream().map(record -> record.value()).toList();
 
         assertThat(events)
-                .extracting(PriceAlertDetectedEvent::getThreshold)
+                .extracting(PriceAlertDetectedEvent::threshold)
                 .containsExactlyInAnyOrder("PERCENT_3", "PERCENT_5", "PERCENT_7");
-        assertThat(events).extracting(PriceAlertDetectedEvent::getPartitionKey).containsOnly(CODE);
+        assertThat(records).extracting(record -> record.key()).containsOnly(CODE);
     }
 
     @Test
