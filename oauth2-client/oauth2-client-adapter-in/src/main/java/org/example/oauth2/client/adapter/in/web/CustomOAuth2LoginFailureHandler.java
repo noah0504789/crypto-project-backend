@@ -1,4 +1,4 @@
-package org.example.oauth2.client.handler;
+package org.example.oauth2.client.adapter.in.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;

@@ -1,7 +1,7 @@
 package org.example.oauth2.authorizationserver.adapter.in.config;
 
 import org.example.common.enums.JwtClaimKey;
-import org.example.oauth2.authorizationserver.user.application.service.UserQueryService;
+import org.example.oauth2.authorizationserver.user.application.port.in.UserQueryUseCase;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
@@ -39,7 +39,7 @@ public class TokenConfig {
     }
 
     @Bean
-    public OAuth2TokenCustomizer<JwtEncodingContext> jwtCustomizer(UserQueryService userQueryService) {
+    public OAuth2TokenCustomizer<JwtEncodingContext> jwtCustomizer(UserQueryUseCase userQueryService) {
         return context -> {
             if (!OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
                 return;

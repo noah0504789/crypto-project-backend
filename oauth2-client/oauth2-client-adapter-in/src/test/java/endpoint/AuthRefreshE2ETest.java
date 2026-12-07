@@ -9,6 +9,7 @@ import org.example.oauth2.client.adapter.in.web.AuthController;
 import org.example.common.config.MessageConverterConfig;
 import org.example.oauth2.client.adapter.in.config.SecurityFilterChainConfig;
 import org.example.oauth2.client.token.application.port.out.AuthServerTokenPort;
+import org.example.oauth2.client.adapter.in.web.RefreshTokenCookies;
 import org.example.oauth2.client.token.application.service.RefreshTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.mockito.Mockito;
@@ -39,6 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
         AuthController.class,
         RefreshTokenService.class,
+        RefreshTokenCookies.class,
 
         // 실제 운영 설정
         MessageConverterConfig.class,

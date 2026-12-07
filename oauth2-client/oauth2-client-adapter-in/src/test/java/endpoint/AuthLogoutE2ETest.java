@@ -7,8 +7,9 @@ import config.TestPropertiesConfig;
 import org.example.common.config.MessageConverterConfig;
 import org.example.oauth2.client.adapter.in.config.SecurityFilterChainConfig;
 import org.example.oauth2.client.token.application.port.out.AuthServerTokenPort;
-import org.example.oauth2.client.handler.CustomLogoutSuccessHandler;
+import org.example.oauth2.client.adapter.in.web.CustomLogoutSuccessHandler;
 import org.example.oauth2.client.token.application.service.BlacklistTokenService;
+import org.example.oauth2.client.adapter.in.web.RefreshTokenCookies;
 import org.example.oauth2.client.token.application.service.RefreshTokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -27,13 +28,11 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.List;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.reset;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -42,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
         CustomLogoutSuccessHandler.class,
         RefreshTokenService.class,
+        RefreshTokenCookies.class,
 
         SecurityFilterChainConfig.class,
         MessageConverterConfig.class,

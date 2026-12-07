@@ -1,4 +1,4 @@
-package org.example.oauth2.client.handler;
+package org.example.oauth2.client.adapter.in.web;
 
 import com.nimbusds.jwt.SignedJWT;
 import jakarta.servlet.http.HttpServletRequest;
@@ -6,8 +6,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.example.common.enums.AuthTokenKey;
 import org.example.oauth2.client.properties.InternalAuthServerProperties;
-import org.example.oauth2.client.token.application.service.BlacklistTokenService;
-import org.example.oauth2.client.token.application.service.RefreshTokenService;
+import org.example.oauth2.client.token.application.port.in.BlacklistTokenUseCase;
+import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.Authentication;
@@ -30,8 +30,9 @@ public class CustomLogoutSuccessHandler implements LogoutSuccessHandler {
     private static final String LOGOUT_SUCCESS_MESSAGE = "logout success!";
 
     private final OAuth2AuthorizedClientService authorizedClientService;
-    private final RefreshTokenService refreshTokenService;
-    private final BlacklistTokenService blacklistTokenService;
+    private final RefreshTokenUseCase refreshTokenService;
+    private final RefreshTokenCookies refreshTokenCookies;
+    private final BlacklistTokenUseCase blacklistTokenService;
     private final JwtDecoder authServerJwtDecoder;
     private final InternalAuthServerProperties internalAuthServerProperties;
 
@@ -57,7 +58,7 @@ public class CustomLogoutSuccessHandler implements LogoutSuccessHandler {
 
         String clientRegistrationId = internalAuthServerProperties.clientRegistrationId();
         String refreshToken = refreshTokenService.findValue(clientRegistrationId, email);
-        ResponseCookie refreshTokenDeleteCookie = refreshTokenService.deleteResponseCookie(refreshToken);
+        ResponseCookie refreshTokenDeleteCookie = refreshTokenCookies.deleteResponseCookie(refreshToken);
 
         authorizedClientService.removeAuthorizedClient(clientRegistrationId, email);
 

@@ -21,11 +21,6 @@ import java.util.stream.Stream;
 @AnalyzeClasses(packages = "org.example.arch")
 class PackageArchitectureTest {
 
-    private static final List<String> ADAPTER_IN_APPLICATION_SERVICE_EXEMPTIONS =
-            List.of(
-                    "oauth2-authorization-server/oauth2-authorization-server-adapter-in",
-                    "oauth2-client/oauth2-client-adapter-in");
-
     private static final List<ServiceBoundary> SERVICE_BOUNDARIES =
             List.of(
                     new ServiceBoundary(
@@ -199,15 +194,7 @@ class PackageArchitectureTest {
                                                                 "..application.service.query..",
                                                                 "..application.service.result.."))));
 
-        List<String> adapterInModules =
-                moduleDirectoriesEndingWith("-adapter-in").stream()
-                        .filter(
-                                directory ->
-                                        !ADAPTER_IN_APPLICATION_SERVICE_EXEMPTIONS.contains(
-                                                directory))
-                        .toList();
-
-        checkAllowingEmpty(rule, importMainClasses(adapterInModules));
+        checkAllowingEmpty(rule, importMainClasses(moduleDirectoriesEndingWith("-adapter-in")));
     }
 
     @ArchTest

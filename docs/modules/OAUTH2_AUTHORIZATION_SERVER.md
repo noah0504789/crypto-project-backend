@@ -47,7 +47,7 @@
 
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
-| `-application` | application | `CustomOAuth2AuthorizationService`, `CustomAuthenticationSuccessHandler`, refresh 정책, token/user 포트, `UserQueryService` | `common-core`, `user-contract`, spring-authorization-server |
+| `-application` | application | `CustomOAuth2AuthorizationService`, refresh 정책, token/user 포트, `UserQueryService` | `common-core`, `user-contract`, spring-authorization-server |
 | `-adapter-in` | adapter-in | 서버 설정 3종(`AuthorizationServerConfig`/`SecurityFilterChainConfig`/`TokenConfig`), gRPC 서비스 4종 | `common-web`, `common-grpc-server`, `protobuf`, application |
 | `-adapter-out` | adapter-out | Redis 토큰 어댑터 4종(+Lua), `Rs256JwtEncoder`(Vault), `GrpcUserQueryAdapter`, infra config | `common-redis`, `user-client`, caffeine |
 | `-bootstrap` | 실행 | `Main`, `application.yml` | 위 3개 + config/eureka/bus |
@@ -63,7 +63,7 @@
 | `SecurityFilterChainConfig` | adapter-in | `OAuth2AuthorizationServerConfigurer` 조립, 토큰 엔드포인트에 성공 핸들러 연결, client 인증 실패 401 |
 | `TokenConfig` | adapter-in | `OAuth2TokenGenerator`(RS256 JwtGenerator+델리게이트), access 토큰 커스터마이저(`roles`,`id` claim 추가) |
 | `CustomOAuth2AuthorizationService` | application | `OAuth2AuthorizationService` 구현. refresh 캐시(save), Redis에서 토큰→Authorization 복원(findByToken) |
-| `CustomAuthenticationSuccessHandler` | application | 토큰 발급 성공 시 refresh 회전·저장·토큰 응답 작성 |
+| `CustomAuthenticationSuccessHandler` | adapter-in | 토큰 발급 성공 시 refresh 회전·저장·토큰 응답 작성 |
 | `RotatingRefreshTokenPolicy` | application | 매 발급 시 신규 refresh 생성(항상 저장) |
 | `Rs256JwtEncoder` | adapter-out | header/payload base64url 구성 → Config Server `/sign`(Vault Transit) 위임 서명 |
 | `Redis*TokenAdapter`(4) | adapter-out | access/refresh/blacklist/authorizedClient의 Redis 저장·조회 |
@@ -169,7 +169,7 @@ proto: `protobuf/src/main/proto/auth/v1/auth-service.proto`. 서버: adapter-in�
 | 구분 | 테스트·설정 | 검증 범위·환경 |
 |---|---|---|
 | adapter-in | `OAuth2TokenEndpointIntegrationTest` | 토큰 엔드포인트 통합 |
-| application | `CustomOAuth2AuthorizationServiceTest`, `CustomAuthenticationSuccessHandlerTest`, `RotatingRefreshTokenPolicyTest` | authorization service·로그인 성공 처리·refresh token 회전 정책 |
+| application | `CustomOAuth2AuthorizationServiceTest`, `RotatingRefreshTokenPolicyTest` | authorization service·refresh token 회전 정책 |
 | adapter-out | `Rs256JwtEncoderTest`, `RedisAuthorizedClientAdapter{,Integration}Test`, `RedisRefreshTokenAdapter{,Integration}Test` | JWT encoder 및 Redis authorized client/refresh token 저장소 |
 | 공통 설정 | `TestRedisConfig`, `TestPropertiesConfig`, `TestObjectMapperConfig` | 테스트용 Redis·properties·ObjectMapper 설정 |
 

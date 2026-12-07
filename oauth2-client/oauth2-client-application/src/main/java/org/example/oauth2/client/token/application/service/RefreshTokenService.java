@@ -1,15 +1,11 @@
 package org.example.oauth2.client.token.application.service;
 
-import jakarta.servlet.http.Cookie;
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.example.common.enums.AuthTokenKey;
 import org.example.oauth2.client.properties.InternalAuthServerProperties;
-import org.example.common.properties.JwtProperties;
 import org.example.oauth2.client.exception.OAuth2ClientInfrastructureException;
+import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase;
 import org.example.oauth2.client.token.application.port.out.AuthServerTokenPort;
-import org.springframework.http.ResponseCookie;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGrantRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -18,27 +14,24 @@ import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
 import org.springframework.stereotype.Service;
-import org.springframework.util.StringUtils;
-
-import java.time.Duration;
-import java.util.Arrays;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class RefreshTokenService {
+public class RefreshTokenService implements RefreshTokenUseCase {
 
     private final AuthServerTokenPort authServerTokenPort;
-    private final JwtProperties jwtProperties;
     private final ClientRegistrationRepository clientRegistrationRepository;
     private final OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest> refreshTokenResponseClient;
     private final InternalAuthServerProperties internalAuthServerProperties;
 
+    @Override
     public String findValue(String clientRegistrationId, String username) {
         return authServerTokenPort.findRefreshToken(clientRegistrationId, username);
     }
 
-    public OAuth2AccessTokenResponse reissue(String refreshTokenValue) {
+    @Override
+    public ReissuedTokens reissue(String refreshTokenValue) {
         String clientRegistrationId = internalAuthServerProperties.clientRegistrationId();
         ClientRegistration clientRegistration = clientRegistrationRepository.findByRegistrationId(clientRegistrationId);
 
@@ -55,40 +48,10 @@ public class RefreshTokenService {
                         new OAuth2RefreshToken(refreshTokenValue, null)
                 );
 
-        return refreshTokenResponseClient.getTokenResponse(grantRequest);
-    }
-
-    public String extractRefreshToken(HttpServletRequest request) {
-        if (request == null || request.getCookies() == null) {
-            return null;
-        }
-
-        return Arrays.stream(request.getCookies())
-                .filter(cookie -> AuthTokenKey.REFRESH_TOKEN_COOKIE.value().equals(cookie.getName()))
-                .map(Cookie::getValue)
-                .filter(StringUtils::hasText)
-                .findFirst()
-                .orElse(null);
-    }
-
-    public ResponseCookie getResponseCookie(String refreshToken) {
-        return ResponseCookie.from(AuthTokenKey.REFRESH_TOKEN_COOKIE.value(), refreshToken)
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("None")
-                .maxAge(Duration.ofMillis(jwtProperties.refreshTokenExpirationMs()))
-                .path("/")
-                .build();
-    }
-
-    public ResponseCookie deleteResponseCookie(String refreshToken) {
-        return ResponseCookie.from(AuthTokenKey.REFRESH_TOKEN_COOKIE.value(), refreshToken == null ? "" : refreshToken)
-                .httpOnly(true)
-                .secure(true)
-                .sameSite("None")
-                .maxAge(0)
-                .path("/")
-                .build();
+        OAuth2AccessTokenResponse response = refreshTokenResponseClient.getTokenResponse(grantRequest);
+        OAuth2RefreshToken refreshToken = response.getRefreshToken();
+        return new ReissuedTokens(response.getAccessToken().getTokenValue(),
+                refreshToken == null ? null : refreshToken.getTokenValue());
     }
 
     private OAuth2AccessToken placeholderAccessTokenForRefreshGrant() {
