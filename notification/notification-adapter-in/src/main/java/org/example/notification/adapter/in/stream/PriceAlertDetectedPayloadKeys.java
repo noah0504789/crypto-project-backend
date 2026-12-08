@@ -2,7 +2,7 @@ package org.example.notification.adapter.in.stream;
 
 import org.example.common.event.TypedKey;
 
-final class PriceAlertDetectedPayloadKeys {
+public final class PriceAlertDetectedPayloadKeys {
 
     private PriceAlertDetectedPayloadKeys() {
     }

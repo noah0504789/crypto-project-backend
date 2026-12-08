@@ -4,12 +4,12 @@ import org.example.common.event.TypedPayload;
 import org.example.marketdetection.contract.event.PriceAlertDetectedEvent;
 import org.example.notification.application.service.command.PriceAlertNotificationCreateCommand;
 
-final class PriceAlertDetectedEventMapper {
+public final class PriceAlertDetectedEventMapper {
 
     private PriceAlertDetectedEventMapper() {
     }
 
-    static PriceAlertNotificationCreateCommand toCommand(
+    public static PriceAlertNotificationCreateCommand toCommand(
             PriceAlertDetectedEvent event, String eventId, String transactionId
     ) {
         return PriceAlertNotificationCreateCommand.builder()
