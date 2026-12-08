@@ -178,6 +178,7 @@ class PackageArchitectureTest {
                         .resideInAnyPackage(
                                 "org.springframework.data..",
                                 "org.redisson..",
+                                "com.github.benmanes.caffeine..",
                                 "com.mongodb..",
                                 "jakarta.persistence..");
 

@@ -10,6 +10,5 @@ dependencies {
     implementation project(':common:common-time')
     implementation project(':common:common-exception')
     implementation project(':common:common-outbox-core')
-    implementation(libs.caffeine)
     implementation(libs.spring.boot.starter.cache)
 }

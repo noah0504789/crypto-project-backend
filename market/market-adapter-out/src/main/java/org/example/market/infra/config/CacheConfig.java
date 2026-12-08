@@ -1,4 +1,4 @@
-package org.example.market.config;
+package org.example.market.infra.config;
 
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.example.market.catalog.application.cache.MarketCacheNames;
