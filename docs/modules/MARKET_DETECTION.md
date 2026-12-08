@@ -188,7 +188,7 @@ market-detection은 stateful Kafka 처리 결과가 곧 Kafka 출력이고 외�
 
 ## 5. 계약
 
-- **생산(외부 계약)**: `market-detection-contract`의 `PriceAlertDetectedEvent`(`AbstractInboxEvent` 상속, `implements KafkaEvent, ProducibleEvent`). 내부 `eventId`는 JSON에서 제외하고 Kafka header로 전달하며, payload는 `{ code, price, timestamp, avgInterval, avgPrice, changeRate, threshold }`로 구성한다. 토픽은 `PRICE_ALERT_DETECTED`(binding `priceAlertDetectionProcessor-out-0` → `price-alert-detected-event`), 파티션 키는 `code`다. `toPayload()`는 `PriceAlertDetectedPayloadKeys`(TypedKey)로 키-값 페이로드를 만든다(notification이 web push payload로 전달). 소비자 `notification`과 함께 변경한다(→ `../../.claude/rules/external-contracts.md`).
+- **생산(외부 계약)**: `market-detection-contract`의 `PriceAlertDetectedEvent`는 `{ code, price, occurredAtMs, avgInterval, avgPrice, changeRate, threshold }`를 담는 record다. Streams 생산자가 `event_id` 헤더와 `code` 키를 붙여 `price-alert-detected-event`로 보낸다. 논리 타입 헤더는 `price.alert.detected.v1`이다. notification 인바운드 어댑터가 헤더를 읽고 알림 페이로드를 조립한다.
 - **공유 임계값 계약**: `common-core/PriceAlertChangeRateThreshold`(`PERCENT_3/5/7`)는 market-detection(탐지)·notification(수신자 조회 rate 변환)·market(정확 일치 조회)이 공유한다.
 - **소비 토픽**: `upbit-ticker-event`(`upbit-connector` 발행 → 이 서비스의 Kafka Streams 입력). 값 타입은 `upbit-connector-contract`의 `UpbitTickerEvent`이며 `__TypeId__` 헤더가 아니라 **선언된 타입**으로 역직렬화된다(→ [`UPBIT_CONNECTOR.md`](UPBIT_CONNECTOR.md) §6.1). auto-create(`auto-create-topics: true`).
 
@@ -219,7 +219,7 @@ market-detection은 stateful Kafka 처리 결과가 곧 Kafka 출력이고 외�
 
 | 파일 | 이유 |
 |---|---|
-| `PriceAlertDetectedEvent` · `PriceAlertDetectedPayloadKeys` | notification이 소비하는 발행 계약 |
+| `PriceAlertDetectedEvent` | notification이 소비하는 데이터 계약 |
 | `common-core/PriceAlertChangeRateThreshold` | 3서비스 공유 임계값 계약(탐지·수신자 조회·정확 일치) |
 | `PriceChange` | 변동률 산식·임계 매칭 |
 | `PriceAlertDetectionProcessor` / `StateStoreConfig.java` | WindowStore 접근·forward·store 정의 |

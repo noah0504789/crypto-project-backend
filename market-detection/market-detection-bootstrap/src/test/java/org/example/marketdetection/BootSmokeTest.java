@@ -68,7 +68,8 @@ class BootSmokeTest {
                 assertThat(ticker.deserializer().deserialize("input", headers, json).code()).isEqualTo("KRW-BTC");
             }
             var headers = new RecordHeaders();
-            alert.serializer().serialize("output", headers, PriceAlertDetectedEvent.builder().code("KRW-BTC").build());
+            alert.serializer().serialize("output", headers,
+                    PriceAlertDetectedEvent.builder().code("KRW-BTC").build());
             assertThat(new String(headers.lastHeader("__TypeId__").value(), StandardCharsets.UTF_8))
                     .isEqualTo("price.alert.detected.v1");
         }

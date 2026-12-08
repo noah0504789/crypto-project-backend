@@ -6,6 +6,7 @@ dependencies {
     implementation project(':common:common-core')
     implementation project(':common:common-event')
     implementation project(':common:common-time')
+    implementation project(':common:common-util')
     implementation project(':upbit-connector:upbit-connector-contract')
     implementation project(':market-detection:market-detection-application')
     implementation project(':market-detection:market-detection-contract')

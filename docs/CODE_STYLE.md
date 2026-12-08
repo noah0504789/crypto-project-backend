@@ -92,7 +92,7 @@
 | `*Config` | Spring configuration |
 | `*Response`, `*Request`, `*Command`, `*Result` | DTO |
 
-**gRPC 관련 타입은 `Grpc`를 맨 앞에 붙인다.** 중간에 끼워넣지 않는다 — `GrpcUserClient`·`GrpcChatMessageService`·`GrpcBlacklistTokenClientAdapter`처럼 접두로 통일해야 gRPC 경계에 닿는 타입을 이름만으로 걸러낼 수 있다. 다른 접미 규칙과 겹치면 접두를 우선한다: `GrpcUserClientProperties`(○) / `UserGrpcClientProperties`(×). 단 **`Abstract` 접두가 있으면 그쪽이 먼저**다(`AbstractGrpcExceptionAdvice`) — 추상 여부가 사용 방식을 바꾸므로 신호가 더 강하다. 저장소 선례: `AbstractOutboxEvent`·`AbstractInboxEvent`·`AbstractDlqEvent`.
+**gRPC 관련 타입은 `Grpc`를 맨 앞에 붙인다.** 중간에 끼워넣지 않는다 — `GrpcUserClient`·`GrpcChatMessageService`·`GrpcBlacklistTokenClientAdapter`처럼 접두로 통일해야 gRPC 경계에 닿는 타입을 이름만으로 걸러낼 수 있다. 다른 접미 규칙과 겹치면 접두를 우선한다: `GrpcUserClientProperties`(○) / `UserGrpcClientProperties`(×). 단 **`Abstract` 접두가 있으면 그쪽이 먼저**다(`AbstractGrpcExceptionAdvice`) — 추상 여부가 사용 방식을 바꾸므로 신호가 더 강하다. 저장소 선례: `AbstractOutboxEvent`·`AbstractDlqEvent`.
 
 ### 3.2 메서드
 

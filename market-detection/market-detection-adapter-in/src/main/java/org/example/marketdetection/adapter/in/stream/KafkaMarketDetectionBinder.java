@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import lombok.RequiredArgsConstructor;
 import org.apache.kafka.streams.kstream.KStream;
 import org.apache.kafka.streams.kstream.Named;
+import org.example.common.util.EventIdUtils;
 import org.example.marketdetection.application.port.in.PriceAlertDetectUseCase;
 import org.example.marketdetection.application.properties.PriceAlertDetectionProperties;
 import org.example.marketdetection.contract.event.PriceAlertDetectedEvent;
@@ -24,7 +25,8 @@ public class KafkaMarketDetectionBinder {
     ) {
         return input ->
                 input.process(
-                        () -> new PriceAlertDetectionProcessor(priceAlertDetectUseCase, properties, meterRegistry),
+                        () -> new PriceAlertDetectionProcessor(
+                                priceAlertDetectUseCase, properties, meterRegistry, EventIdUtils::generateUUID),
                         Named.as("price-alert-detector"),
                         properties.store().name());
     }

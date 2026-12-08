@@ -3,6 +3,7 @@ package org.example.notification.adapter.in.stream;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.enums.KafkaHeaderKey;
 import org.example.common.event.HandleableEvent;
+import org.example.common.inbox.domain.event.InboxEventHeaders;
 import org.example.common.inbox.exception.DuplicateInboxException;
 import org.example.marketdetection.contract.event.PriceAlertDetectedEvent;
 import org.example.notification.application.port.in.PriceAlertNotificationCommandUseCase;
@@ -27,22 +28,11 @@ public class KafkaNotificationBinder {
     public Consumer<Message<PriceAlertDetectedEvent>> priceAlertDetectedEventConsumer(PriceAlertNotificationCommandUseCase priceAlertNotificationCommandUseCase) {
         return message -> {
             PriceAlertDetectedEvent event = message.getPayload();
-            String eventId = event.extractEventId(message);
+            String eventId = InboxEventHeaders.readEventId(message);
             String transactionId = message.getHeaders().get(KafkaHeaderKey.TRANSACTION_ID.value()) + "";
 
             PriceAlertNotificationCreateCommand command =
-                    PriceAlertNotificationCreateCommand.builder()
-                            .eventId(eventId)
-                            .code(event.getCode())
-                            .price(event.getPrice())
-                            .occurredAtMs(event.getOccurredAtMs())
-                            .avgInterval(event.getAvgInterval())
-                            .avgPrice(event.getAvgPrice())
-                            .changeRate(event.getChangeRate())
-                            .threshold(event.getThreshold())
-                            .typedPayload(event.toPayload())
-                            .transactionId(transactionId)
-                            .build();
+                    PriceAlertDetectedEventMapper.toCommand(event, eventId, transactionId);
 
             try {
                 priceAlertNotificationCommandUseCase.create(command);

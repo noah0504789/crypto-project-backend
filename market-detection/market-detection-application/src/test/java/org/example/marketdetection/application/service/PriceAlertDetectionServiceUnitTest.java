@@ -60,17 +60,17 @@ class PriceAlertDetectionServiceUnitTest {
 
         // then
         assertThat(events)
-                .extracting(PriceAlertDetectedEvent::getThreshold)
+                .extracting(PriceAlertDetectedEvent::threshold)
                 .containsExactlyInAnyOrder("PERCENT_3", "PERCENT_5", "PERCENT_7");
 
         assertThat(events)
                 .allSatisfy(
                         event -> {
-                            assertThat(event.getCode()).isEqualTo(CODE);
-                            assertThat(event.getPrice()).isEqualTo(110.0);
-                            assertThat(event.getAvgPrice()).isEqualTo(100.0);
-                            assertThat(event.getOccurredAtMs()).isEqualTo(3_000L);
-                            assertThat(event.getAvgInterval()).isEqualTo(3);
+                            assertThat(event.code()).isEqualTo(CODE);
+                            assertThat(event.price()).isEqualTo(110.0);
+                            assertThat(event.avgPrice()).isEqualTo(100.0);
+                            assertThat(event.occurredAtMs()).isEqualTo(3_000L);
+                            assertThat(event.avgInterval()).isEqualTo(3);
                         });
     }
 }
