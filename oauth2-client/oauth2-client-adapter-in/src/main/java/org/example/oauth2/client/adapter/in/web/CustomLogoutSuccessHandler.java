@@ -30,7 +30,7 @@ public class CustomLogoutSuccessHandler implements LogoutSuccessHandler {
     private static final String LOGOUT_SUCCESS_MESSAGE = "logout success!";
 
     private final OAuth2AuthorizedClientService authorizedClientService;
-    private final RefreshTokenUseCase refreshTokenService;
+    private final RefreshTokenUseCase refreshTokenUseCase;
     private final RefreshTokenCookies refreshTokenCookies;
     private final BlacklistTokenUseCase blacklistTokenService;
     private final JwtDecoder authServerJwtDecoder;
@@ -57,7 +57,7 @@ public class CustomLogoutSuccessHandler implements LogoutSuccessHandler {
         blacklistTokenService.register(accessToken);
 
         String clientRegistrationId = internalAuthServerProperties.clientRegistrationId();
-        String refreshToken = refreshTokenService.findValue(clientRegistrationId, email);
+        String refreshToken = refreshTokenUseCase.findValue(clientRegistrationId, email);
         ResponseCookie refreshTokenDeleteCookie = refreshTokenCookies.deleteResponseCookie(refreshToken);
 
         authorizedClientService.removeAuthorizedClient(clientRegistrationId, email);

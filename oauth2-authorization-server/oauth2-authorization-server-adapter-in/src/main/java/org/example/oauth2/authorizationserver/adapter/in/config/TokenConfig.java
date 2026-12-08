@@ -39,7 +39,7 @@ public class TokenConfig {
     }
 
     @Bean
-    public OAuth2TokenCustomizer<JwtEncodingContext> jwtCustomizer(UserQueryUseCase userQueryService) {
+    public OAuth2TokenCustomizer<JwtEncodingContext> jwtCustomizer(UserQueryUseCase userQueryUseCase) {
         return context -> {
             if (!OAuth2TokenType.ACCESS_TOKEN.equals(context.getTokenType())) {
                 return;
@@ -52,7 +52,7 @@ public class TokenConfig {
 
             String name = principal.getName();
 
-            userQueryService.findByEmail(name)
+            userQueryUseCase.findByEmail(name)
                     .ifPresent(user -> context.getClaims()
                             .claim(JwtClaimKey.ROLES.value(), user.roles())
                             .claim(JwtClaimKey.USER_ID.value(), user.id()));

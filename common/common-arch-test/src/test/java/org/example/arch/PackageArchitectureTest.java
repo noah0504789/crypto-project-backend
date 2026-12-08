@@ -164,7 +164,7 @@ class PackageArchitectureTest {
 
     /** 모듈 그래프 검사는 외부 라이브러리 의존을 못 잡는다. 기술 구현은 adapter-out 이 갖는다. */
     @ArchTest
-    static void application_modules_must_not_depend_on_persistence_or_cache_technologies(
+    static void application_modules_must_not_depend_on_persistence_cache_or_servlet_technologies(
             JavaClasses ignored) {
         ArchRule rule =
                 noClasses()
@@ -175,7 +175,8 @@ class PackageArchitectureTest {
                                 "org.redisson..",
                                 "com.github.benmanes.caffeine..",
                                 "com.mongodb..",
-                                "jakarta.persistence..");
+                                "jakarta.persistence..",
+                                "jakarta.servlet..");
 
         checkAllowingEmpty(rule, importMainClasses(moduleDirectoriesEndingWith("-application")));
     }

@@ -5,11 +5,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.enums.AuthTokenKey;
 import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase;
+import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase.ReissuedTokens;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase.ReissuedTokens;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AuthController {
 
-    private final RefreshTokenUseCase refreshTokenService;
+    private final RefreshTokenUseCase refreshTokenUseCase;
     private final RefreshTokenCookies refreshTokenCookies;
 
     @PostMapping("${api-path.auth.refresh}")
@@ -34,7 +34,7 @@ public class AuthController {
         ReissuedTokens tokenResponse;
 
         try {
-            tokenResponse = refreshTokenService.reissue(refreshToken);
+            tokenResponse = refreshTokenUseCase.reissue(refreshToken);
         } catch (Exception e) {
             log.warn("[auth] Token reissue failed: {}", e.getMessage());
             return unauthorized("invalid token");
