@@ -41,9 +41,9 @@
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
 | `market-domain` | domain | `Market`, `PriceAlertSetting`(프레임워크 비의존) | `common-core` |
-| `market-application` | application | UseCase/Service, Port(in/out), Command/Result, 캐시 이름·설정, Outbox 이벤트 | `market-domain`(api), `common-outbox`, caffeine, starter-cache |
+| `market-application` | application | UseCase/Service, Port(in/out), Command/Result, 캐시 이름과 애너테이션, Outbox 이벤트 | `market-domain`(api), `common-outbox-core`, starter-cache |
 | `market-adapter-in` | adapter-in | REST(`Market`/`PriceAlertSettingController`), gRPC(`GrpcMarketService`, `GrpcPriceAlertSettingService`), Kafka 바인더 | `common-web`, `common-event`, `common-grpc-server`, `protobuf`, `market-application` |
-| `market-adapter-out` | adapter-out | JPA 영속(`JpaMarket*`, `JpaPriceAlertSetting*`), `DatasourceConfig` | `common-id`, `common-jpa`, `market-application`, `market-client` |
+| `market-adapter-out` | adapter-out | JPA 영속(`JpaMarket*`, `JpaPriceAlertSetting*`), `DatasourceConfig`, Caffeine 설정 | `common-id`, `common-jpa`, `market-application`, Caffeine |
 | `market-bootstrap` | 실행 | `Main`, `application.yml`, `schema.sql`, messages | 위 4개 + actuator/config/eureka/bus/prometheus |
 | `market-client` | 클라이언트 | future stub 기반 소비자용 gRPC 클라이언트(`MarketClient`/`GrpcMarketClient`, `PriceAlertSettingClient`/`GrpcPriceAlertSettingClient`) | `protobuf`, `common-grpc-client`, grpc-client-starter |
 | `market-contract` | 계약 | 서비스 간 이벤트/응답용 `contract.market.MarketResponse` | (없음) |
@@ -78,7 +78,7 @@
 | `PriceAlertSettingQueryService` | 내 설정 조회, 수신자 조회 |
 | `PriceAlertSettingCommandService` | 내 설정 create/update/delete(`@Transactional`) |
 | `JpaMarketAdapter` / `JpaPriceAlertSettingAdapter` | `*PersistencePort` 구현 |
-| `CacheConfig` / `MarketCacheNames` | Caffeine 매니저, 캐시 이름 상수 |
+| `CacheConfig` / `MarketCacheNames` | adapter-out의 `infra.config.CacheConfig`가 Caffeine 매니저 설정, application의 `MarketCacheNames`가 캐시 이름 정의 |
 | `GrpcMarketClient` / `GrpcPriceAlertSettingClient` | `CompletableFuture<GrpcResponse>`를 제공하는 소비자용 gRPC 클라이언트(deadline 3500ms) |
 
 ## 6. REST API 계약

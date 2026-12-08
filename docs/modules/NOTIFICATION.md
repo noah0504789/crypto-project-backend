@@ -44,7 +44,7 @@
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
 | `notification-domain` | domain | `Notification`, `NotificationRecipient`, `NotificationMessagePart`, `NotificationType` | `common-core` |
-| `notification-application` | application | UseCase/Service, Port(in/out), 이벤트/페이로드, Command/Query/Result | `notification-domain`(api), `notification-contract`, `common-outbox`, `common-mongo`, caffeine/cache |
+| `notification-application` | application | UseCase/Service, Port(in/out), 이벤트/페이로드, Command/Query/Result | `notification-domain`(api), `notification-contract`, `common-outbox-core`, `common-inbox-core` |
 | `notification-adapter-in` | adapter-in | REST(`NotificationController`), Kafka 바인더(`KafkaNotificationBinder`) | `common-web`, `market-detection-contract`, `notification-application` |
 | `notification-adapter-out` | adapter-out | Mongo 영속(`MongoNotification*`), market gRPC 클라이언트 어댑터, ObjectId 생성기, config | `common-id`, `common-mongo`, `market-client`, `notification-application` |
 | `notification-bootstrap` | 실행 | `Main`, `application.yml` | 위 4개 + actuator/config/eureka/bus/prometheus |
