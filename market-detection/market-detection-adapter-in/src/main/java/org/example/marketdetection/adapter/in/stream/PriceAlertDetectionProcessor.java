@@ -2,7 +2,6 @@ package org.example.marketdetection.adapter.in.stream;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.UUID;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -17,6 +16,7 @@ import org.apache.kafka.streams.processor.api.Record;
 import org.apache.kafka.streams.state.WindowStore;
 import org.apache.kafka.streams.state.WindowStoreIterator;
 import org.example.common.enums.KafkaHeaderKey;
+import org.example.common.util.EventIdUtils;
 import org.example.marketdetection.application.port.in.PriceAlertDetectUseCase;
 import org.example.marketdetection.application.properties.PriceAlertDetectionProperties;
 import org.example.marketdetection.contract.event.PriceAlertDetectedEvent;
@@ -172,7 +172,7 @@ public class PriceAlertDetectionProcessor implements Processor<String, UpbitTick
         RecordHeaders headers = new RecordHeaders(record.headers());
         headers.add(
                 KafkaHeaderKey.EVENT_ID.value(),
-                UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8)
+                EventIdUtils.generateUUID().getBytes(StandardCharsets.UTF_8)
         );
 
         context.forward(new Record<>(code, event, pricePoint.timestamp(), headers));

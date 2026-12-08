@@ -4,7 +4,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.example.common.enums.KafkaHeaderKey;
 import org.example.common.event.HandleableEvent;
 import org.example.common.event.TypedPayload;
-import org.example.common.inbox.domain.event.AbstractInboxEvent;
+import org.example.common.inbox.domain.event.InboxEventHeaders;
 import org.example.common.inbox.exception.DuplicateInboxException;
 import org.example.marketdetection.contract.event.PriceAlertDetectedEvent;
 import org.example.notification.application.port.in.PriceAlertNotificationCommandUseCase;
@@ -29,7 +29,7 @@ public class KafkaNotificationBinder {
     public Consumer<Message<PriceAlertDetectedEvent>> priceAlertDetectedEventConsumer(PriceAlertNotificationCommandUseCase priceAlertNotificationCommandUseCase) {
         return message -> {
             PriceAlertDetectedEvent event = message.getPayload();
-            String eventId = AbstractInboxEvent.readEventId(message);
+            String eventId = InboxEventHeaders.readEventId(message);
             String transactionId = message.getHeaders().get(KafkaHeaderKey.TRANSACTION_ID.value()) + "";
 
             PriceAlertNotificationCreateCommand command =
@@ -56,6 +56,7 @@ public class KafkaNotificationBinder {
             }
         };
     }
+
     private TypedPayload toPayload(PriceAlertDetectedEvent event) {
         return TypedPayload.builder()
                 .put(PriceAlertDetectedPayloadKeys.CODE, event.code())

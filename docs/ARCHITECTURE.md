@@ -177,7 +177,7 @@ graph TB
 | common-time | 시각 조회·존 변환·경과시간 측정 | `Clock`(주입 인터페이스)/`ClockService`(`monotonicTimeNanos` 포함), `ServiceTimeConverter`(`ZONE_ID=Asia/Seoul`) |
 | common-jpa | JPA + Read Replica 라우팅 | `ReadReplica`, `ReadReplicaAspect`, `DataSourceContextHolder`, `ReplicationRoutingDataSource`, `BaseEntity` |
 | common-event | 이벤트 계약/메시지 생성 | `KafkaEvent`, `KafkaEventFactory`, `HandleableEvent`, `RecoverableEvent` |
-| common-inbox-core / common-inbox-jpa | Consumer Inbox 멱등 처리 | `AbstractInboxEvent`, `Inbox`, `InboxRecordPort` / `JpaInboxRecordAdapter`, `InboxException` |
+| common-inbox-core / common-inbox-jpa | Consumer Inbox 멱등 처리 | `InboxEventHeaders`, `Inbox`, `InboxRecordPort` / `JpaInboxRecordAdapter`, `InboxException` |
 | common-tx | 트랜잭션 커밋 후 실행 | `AfterCommitExecutor` |
 | common-web | REST 예외 처리 | `GlobalExceptionHandler`(`@RestControllerAdvice`) |
 | common-grpc-server | gRPC 서버 예외 처리 | `AbstractGrpcExceptionAdvice` |
