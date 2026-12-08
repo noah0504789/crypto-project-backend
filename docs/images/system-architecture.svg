@@ -1,0 +1,183 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1190 610" width="1190" height="610" role="img" font-family="Pretendard, system-ui, sans-serif">
+  <rect width="1190" height="610" fill="#ffffff"/>
+  <defs>
+    <marker id="g" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" fill="#5b6673"/></marker>
+    <marker id="b" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" fill="#1d4ed8"/></marker>
+    <marker id="o" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" fill="#d9480f"/></marker>
+    <marker id="p" viewBox="0 0 10 8" refX="9" refY="4" markerWidth="8" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,4 L0,8 z" fill="#7e3af2"/></marker>
+  </defs>
+
+  <!-- 그룹 배경 -->
+  <g stroke-width="1.2">
+    <rect x="15" y="170" width="290" height="210" rx="8" fill="#eef4ff" stroke="#93b4f5"/>
+    <rect x="15" y="400" width="290" height="165" rx="8" fill="#f5f0ff" stroke="#b9a3f0"/>
+    <rect x="320" y="170" width="855" height="135" rx="8" fill="#eefaf0" stroke="#8cc79a"/>
+    <rect x="520" y="480" width="655" height="115" rx="8" fill="#fff4ea" stroke="#f2b37c"/>
+  </g>
+  <g font-size="14.5" font-weight="700">
+    <text x="27" y="190" fill="#1d4ed8">인증</text>
+    <text x="27" y="420" fill="#6d28d9">플랫폼</text>
+    <text x="338" y="299" fill="#2e7d32">도메인 서비스</text>
+    <text x="532" y="500" fill="#c2410c">시세 파이프라인</text>
+  </g>
+
+  <!-- 범례 -->
+  <g font-size="12.5" fill="#5b6673">
+    <rect x="860" y="14" width="315" height="58" rx="6" fill="#ffffff" stroke="#d5dae0"/>
+    <path d="M875,32 H905" stroke="#5b6673" stroke-width="1.6"/><text x="911" y="36">REST · WebSocket</text>
+    <path d="M1025,32 H1055" stroke="#1d4ed8" stroke-width="1.6"/><text x="1061" y="36">gRPC(동기)</text>
+    <path d="M875,56 H905" stroke="#d9480f" stroke-width="1.6" stroke-dasharray="5 4"/><text x="911" y="60">Kafka 이벤트</text>
+    <path d="M1025,56 H1055" stroke="#7e3af2" stroke-width="1.6" stroke-dasharray="5 4"/><text x="1061" y="60">Outbox → 발행</text>
+  </g>
+
+  <!-- 선: 그룹 위, 상자 아래에 그린다 -->
+  <g fill="none" stroke-width="1.4">
+    <!-- REST / 외부 -->
+    <g stroke="#5b6673" marker-end="url(#g)">
+      <path d="M595,62 V88"/>
+      <path d="M115,62 V200"/>
+      <path d="M455,104 H230 V200"/>
+      <path d="M595,144 V160 H412 V200"/>
+      <path d="M595,160 H1084 V200"/>
+      <path d="M580,160 V200"/>
+      <path d="M748,160 V200"/>
+      <path d="M916,160 V200"/>
+      <path d="M1035,545 H997"/>
+    </g>
+    <!-- gRPC -->
+    <g stroke="#1d4ed8" marker-end="url(#b)">
+      <path d="M160,262 V295"/>
+      <path d="M455,134 H312 V320 H287"/>
+      <path d="M285,231 H333"/>
+      <path d="M285,345 H326 V272 H333"/>
+      <path d="M671,236 H660"/>
+      <path d="M1007,236 H996"/>
+      <path d="M160,365 V428"/>
+      <path d="M960,515 V287"/>
+    </g>
+    <!-- Outbox -->
+    <g stroke="#7e3af2" stroke-dasharray="5 4">
+      <path d="M560,285 V315 H440"/>
+      <path d="M1045,285 V315 H560"/>
+      <path d="M890,285 V315"/>
+      <path d="M440,315 V326" marker-end="url(#p)"/>
+      <path d="M412,388 V408" marker-end="url(#p)"/>
+      <path d="M490,435 H518" marker-end="url(#p)"/>
+    </g>
+  </g>
+
+  <!-- Kafka 막대(파이프라인 선이 그 아래를 지나가도록 먼저 그린 선 위에 놓는다) -->
+  <rect x="520" y="410" width="655" height="50" rx="6" fill="#fff4ea" stroke="#d9480f" stroke-width="1.4"/>
+  <text x="847" y="432" font-size="16" font-weight="700" fill="#c2410c" text-anchor="middle">Kafka</text>
+  <text x="847" y="450" font-size="12.5" fill="#7c4a24" text-anchor="middle">chatmessage · broadcast · notification · upbit-ticker · price-alert-detected</text>
+
+  <!-- Kafka 이벤트 -->
+  <g fill="none" stroke="#d9480f" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#o)">
+    <path d="M600,410 V287"/>
+    <path d="M748,410 V287"/>
+    <path d="M1120,410 V287"/>
+    <path d="M620,460 V513"/>
+    <path d="M690,513 V462"/>
+    <path d="M880,513 V462"/>
+  </g>
+
+  <!-- 외부 -->
+  <g fill="#eef1f4" stroke="#9aa3ad" stroke-width="1.2">
+    <rect x="30" y="18" width="170" height="44" rx="22"/>
+    <rect x="515" y="18" width="160" height="44" rx="22"/>
+    <rect x="1037" y="523" width="125" height="44" rx="22"/>
+  </g>
+  <g text-anchor="middle" fill="#1f2933">
+    <text x="115" y="37" font-size="15" font-weight="700">Google · Kakao</text>
+    <text x="115" y="54" font-size="12.5" fill="#5b6673">OIDC</text>
+    <text x="595" y="37" font-size="15" font-weight="700">Browser</text>
+    <text x="595" y="54" font-size="12.5" fill="#5b6673">React</text>
+    <text x="1099" y="542" font-size="15" font-weight="700">Upbit</text>
+    <text x="1099" y="559" font-size="12.5" fill="#5b6673">WebSocket</text>
+  </g>
+
+  <!-- 서비스 상자 -->
+  <g fill="#ffffff" stroke="#9aa3ad" stroke-width="1.2">
+    <rect x="455" y="88" width="280" height="56" rx="5"/>
+    <rect x="35" y="200" width="250" height="62" rx="5"/>
+    <rect x="35" y="295" width="250" height="70" rx="5"/>
+    <rect x="35" y="430" width="250" height="58" rx="5"/>
+    <rect x="35" y="500" width="250" height="50" rx="5"/>
+    <rect x="335" y="200" width="155" height="85" rx="5"/>
+    <rect x="503" y="200" width="155" height="85" rx="5"/>
+    <rect x="671" y="200" width="155" height="85" rx="5"/>
+    <rect x="839" y="200" width="155" height="85" rx="5"/>
+    <rect x="1007" y="200" width="155" height="85" rx="5"/>
+    <rect x="335" y="410" width="155" height="50" rx="5"/>
+    <rect x="545" y="515" width="200" height="60" rx="5"/>
+    <rect x="795" y="515" width="200" height="60" rx="5"/>
+  </g>
+  <!-- event 스키마 -->
+  <g fill="#ffffff" stroke="#7e3af2" stroke-width="1.2">
+    <path d="M335,335 v45 a77,9 0 0 0 155,0 v-45"/>
+    <ellipse cx="412.5" cy="335" rx="77.5" ry="9"/>
+  </g>
+
+  <g text-anchor="middle" fill="#1f2933" font-size="15.5" font-weight="700">
+    <text x="595" y="108">api-gateway</text>
+    <text x="160" y="226">oauth2-client</text>
+    <text x="160" y="318">oauth2-authorization-server</text>
+    <text x="160" y="455">config-server</text>
+    <text x="160" y="522">eureka-server</text>
+    <text x="412" y="225">user</text>
+    <text x="580" y="225">chat</text>
+    <text x="748" y="225">websocket-gateway</text>
+    <text x="916" y="225">market</text>
+    <text x="1084" y="225">notification</text>
+    <text x="412" y="432">outbox-poller</text>
+    <text x="645" y="540">market-detection</text>
+    <text x="895" y="540">upbit-connector</text>
+    <text x="412" y="362" fill="#6d28d9">MySQL event</text>
+  </g>
+  <g text-anchor="middle" fill="#5b6673" font-size="12.5">
+    <text x="595" y="124">JWT 검증 · X-User-Id 재설정 · 속도 제한</text>
+    <text x="160" y="245">소셜 로그인 · 내부 토큰 교환</text>
+    <text x="160" y="336">내부 JWT 발급 · 회전 · blacklist</text>
+    <text x="160" y="474">설정(git + Vault) · JWKS · 서명 대행</text>
+    <text x="160" y="540">서비스 디스커버리</text>
+    <text x="412" y="243">회원 · 프로필</text>
+    <text x="580" y="243">채팅방 · 메시지</text>
+    <text x="748" y="243">STOMP 세션 · ACK</text>
+    <text x="916" y="243">마켓 · 알림 설정</text>
+    <text x="1084" y="243">알림 생성 · 전달</text>
+    <text x="412" y="378">outbox · inbox · dlq</text>
+    <text x="412" y="450">Outbox · DLQ → Kafka</text>
+    <text x="645" y="558">Kafka Streams 탐지</text>
+    <text x="895" y="558">수집 · 종목별 샘플링</text>
+  </g>
+
+  <!-- 저장소 칩 -->
+  <g font-size="11.5" text-anchor="middle">
+    <rect x="570" y="129" width="50" height="16" rx="8" fill="#fde8e8"/><text x="595" y="141" fill="#b42318">Redis</text>
+    <rect x="135" y="342" width="50" height="16" rx="8" fill="#fde8e8"/><text x="160" y="354" fill="#b42318">Redis</text>
+    <rect x="377" y="254" width="70" height="16" rx="8" fill="#e6eefb"/><text x="412" y="266" fill="#1e40af">MySQL user</text>
+    <rect x="525" y="254" width="52" height="16" rx="8" fill="#e5f5e8"/><text x="551" y="266" fill="#1b5e20">Mongo</text>
+    <rect x="583" y="254" width="52" height="16" rx="8" fill="#fde8e8"/><text x="609" y="266" fill="#b42318">Redis</text>
+    <rect x="723" y="254" width="50" height="16" rx="8" fill="#fde8e8"/><text x="748" y="266" fill="#b42318">Redis</text>
+    <rect x="873" y="254" width="86" height="16" rx="8" fill="#e6eefb"/><text x="916" y="266" fill="#1e40af">MySQL market</text>
+    <rect x="1058" y="254" width="52" height="16" rx="8" fill="#e5f5e8"/><text x="1084" y="266" fill="#1b5e20">Mongo</text>
+  </g>
+
+  <!-- 선 라벨 -->
+  <g font-size="11.5">
+    <text x="603" y="80" fill="#5b6673">REST · STOMP</text>
+    <text x="122" y="135" fill="#5b6673">OIDC</text>
+    <text x="760" y="156" fill="#5b6673">REST · WebSocket 라우팅</text>
+    <text x="1016" y="538" fill="#5b6673" text-anchor="middle">시세</text>
+    <text x="168" y="283" fill="#1d4ed8">auth.v1</text>
+    <text x="318" y="152" fill="#1d4ed8">auth.v1 blacklist</text>
+    <text x="292" y="225" fill="#1d4ed8">user.v1</text>
+    <text x="288" y="340" fill="#1d4ed8">user.v1</text>
+    <text x="664" y="300" fill="#1d4ed8" text-anchor="middle">chatmessage.v1</text>
+    <text x="1001" y="300" fill="#1d4ed8" text-anchor="middle">market.v1</text>
+    <text x="168" y="400" fill="#1d4ed8">서명 요청</text>
+    <text x="966" y="400" fill="#1d4ed8">market.v1</text>
+    <text x="780" y="326" fill="#7e3af2">Outbox 기록(업무 트랜잭션과 함께)</text>
+    <text x="495" y="428" fill="#7e3af2">발행</text>
+  </g>
+</svg>

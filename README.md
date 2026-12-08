@@ -29,13 +29,39 @@
 
 ---
 
-## 2. 외부 API
+## 2. 시스템 구조
+
+![시스템 구조 — 브라우저는 api-gateway 하나로 들어오고, 도메인 서비스끼리는 Outbox → Kafka 이벤트를 기본으로 결과가 바로 필요한 곳만 gRPC 로 묻는다. 시세는 upbit-connector 가 수집해 market-detection 이 Kafka Streams 로 탐지한다.](docs/images/system-architecture.svg)
+
+### 모듈 설명
+
+| 서비스 | 역할 |
+| --- | --- |
+| [`api-gateway`](docs/modules/API_GATEWAY.md) | 모든 요청이 들어오는 유일한 입구. 토큰을 검증하고(JWKS 서명 확인 · 블랙리스트 gRPC 조회) 사용자 ID 를 헤더에 실어, Eureka 로 찾은 서비스에 넘긴다. |
+| [`websocket-gateway`](docs/modules/WEBSOCKET_GATEWAY.md) | 실시간 메시지 창구. 브라우저와 STOMP 연결을 유지하고, Kafka 로 받은 이벤트를 자기에게 연결된 사용자에게만 보낸다. |
+| [`oauth2-client`](docs/modules/OAUTH2_CLIENT.md) | 소셜 로그인과 내부 토큰을 잇는 다리. Google · Kakao OIDC 로그인 결과를 내부 토큰으로 바꿔(토큰 교환) 프론트에 준다. |
+| [`oauth2-authorization-server`](docs/modules/OAUTH2_AUTHORIZATION_SERVER.md) | 내부 토큰 발급처. 토큰을 발급해 Redis 에 저장하고, 서명은 Vault 에 맡긴다. |
+| [`user`](docs/modules/USER.md) | 계정 관리. 가입 · 프로필을 MySQL 에 두고, 다른 서비스에는 gRPC 로 연다. |
+| [`chat`](docs/modules/CHAT.md) | 채팅방 · 메시지 관리. Mongo 에 저장하고 Redis 캐시로 읽는다. 메시지 저장은 Kafka 이벤트로 미뤄 묶어서 쓴다. |
+| [`market`](docs/modules/MARKET.md) | 마켓 · 가격 알림 설정 관리. MySQL 에 두고 로컬 캐시로 읽으며, 알림 받을 사용자를 gRPC 로 알려 준다. |
+| [`notification`](docs/modules/NOTIFICATION.md) | 알림 관리. 탐지 이벤트를 받아 수신자마다 알림을 만들어 Mongo 에 저장하고, 실시간 전달 이벤트를 낸다. |
+| [`outbox-poller`](docs/modules/OUTBOX_POLLER.md) | 이벤트 발행 릴레이. 각 서비스가 DB 에 남긴 이벤트를 읽어 Kafka 로 보내고, 브로커가 받았는지 확인한다. |
+| [`upbit-connector`](docs/modules/UPBIT_CONNECTOR.md) | 시세 수집기. Upbit WebSocket 시세를 받아 Kafka 로 흘려보낸다. |
+| [`market-detection`](docs/modules/MARKET_DETECTION.md) | 급변 탐지기. Kafka Streams 로 시세 변동률을 계산해 임계값을 넘으면 이벤트를 낸다. |
+| [`config-server`](docs/modules/SPRING_CLOUD_CONFIG.md) | 설정 · 서명 창구. git · Vault 의 설정을 서비스에 내려주고, JWT 서명을 대신한다. |
+| [`eureka-server`](docs/modules/EUREKA_SERVER.md) | 서비스 위치 등록부. 서비스가 뜰 때 등록하고, 호출하는 쪽이 여기서 주소를 찾는다. |
+
+공통 모듈(`common/*`)은 [`docs/modules/COMMON.md`](docs/modules/COMMON.md) 참고.
+
+---
+
+## 3. 외부 API
 
 외부 시스템 연동과 Upbit 시세 수집 흐름은 [`docs/EXTERNAL_APIS.md`](docs/EXTERNAL_APIS.md)에서 확인할 수 있습니다.
 
 ---
 
-## 3. 기능 시연
+## 4. 기능 시연
 
 > 실제 서비스 환경에서 주요 기능의 정상 처리 및 예외 처리 과정을 시연합니다.  
 > 전체 테스트 절차와 기대 결과는 [`docs/SCENARIO_TEST.md`](docs/SCENARIO_TEST.md)에서 확인할 수 있습니다.
@@ -123,7 +149,7 @@ https://github.com/user-attachments/assets/441ca20c-0091-4350-bf14-3548cd3c5ad0
 
 ---
 
-## 4. 문서
+## 5. 문서
 
 | 문서 | 내용 |
 | --- | --- |
