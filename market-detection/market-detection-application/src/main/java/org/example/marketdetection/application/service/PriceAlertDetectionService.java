@@ -37,14 +37,14 @@ public class PriceAlertDetectionService implements PriceAlertDetectUseCase {
             PricePoint pricePoint,
             PriceChange priceChange,
             PriceAlertChangeRateThreshold threshold) {
-        return new PriceAlertDetectedEvent(
-                code,
-                priceChange.currentPrice(),
-                pricePoint.timestamp(),
-                properties.windowMinutes(),
-                priceChange.averagePrice(),
-                priceChange.changeRate(),
-                threshold.name()
-        );
+        return PriceAlertDetectedEvent.builder()
+                .code(code)
+                .price(priceChange.currentPrice())
+                .occurredAtMs(pricePoint.timestamp())
+                .avgInterval(properties.windowMinutes())
+                .avgPrice(priceChange.averagePrice())
+                .changeRate(priceChange.changeRate())
+                .threshold(threshold.name())
+                .build();
     }
 }

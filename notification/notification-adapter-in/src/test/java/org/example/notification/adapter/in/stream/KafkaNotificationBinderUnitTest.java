@@ -13,6 +13,7 @@ import org.springframework.messaging.support.MessageBuilder;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
+import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,15 +33,15 @@ class KafkaNotificationBinderUnitTest {
         KafkaNotificationBinder binder = new KafkaNotificationBinder();
         Consumer<Message<PriceAlertDetectedEvent>> consumer =
                 binder.priceAlertDetectedEventConsumer(useCase);
-        PriceAlertDetectedEvent event = new PriceAlertDetectedEvent(
-                "KRW-BTC",
-                110.0,
-                1_000L,
-                3,
-                100.0,
-                0.1,
-                "PERCENT_3"
-        );
+        PriceAlertDetectedEvent event = PriceAlertDetectedEvent.builder()
+                .code("KRW-BTC")
+                .price(110.0)
+                .occurredAtMs(1_000L)
+                .avgInterval(3)
+                .avgPrice(100.0)
+                .changeRate(0.1)
+                .threshold("PERCENT_3")
+                .build();
         doThrow(new DuplicateInboxException(
                 "notification.price-alert-detected",
                 EVENT_ID,
@@ -59,5 +60,14 @@ class KafkaNotificationBinderUnitTest {
         verify(useCase).create(commandCaptor.capture());
         assertThat(commandCaptor.getValue().eventId()).isEqualTo(EVENT_ID);
         assertThat(commandCaptor.getValue().occurredAtMs()).isEqualTo(1_000L);
+        assertThat(commandCaptor.getValue().typedPayload().toMap())
+                .containsOnly(
+                        entry("code", "KRW-BTC"),
+                        entry("price", 110.0),
+                        entry("occurredAtMs", 1_000L),
+                        entry("avgInterval", 3),
+                        entry("avgPrice", 100.0),
+                        entry("changeRate", 0.1),
+                        entry("threshold", "PERCENT_3"));
     }
 }

@@ -1,5 +1,8 @@
 package org.example.marketdetection.contract.event;
 
+import lombok.Builder;
+
+@Builder
 public record PriceAlertDetectedEvent(
         String code,
         Double price,

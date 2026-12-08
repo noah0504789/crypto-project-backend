@@ -1,7 +1,6 @@
 package org.example.marketdetection.adapter.in.stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
 
@@ -11,7 +10,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Properties;
-import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.kafka.common.serialization.Serdes;
@@ -70,13 +69,15 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
 
         meterRegistry = new SimpleMeterRegistry();
 
+        AtomicInteger eventIds = new AtomicInteger();
         StreamsBuilder builder = new StreamsBuilder();
         builder.addStateStore(pricePointStore());
         builder.stream(INPUT_TOPIC, Consumed.with(Serdes.String(), new JsonSerde<>(UpbitTickerEvent.class)))
                 .process(
                         () ->
                                 new PriceAlertDetectionProcessor(
-                                        new PriceAlertDetectionService(properties, clock), properties, meterRegistry),
+                                        new PriceAlertDetectionService(properties, clock), properties, meterRegistry,
+                                        () -> "event-" + eventIds.incrementAndGet()),
                         Named.as("price-alert-detector"),
                         STORE_NAME)
                 .to(OUTPUT_TOPIC, Produced.with(Serdes.String(), new JsonSerde<>(PriceAlertDetectedEvent.class)));
@@ -94,7 +95,15 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
 
     @Test
     void detectedEventKeepsTheKafkaJsonFields() throws Exception {
-        var event = new PriceAlertDetectedEvent(CODE, 110.0, 1_000L, 3, 100.0, 0.1, "PERCENT_3");
+        var event = PriceAlertDetectedEvent.builder()
+                .code(CODE)
+                .price(110.0)
+                .occurredAtMs(1_000L)
+                .avgInterval(3)
+                .avgPrice(100.0)
+                .changeRate(0.1)
+                .threshold("PERCENT_3")
+                .build();
         try (var serde = new JsonSerde<>(PriceAlertDetectedEvent.class)) {
             byte[] payload = serde.serializer().serialize(OUTPUT_TOPIC, event);
             ObjectMapper mapper = new ObjectMapper();
@@ -196,8 +205,7 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
         assertThat(eventIdHeader).isNotNull();
         String eventId = new String(eventIdHeader.value(), StandardCharsets.UTF_8);
 
-        assertThat(eventId).isNotBlank();
-        assertThatCode(() -> UUID.fromString(eventId)).doesNotThrowAnyException();
+        assertThat(eventId).isEqualTo("event-1");
     }
 
     @Test
@@ -216,8 +224,7 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
                 .map(header -> new String(header.value(), StandardCharsets.UTF_8))
                 .toList();
 
-        assertThat(eventIds).hasSize(3);
-        assertThat(eventIds).doesNotHaveDuplicates();
+        assertThat(eventIds).containsExactly("event-1", "event-2", "event-3");
     }
 
     @Test

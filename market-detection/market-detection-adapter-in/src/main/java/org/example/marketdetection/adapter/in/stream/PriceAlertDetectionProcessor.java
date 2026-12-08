@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -16,7 +17,6 @@ import org.apache.kafka.streams.processor.api.Record;
 import org.apache.kafka.streams.state.WindowStore;
 import org.apache.kafka.streams.state.WindowStoreIterator;
 import org.example.common.enums.KafkaHeaderKey;
-import org.example.common.util.EventIdUtils;
 import org.example.marketdetection.application.port.in.PriceAlertDetectUseCase;
 import org.example.marketdetection.application.properties.PriceAlertDetectionProperties;
 import org.example.marketdetection.contract.event.PriceAlertDetectedEvent;
@@ -39,6 +39,7 @@ public class PriceAlertDetectionProcessor implements Processor<String, UpbitTick
 
     private final PriceAlertDetectUseCase priceAlertDetectUseCase;
     private final PriceAlertDetectionProperties properties;
+    private final Supplier<String> eventIdGenerator;
     private final Counter timestampFallbackCounter;
     private final Counter staleDiscardedCounter;
     private final Map<String, Counter> rejectedCounters;
@@ -50,9 +51,11 @@ public class PriceAlertDetectionProcessor implements Processor<String, UpbitTick
     public PriceAlertDetectionProcessor(
             PriceAlertDetectUseCase priceAlertDetectUseCase,
             PriceAlertDetectionProperties properties,
-            MeterRegistry meterRegistry) {
+            MeterRegistry meterRegistry,
+            Supplier<String> eventIdGenerator) {
         this.priceAlertDetectUseCase = priceAlertDetectUseCase;
         this.properties = properties;
+        this.eventIdGenerator = eventIdGenerator;
         this.timestampFallbackCounter = Counter.builder(PriceAlertDetectionMetricNames.TIMESTAMP_FALLBACK)
                 .description("tradeTimestamp 가 없어 record timestamp 로 stale 판정을 대체한 ticker 수")
                 .register(meterRegistry);
@@ -172,7 +175,7 @@ public class PriceAlertDetectionProcessor implements Processor<String, UpbitTick
         RecordHeaders headers = new RecordHeaders(record.headers());
         headers.add(
                 KafkaHeaderKey.EVENT_ID.value(),
-                EventIdUtils.generateUUID().getBytes(StandardCharsets.UTF_8)
+                eventIdGenerator.get().getBytes(StandardCharsets.UTF_8)
         );
 
         context.forward(new Record<>(code, event, pricePoint.timestamp(), headers));
