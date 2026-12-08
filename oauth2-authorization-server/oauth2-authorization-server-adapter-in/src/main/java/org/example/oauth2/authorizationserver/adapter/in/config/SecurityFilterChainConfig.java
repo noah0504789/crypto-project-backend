@@ -2,7 +2,7 @@ package org.example.oauth2.authorizationserver.adapter.in.config;
 
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
-import org.example.oauth2.authorizationserver.authorization.application.CustomAuthenticationSuccessHandler;
+import org.example.oauth2.authorizationserver.adapter.in.web.CustomAuthenticationSuccessHandler;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;

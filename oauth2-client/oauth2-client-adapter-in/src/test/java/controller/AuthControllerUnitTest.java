@@ -1,7 +1,10 @@
 package controller;
 
+import jakarta.servlet.http.Cookie;
+import org.example.common.properties.JwtProperties;
 import org.example.oauth2.client.adapter.in.web.AuthController;
-import org.example.oauth2.client.token.application.service.RefreshTokenService;
+import org.example.oauth2.client.adapter.in.web.RefreshTokenCookies;
+import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,13 +16,13 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
+import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase.ReissuedTokens;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.mock;
 import static org.mockito.BDDMockito.then;
 
 @ExtendWith(MockitoExtension.class)
@@ -30,13 +33,13 @@ class AuthControllerUnitTest {
     private static final String NEW_REFRESH_TOKEN = "new-refresh-token";
 
     @Mock
-    private RefreshTokenService refreshTokenService;
+    private RefreshTokenUseCase refreshTokenService;
 
     private AuthController sut;
 
     @BeforeEach
     void setUp() {
-        sut = new AuthController(refreshTokenService);
+        sut = new AuthController(refreshTokenService, new RefreshTokenCookies(mock(JwtProperties.class)));
     }
 
     @Test
@@ -44,9 +47,6 @@ class AuthControllerUnitTest {
     void myAuthRefresh_shouldReturnUnauthorized_whenRefreshTokenMissing() {
         // given
         MockHttpServletRequest request = new MockHttpServletRequest();
-
-        given(refreshTokenService.extractRefreshToken(request))
-                .willReturn(null);
 
         // when
         ResponseEntity<String> response = sut.myAuthRefresh(request);
@@ -59,10 +59,6 @@ class AuthControllerUnitTest {
                 .isEqualTo("Refresh Token not exists");
 
         then(refreshTokenService)
-                .should()
-                .extractRefreshToken(request);
-
-        then(refreshTokenService)
                 .shouldHaveNoMoreInteractions();
     }
 
@@ -72,29 +68,21 @@ class AuthControllerUnitTest {
         // given
         MockHttpServletRequest request = new MockHttpServletRequest();
 
-        OAuth2AccessTokenResponse tokenResponse =
-                OAuth2AccessTokenResponse.withToken(NEW_ACCESS_TOKEN)
-                        .tokenType(OAuth2AccessToken.TokenType.BEARER)
-                        .refreshToken(NEW_REFRESH_TOKEN)
-                        .expiresIn(3600)
-                        .build();
+        ReissuedTokens tokenResponse = new ReissuedTokens(NEW_ACCESS_TOKEN, NEW_REFRESH_TOKEN);
 
         ResponseCookie refreshTokenCookie =
                 ResponseCookie.from("refreshToken", NEW_REFRESH_TOKEN)
                         .httpOnly(true)
                         .secure(true)
                         .sameSite("None")
+                        .maxAge(0)
                         .path("/")
                         .build();
 
-        given(refreshTokenService.extractRefreshToken(request))
-                .willReturn(OLD_REFRESH_TOKEN);
+        request.setCookies(new Cookie("refreshToken", OLD_REFRESH_TOKEN));
 
         given(refreshTokenService.reissue(OLD_REFRESH_TOKEN))
                 .willReturn(tokenResponse);
-
-        given(refreshTokenService.getResponseCookie(NEW_REFRESH_TOKEN))
-                .willReturn(refreshTokenCookie);
 
         // when
         ResponseEntity<String> response = sut.myAuthRefresh(request);
@@ -116,15 +104,8 @@ class AuthControllerUnitTest {
 
         then(refreshTokenService)
                 .should()
-                .extractRefreshToken(request);
-
-        then(refreshTokenService)
-                .should()
                 .reissue(OLD_REFRESH_TOKEN);
 
-        then(refreshTokenService)
-                .should()
-                .getResponseCookie(NEW_REFRESH_TOKEN);
     }
 
     @Test
@@ -135,8 +116,7 @@ class AuthControllerUnitTest {
 
         OAuth2Error error = new OAuth2Error("invalid_grant");
 
-        given(refreshTokenService.extractRefreshToken(request))
-                .willReturn(OLD_REFRESH_TOKEN);
+        request.setCookies(new Cookie("refreshToken", OLD_REFRESH_TOKEN));
 
         given(refreshTokenService.reissue(OLD_REFRESH_TOKEN))
                 .willThrow(new OAuth2AuthorizationException(error));
@@ -158,10 +138,6 @@ class AuthControllerUnitTest {
 
         then(refreshTokenService)
                 .should()
-                .extractRefreshToken(request);
-
-        then(refreshTokenService)
-                .should()
                 .reissue(OLD_REFRESH_TOKEN);
 
         then(refreshTokenService)
@@ -174,14 +150,9 @@ class AuthControllerUnitTest {
         // given
         MockHttpServletRequest request = new MockHttpServletRequest();
 
-        OAuth2AccessTokenResponse tokenResponse =
-                OAuth2AccessTokenResponse.withToken(NEW_ACCESS_TOKEN)
-                        .tokenType(OAuth2AccessToken.TokenType.BEARER)
-                        .expiresIn(3600)
-                        .build();
+        ReissuedTokens tokenResponse = new ReissuedTokens(NEW_ACCESS_TOKEN, null);
 
-        given(refreshTokenService.extractRefreshToken(request))
-                .willReturn(OLD_REFRESH_TOKEN);
+        request.setCookies(new Cookie("refreshToken", OLD_REFRESH_TOKEN));
 
         given(refreshTokenService.reissue(OLD_REFRESH_TOKEN))
                 .willReturn(tokenResponse);
@@ -200,10 +171,6 @@ class AuthControllerUnitTest {
 
         assertThat(response.getBody())
                 .isEqualTo("Refresh Token not issued");
-
-        then(refreshTokenService)
-                .should()
-                .extractRefreshToken(request);
 
         then(refreshTokenService)
                 .should()

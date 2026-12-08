@@ -17,7 +17,7 @@ import java.util.Base64;
 import java.util.Map;
 import java.util.Set;
 
-import org.example.oauth2.authorizationserver.authorization.application.CustomAuthenticationSuccessHandler;
+import org.example.oauth2.authorizationserver.adapter.in.web.CustomAuthenticationSuccessHandler;
 import org.example.oauth2.authorizationserver.token.application.policy.RefreshTokenPolicy;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +35,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
@@ -97,6 +98,7 @@ class CustomAuthenticationSuccessHandlerUnitTest {
         OAuth2AccessTokenAuthenticationToken authentication = accessTokenAuthentication(accessToken, existingRefreshToken);
 
         MockHttpServletRequest request = new MockHttpServletRequest();
+        request.setParameter(OAuth2ParameterNames.GRANT_TYPE, AuthorizationGrantType.REFRESH_TOKEN.getValue());
         MockHttpServletResponse response = new MockHttpServletResponse();
 
         Authentication principal = (Authentication) authentication.getPrincipal();
@@ -104,13 +106,13 @@ class CustomAuthenticationSuccessHandlerUnitTest {
         RegisteredClient registeredClient = authentication.getRegisteredClient();
 
         given(refreshTokenPolicy.resolve(
-                request,
+                request.getParameter(OAuth2ParameterNames.GRANT_TYPE),
                 authentication,
                 principal,
                 registeredClient
         )).willReturn(existingRefreshToken);
 
-        given(refreshTokenPolicy.shouldSave(request, authentication))
+        given(refreshTokenPolicy.shouldSave(request.getParameter(OAuth2ParameterNames.GRANT_TYPE), authentication))
                 .willReturn(false);
 
         ArgumentCaptor<OAuth2AccessTokenResponse> responseCaptor =
@@ -122,11 +124,11 @@ class CustomAuthenticationSuccessHandlerUnitTest {
         // then
         then(refreshTokenPolicy)
                 .should()
-                .resolve(request, authentication, principal, registeredClient);
+                .resolve(request.getParameter(OAuth2ParameterNames.GRANT_TYPE), authentication, principal, registeredClient);
 
         then(refreshTokenPolicy)
                 .should()
-                .shouldSave(request, authentication);
+                .shouldSave(request.getParameter(OAuth2ParameterNames.GRANT_TYPE), authentication);
 
         then(authorizationService)
                 .shouldHaveNoInteractions();
@@ -190,13 +192,13 @@ class CustomAuthenticationSuccessHandlerUnitTest {
                 authentication.getRegisteredClient();
 
         given(refreshTokenPolicy.resolve(
-                request,
+                request.getParameter(OAuth2ParameterNames.GRANT_TYPE),
                 authentication,
                 principal,
                 registeredClient
         )).willReturn(generatedRefreshToken);
 
-        given(refreshTokenPolicy.shouldSave(request, authentication))
+        given(refreshTokenPolicy.shouldSave(request.getParameter(OAuth2ParameterNames.GRANT_TYPE), authentication))
                 .willReturn(true);
 
         ArgumentCaptor<OAuth2Authorization> authorizationCaptor =
@@ -278,7 +280,7 @@ class CustomAuthenticationSuccessHandlerUnitTest {
                 authentication.getRegisteredClient();
 
         given(refreshTokenPolicy.resolve(
-                request,
+                request.getParameter(OAuth2ParameterNames.GRANT_TYPE),
                 authentication,
                 principal,
                 registeredClient
@@ -328,13 +330,13 @@ class CustomAuthenticationSuccessHandlerUnitTest {
                 authentication.getRegisteredClient();
 
         given(refreshTokenPolicy.resolve(
-                request,
+                request.getParameter(OAuth2ParameterNames.GRANT_TYPE),
                 authentication,
                 principal,
                 registeredClient
         )).willReturn(generatedRefreshToken);
 
-        given(refreshTokenPolicy.shouldSave(request, authentication))
+        given(refreshTokenPolicy.shouldSave(request.getParameter(OAuth2ParameterNames.GRANT_TYPE), authentication))
                 .willReturn(true);
 
         // when & then
@@ -377,13 +379,13 @@ class CustomAuthenticationSuccessHandlerUnitTest {
                 authentication.getRegisteredClient();
 
         given(refreshTokenPolicy.resolve(
-                request,
+                request.getParameter(OAuth2ParameterNames.GRANT_TYPE),
                 authentication,
                 principal,
                 registeredClient
         )).willReturn(existingRefreshToken);
 
-        given(refreshTokenPolicy.shouldSave(request, authentication))
+        given(refreshTokenPolicy.shouldSave(request.getParameter(OAuth2ParameterNames.GRANT_TYPE), authentication))
                 .willReturn(false);
 
         // when

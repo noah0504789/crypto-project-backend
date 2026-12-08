@@ -20,7 +20,7 @@ import org.example.common.enums.RedisKey;
 import org.example.contract.user.UserResponse;
 import org.example.common.properties.JwtProperties;
 import org.example.common.redis.operation.StringRedisHashOperations;
-import org.example.oauth2.authorizationserver.authorization.application.CustomAuthenticationSuccessHandler;
+import org.example.oauth2.authorizationserver.adapter.in.web.CustomAuthenticationSuccessHandler;
 import org.example.oauth2.authorizationserver.authorization.application.CustomOAuth2AuthorizationService;
 import org.example.oauth2.authorizationserver.token.adapter.out.vault.Rs256JwtEncoder;
 import org.example.oauth2.authorizationserver.token.adapter.out.redis.RedisAccessTokenAdapter;

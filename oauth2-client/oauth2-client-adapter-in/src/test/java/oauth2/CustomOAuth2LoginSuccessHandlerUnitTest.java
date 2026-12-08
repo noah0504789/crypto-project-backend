@@ -3,8 +3,8 @@ package oauth2;
 import jakarta.servlet.http.HttpServletResponse;
 import org.example.common.properties.FrontendProperties;
 import org.example.oauth2.client.properties.InternalAuthServerProperties;
-import org.example.oauth2.client.handler.CustomOAuth2LoginSuccessHandler;
-import org.example.oauth2.client.token.application.service.RefreshTokenService;
+import org.example.oauth2.client.adapter.in.web.CustomOAuth2LoginSuccessHandler;
+import org.example.oauth2.client.adapter.in.web.RefreshTokenCookies;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -67,7 +67,7 @@ class CustomOAuth2LoginSuccessHandlerUnitTest {
     private OAuth2AuthorizedClientService oAuth2AuthorizedClientService;
 
     @Mock
-    private RefreshTokenService refreshTokenService;
+    private RefreshTokenCookies refreshTokenCookies;
 
     private CustomOAuth2LoginSuccessHandler sut;
 
@@ -87,7 +87,7 @@ class CustomOAuth2LoginSuccessHandlerUnitTest {
                 tokenExchangeResponseClient,
                 clientRegistrationRepository,
                 oAuth2AuthorizedClientService,
-                refreshTokenService,
+                refreshTokenCookies,
                 internalAuthServerProperties,
                 frontendProperties
         );
@@ -134,7 +134,7 @@ class CustomOAuth2LoginSuccessHandlerUnitTest {
         given(tokenExchangeResponseClient.getTokenResponse(captor.capture()))
                 .willReturn(tokenResponse);
 
-        given(refreshTokenService.getResponseCookie(INTERNAL_REFRESH_TOKEN))
+        given(refreshTokenCookies.getResponseCookie(INTERNAL_REFRESH_TOKEN))
                 .willReturn(refreshTokenCookie);
 
         // when
@@ -158,7 +158,7 @@ class CustomOAuth2LoginSuccessHandlerUnitTest {
         assertThat(response.getRedirectedUrl())
                 .isEqualTo(REDIRECT_URI + "?accessToken=" + INTERNAL_ACCESS_TOKEN);
 
-        then(refreshTokenService)
+        then(refreshTokenCookies)
                 .should()
                 .getResponseCookie(INTERNAL_REFRESH_TOKEN);
     }
@@ -190,7 +190,7 @@ class CustomOAuth2LoginSuccessHandlerUnitTest {
         then(tokenExchangeResponseClient)
                 .shouldHaveNoInteractions();
 
-        then(refreshTokenService)
+        then(refreshTokenCookies)
                 .shouldHaveNoInteractions();
 
         then(clientRegistrationRepository)
@@ -227,7 +227,7 @@ class CustomOAuth2LoginSuccessHandlerUnitTest {
         then(tokenExchangeResponseClient)
                 .shouldHaveNoInteractions();
 
-        then(refreshTokenService)
+        then(refreshTokenCookies)
                 .shouldHaveNoInteractions();
     }
 
@@ -267,7 +267,7 @@ class CustomOAuth2LoginSuccessHandlerUnitTest {
         assertThat(response.getContentAsString())
                 .isEqualTo("refresh token not issued");
 
-        then(refreshTokenService)
+        then(refreshTokenCookies)
                 .shouldHaveNoInteractions();
     }
 

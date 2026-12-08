@@ -1,4 +1,4 @@
-package org.example.oauth2.authorizationserver.authorization.application;
+package org.example.oauth2.authorizationserver.adapter.in.web;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +15,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AccessTokenAuthenticationToken;
@@ -62,9 +63,10 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
         Authentication principal = castToAuthenticationPrincipal(tokenAuthentication.getPrincipal());
         RegisteredClient registeredClient = tokenAuthentication.getRegisteredClient();
         OAuth2AccessToken accessToken = tokenAuthentication.getAccessToken();
+        String grantType = request.getParameter(OAuth2ParameterNames.GRANT_TYPE);
         OAuth2RefreshToken refreshToken =
                 refreshTokenPolicy.resolve(
-                        request,
+                        grantType,
                         tokenAuthentication,
                         principal,
                         registeredClient
@@ -73,7 +75,7 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
         Map<String, String> claims = extractStringClaims(accessToken.getTokenValue());
 
         saveAuthorizationIfRequired(
-                request,
+                grantType,
                 tokenAuthentication,
                 registeredClient,
                 refreshToken,
@@ -104,13 +106,13 @@ public class CustomAuthenticationSuccessHandler implements AuthenticationSuccess
     }
 
     private void saveAuthorizationIfRequired(
-            HttpServletRequest request,
+            String grantType,
             OAuth2AccessTokenAuthenticationToken tokenAuthentication,
             RegisteredClient registeredClient,
             OAuth2RefreshToken refreshToken,
             Map<String, String> claims
     ) {
-        if (!refreshTokenPolicy.shouldSave(request, tokenAuthentication)) {
+        if (!refreshTokenPolicy.shouldSave(grantType, tokenAuthentication)) {
             return;
         }
 

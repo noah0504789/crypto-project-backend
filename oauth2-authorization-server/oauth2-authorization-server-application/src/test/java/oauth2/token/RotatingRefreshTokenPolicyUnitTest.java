@@ -17,14 +17,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.OAuth2Token;
-import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AccessTokenAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
@@ -60,11 +58,7 @@ class RotatingRefreshTokenPolicyUnitTest {
     @DisplayName("token_exchange 요청이면 TOKEN_EXCHANGE grant type으로 refresh token을 생성한다")
     void resolve_shouldGenerateRefreshToken_withTokenExchangeGrantType() {
         // given
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setParameter(
-                OAuth2ParameterNames.GRANT_TYPE,
-                AuthorizationGrantType.TOKEN_EXCHANGE.getValue()
-        );
+        String grantType = AuthorizationGrantType.TOKEN_EXCHANGE.getValue();
 
         OAuth2AccessTokenAuthenticationToken authentication =
                 accessTokenAuthentication();
@@ -86,7 +80,7 @@ class RotatingRefreshTokenPolicyUnitTest {
 
         // when
         OAuth2RefreshToken result =
-                sut.resolve(request, authentication, principal, registeredClient);
+                sut.resolve(grantType, authentication, principal, registeredClient);
 
         // then
         assertThat(result).isSameAs(generatedRefreshToken);
@@ -118,11 +112,7 @@ class RotatingRefreshTokenPolicyUnitTest {
     @DisplayName("refresh_token 요청이면 REFRESH_TOKEN grant type으로 refresh token을 생성한다")
     void resolve_shouldGenerateRefreshToken_withRefreshTokenGrantType() {
         // given
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setParameter(
-                OAuth2ParameterNames.GRANT_TYPE,
-                AuthorizationGrantType.REFRESH_TOKEN.getValue()
-        );
+        String grantType = AuthorizationGrantType.REFRESH_TOKEN.getValue();
 
         OAuth2AccessTokenAuthenticationToken authentication =
                 accessTokenAuthentication();
@@ -144,7 +134,7 @@ class RotatingRefreshTokenPolicyUnitTest {
 
         // when
         OAuth2RefreshToken result =
-                sut.resolve(request, authentication, principal, registeredClient);
+                sut.resolve(grantType, authentication, principal, registeredClient);
 
         // then
         assertThat(result).isSameAs(generatedRefreshToken);
@@ -166,7 +156,7 @@ class RotatingRefreshTokenPolicyUnitTest {
     @DisplayName("grant_type이 없으면 TOKEN_EXCHANGE grant type으로 refresh token을 생성한다")
     void resolve_shouldGenerateRefreshToken_withTokenExchangeGrantType_whenGrantTypeMissing() {
         // given
-        MockHttpServletRequest request = new MockHttpServletRequest();
+        String grantType = null;
 
         OAuth2AccessTokenAuthenticationToken authentication =
                 accessTokenAuthentication();
@@ -188,7 +178,7 @@ class RotatingRefreshTokenPolicyUnitTest {
 
         // when
         OAuth2RefreshToken result =
-                sut.resolve(request, authentication, principal, registeredClient);
+                sut.resolve(grantType, authentication, principal, registeredClient);
 
         // then
         assertThat(result).isSameAs(generatedRefreshToken);
@@ -205,11 +195,7 @@ class RotatingRefreshTokenPolicyUnitTest {
     @DisplayName("tokenGenerator가 refresh token을 생성하지 못하면 예외를 던진다")
     void resolve_shouldThrowException_whenGeneratedTokenIsNotRefreshToken() {
         // given
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setParameter(
-                OAuth2ParameterNames.GRANT_TYPE,
-                AuthorizationGrantType.REFRESH_TOKEN.getValue()
-        );
+        String grantType = AuthorizationGrantType.REFRESH_TOKEN.getValue();
 
         OAuth2AccessTokenAuthenticationToken authentication =
                 accessTokenAuthentication();
@@ -234,7 +220,7 @@ class RotatingRefreshTokenPolicyUnitTest {
 
         // when & then
         assertThatThrownBy(() ->
-                sut.resolve(request, authentication, principal, registeredClient)
+                sut.resolve(grantType, authentication, principal, registeredClient)
         )
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Failed to generate refresh token");
@@ -244,13 +230,13 @@ class RotatingRefreshTokenPolicyUnitTest {
     @DisplayName("shouldSave는 항상 true를 반환한다")
     void shouldSave_shouldAlwaysReturnTrue() {
         // given
-        MockHttpServletRequest request = new MockHttpServletRequest();
+        String grantType = null;
 
         OAuth2AccessTokenAuthenticationToken authentication =
                 accessTokenAuthentication();
 
         // when
-        boolean result = sut.shouldSave(request, authentication);
+        boolean result = sut.shouldSave(grantType, authentication);
 
         // then
         assertThat(result).isTrue();

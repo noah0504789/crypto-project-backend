@@ -4,12 +4,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.enums.AuthTokenKey;
-import org.example.oauth2.client.token.application.service.RefreshTokenService;
+import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase;
+import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase.ReissuedTokens;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -19,35 +19,36 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class AuthController {
 
-    private final RefreshTokenService refreshTokenService;
+    private final RefreshTokenUseCase refreshTokenUseCase;
+    private final RefreshTokenCookies refreshTokenCookies;
 
     @PostMapping("${api-path.auth.refresh}")
     public ResponseEntity<String> myAuthRefresh(HttpServletRequest request) {
-        String refreshToken = refreshTokenService.extractRefreshToken(request);
+        String refreshToken = refreshTokenCookies.extractRefreshToken(request);
 
         if (!StringUtils.hasText(refreshToken)) {
             log.warn("[auth] refresh token missing");
             return unauthorized("Refresh Token not exists");
         }
 
-        OAuth2AccessTokenResponse tokenResponse;
+        ReissuedTokens tokenResponse;
 
         try {
-            tokenResponse = refreshTokenService.reissue(refreshToken);
+            tokenResponse = refreshTokenUseCase.reissue(refreshToken);
         } catch (Exception e) {
             log.warn("[auth] Token reissue failed: {}", e.getMessage());
             return unauthorized("invalid token");
         }
 
-        if (tokenResponse.getRefreshToken() == null) {
+        if (tokenResponse.refreshToken() == null) {
             return unauthorized("Refresh Token not issued");
         }
 
-        String newAccessToken = tokenResponse.getAccessToken().getTokenValue();
-        String newRefreshToken = tokenResponse.getRefreshToken().getTokenValue();
+        String newAccessToken = tokenResponse.accessToken();
+        String newRefreshToken = tokenResponse.refreshToken();
 
         ResponseCookie newRefreshTokenCookie =
-                refreshTokenService.getResponseCookie(newRefreshToken);
+                refreshTokenCookies.getResponseCookie(newRefreshToken);
 
         return ResponseEntity.status(HttpStatus.CREATED)
                 .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "Location, Authorization")

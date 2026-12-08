@@ -8,7 +8,6 @@ dependencies {
 
     api(libs.spring.security.oauth2.authorization.server)
 
-    implementation(libs.spring.boot.starter.web)
 
     testImplementation project(':common:common-test')
     testImplementation(libs.spring.security.test)

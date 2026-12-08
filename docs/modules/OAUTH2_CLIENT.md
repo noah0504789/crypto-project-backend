@@ -65,7 +65,7 @@
 | `CustomOAuth2LoginFailureHandler` | application | 실패 시 프론트 실패 URL로 redirect |
 | `CustomOAuth2AuthorizedClientService` | application | AuthorizedClient 저장/조회/삭제를 AS(Redis) gRPC로 위임 |
 | `AuthController` | adapter-in | `POST /auth/refresh` 재발급 |
-| `RefreshTokenService` | application | refresh 재발급(refresh grant), refresh 쿠키 생성/삭제 |
+| `RefreshTokenService` | application | RefreshTokenUseCase 구현, refresh grant와 토큰 값 조회 |
 | `GrpcAuthServerTokenAdapter` | adapter-out | `AuthServerTokenPort` 구현 → `Oauth2AuthorizationServerClient` |
 | `GrpcUserAdapter` | adapter-out | `UserPort` 구현 → `UserClient`(find/signUp) |
 | `UserRoleAuthorityMapper` | application | 역할 문자열 → `ROLE_*` GrantedAuthority(기본 `ROLE_USER`) |
@@ -126,7 +126,7 @@ graph TB
 
 ## 7. 인증/쿠키/식별 계약
 
-- **refresh 토큰 쿠키**(`RefreshTokenService`): name=`AuthTokenKey.REFRESH_TOKEN_COOKIE`, `httpOnly`, `secure`, `SameSite=None`, `path=/`, `maxAge=refreshTokenExpirationMs`. 삭제는 동일 속성 + `maxAge=0`. (security.md의 쿠키 계약과 일치)
+- **refresh 토큰 쿠키**(`RefreshTokenCookies`, adapter-in): name=`AuthTokenKey.REFRESH_TOKEN_COOKIE`, `httpOnly`, `secure`, `SameSite=None`, `path=/`, `maxAge=refreshTokenExpirationMs`. 삭제는 동일 속성 + `maxAge=0`. (security.md의 쿠키 계약과 일치)
 - **access 토큰 전달**: 로그인 성공 시 SPA로 `?accessToken=` 쿼리(§6.1). URL 노출 이슈는 TODO 1.5.
 - **principalName = email**: AuthorizedClient 저장/조회/삭제 키. 로그인·로그아웃 양쪽 일치.
 - **provider 지원**: google, kakao만 확인(`supports()`), + 내부 `my-authorization-server`(token-exchange grant).
@@ -146,8 +146,8 @@ graph TB
 
 | 계층 | 테스트 | 검증 범위 |
 |---|---|---|
-| adapter-in | `AuthControllerTest`, E2E `AuthLogoutE2ETest`, `AuthRefreshE2ETest`, `OAuth2AuthorizationRedirectE2ETest` | 인증 controller·로그아웃·토큰 갱신·OAuth2 authorization redirect |
-| application | `CustomLogoutSuccessHandlerTest`, `CustomOAuth2LoginSuccessHandlerTest`, `CustomOidcUserServiceTest`, `CustomOAuth2AuthorizedClientTokenServiceTest`, `RefreshTokenServiceTest`, `Google/KakaoOidcProviderProfileExtractorTest` | 로그아웃·로그인 성공 처리·OIDC 사용자/authorized client·refresh token·provider profile |
+| adapter-in | `AuthControllerTest`, E2E `AuthLogoutE2ETest`, `AuthRefreshE2ETest`, `OAuth2AuthorizationRedirectE2ETest` | 인증 controller·쿠키·로그인/로그아웃 핸들러·토큰 갱신·OAuth2 authorization redirect |
+| application | `CustomOidcUserServiceTest`, `CustomOAuth2AuthorizedClientTokenServiceTest`, `RefreshTokenServiceTest`, `Google/KakaoOidcProviderProfileExtractorTest` | OIDC 사용자/authorized client·refresh token·provider profile |
 | 테스트 의존성 대체 | 다수의 `Test*DependencyConfig` | 외부 gRPC/security 의존성 대체 |
 
 ## 10. 컴파일 · 테스트 · CI 명령

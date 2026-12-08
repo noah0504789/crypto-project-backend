@@ -1,12 +1,10 @@
 package org.example.oauth2.authorizationserver.token.application.policy;
 
-import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.OAuth2Token;
-import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AccessTokenAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
@@ -23,13 +21,13 @@ public class RotatingRefreshTokenPolicy implements RefreshTokenPolicy {
 
     @Override
     public OAuth2RefreshToken resolve(
-            HttpServletRequest request,
+            String grantType,
             OAuth2AccessTokenAuthenticationToken authentication,
             Authentication principal,
             RegisteredClient registeredClient
     ) {
         return generateRefreshToken(
-                request,
+                grantType,
                 authentication,
                 principal,
                 registeredClient
@@ -38,14 +36,14 @@ public class RotatingRefreshTokenPolicy implements RefreshTokenPolicy {
 
     @Override
     public boolean shouldSave(
-            HttpServletRequest request,
+            String grantType,
             OAuth2AccessTokenAuthenticationToken authentication
     ) {
         return true;
     }
 
     private OAuth2RefreshToken generateRefreshToken(
-            HttpServletRequest request,
+            String grantType,
             OAuth2AccessTokenAuthenticationToken authentication,
             Authentication principal,
             RegisteredClient registeredClient
@@ -54,7 +52,7 @@ public class RotatingRefreshTokenPolicy implements RefreshTokenPolicy {
                 .principal(principal)
                 .registeredClient(registeredClient)
                 .authorizedScopes(authentication.getAccessToken().getScopes())
-                .authorizationGrantType(resolveAuthorizationGrantType(request))
+                .authorizationGrantType(resolveAuthorizationGrantType(grantType))
                 .authorizationGrant(authentication)
                 .tokenType(OAuth2TokenType.REFRESH_TOKEN)
                 .build();
@@ -68,9 +66,7 @@ public class RotatingRefreshTokenPolicy implements RefreshTokenPolicy {
         return refreshToken;
     }
 
-    private AuthorizationGrantType resolveAuthorizationGrantType(HttpServletRequest request) {
-        String grantType = request.getParameter(OAuth2ParameterNames.GRANT_TYPE);
-
+    private AuthorizationGrantType resolveAuthorizationGrantType(String grantType) {
         if (AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(grantType)) {
             return AuthorizationGrantType.REFRESH_TOKEN;
         }

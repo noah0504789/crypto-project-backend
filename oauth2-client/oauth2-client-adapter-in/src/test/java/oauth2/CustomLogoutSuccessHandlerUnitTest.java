@@ -8,9 +8,10 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.SignedJWT;
 import jakarta.servlet.http.HttpServletResponse;
 import org.example.oauth2.client.properties.InternalAuthServerProperties;
-import org.example.oauth2.client.handler.CustomLogoutSuccessHandler;
-import org.example.oauth2.client.token.application.service.BlacklistTokenService;
-import org.example.oauth2.client.token.application.service.RefreshTokenService;
+import org.example.oauth2.client.adapter.in.web.CustomLogoutSuccessHandler;
+import org.example.oauth2.client.token.application.port.in.BlacklistTokenUseCase;
+import org.example.oauth2.client.adapter.in.web.RefreshTokenCookies;
+import org.example.oauth2.client.token.application.port.in.RefreshTokenUseCase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,10 +48,13 @@ class CustomLogoutSuccessHandlerUnitTest {
     private OAuth2AuthorizedClientService authorizedClientService;
 
     @Mock
-    private RefreshTokenService refreshTokenService;
+    private RefreshTokenUseCase refreshTokenService;
 
     @Mock
-    private BlacklistTokenService blacklistTokenService;
+    private RefreshTokenCookies refreshTokenCookies;
+
+    @Mock
+    private BlacklistTokenUseCase blacklistTokenService;
 
     @Mock
     private JwtDecoder authServerJwtDecoder;
@@ -65,6 +69,7 @@ class CustomLogoutSuccessHandlerUnitTest {
         sut = new CustomLogoutSuccessHandler(
                 authorizedClientService,
                 refreshTokenService,
+                refreshTokenCookies,
                 blacklistTokenService,
                 authServerJwtDecoder,
                 internalAuthServerProperties
@@ -149,7 +154,7 @@ class CustomLogoutSuccessHandlerUnitTest {
         given(refreshTokenService.findValue(CLIENT_REGISTRATION_ID, EMAIL))
                 .willReturn(REFRESH_TOKEN);
 
-        given(refreshTokenService.deleteResponseCookie(REFRESH_TOKEN))
+        given(refreshTokenCookies.deleteResponseCookie(REFRESH_TOKEN))
                 .willReturn(deleteCookie);
 
         // when
@@ -180,7 +185,7 @@ class CustomLogoutSuccessHandlerUnitTest {
                 .should()
                 .findValue(CLIENT_REGISTRATION_ID, EMAIL);
 
-        then(refreshTokenService)
+        then(refreshTokenCookies)
                 .should()
                 .deleteResponseCookie(REFRESH_TOKEN);
 
@@ -219,7 +224,7 @@ class CustomLogoutSuccessHandlerUnitTest {
         given(refreshTokenService.findValue(CLIENT_REGISTRATION_ID, EMAIL))
                 .willReturn(REFRESH_TOKEN);
 
-        given(refreshTokenService.deleteResponseCookie(REFRESH_TOKEN))
+        given(refreshTokenCookies.deleteResponseCookie(REFRESH_TOKEN))
                 .willReturn(deleteCookie);
 
         // when
@@ -250,7 +255,7 @@ class CustomLogoutSuccessHandlerUnitTest {
                 .should()
                 .findValue(CLIENT_REGISTRATION_ID, EMAIL);
 
-        then(refreshTokenService)
+        then(refreshTokenCookies)
                 .should()
                 .deleteResponseCookie(REFRESH_TOKEN);
 
@@ -354,7 +359,7 @@ class CustomLogoutSuccessHandlerUnitTest {
         given(refreshTokenService.findValue(CLIENT_REGISTRATION_ID, EMAIL))
                 .willReturn(null);
 
-        given(refreshTokenService.deleteResponseCookie(null))
+        given(refreshTokenCookies.deleteResponseCookie(null))
                 .willReturn(deleteCookie);
 
         // when

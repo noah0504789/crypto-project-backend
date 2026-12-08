@@ -1,11 +1,10 @@
-package org.example.oauth2.client.handler;
+package org.example.oauth2.client.adapter.in.web;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.example.common.properties.FrontendProperties;
 import org.example.oauth2.client.properties.InternalAuthServerProperties;
-import org.example.oauth2.client.token.application.service.RefreshTokenService;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 import org.springframework.security.core.Authentication;
@@ -32,7 +31,7 @@ public class CustomOAuth2LoginSuccessHandler implements AuthenticationSuccessHan
     private final OAuth2AccessTokenResponseClient<TokenExchangeGrantRequest> tokenExchangeResponseClient;
     private final ClientRegistrationRepository clientRegistrationRepository;
     private final OAuth2AuthorizedClientService oAuth2AuthorizedClientService;
-    private final RefreshTokenService refreshTokenService;
+    private final RefreshTokenCookies refreshTokenCookies;
     private final InternalAuthServerProperties internalAuthServerProperties;
     private final FrontendProperties frontendProperties;
 
@@ -73,7 +72,7 @@ public class CustomOAuth2LoginSuccessHandler implements AuthenticationSuccessHan
                         .build()
                         .toUriString();
 
-        ResponseCookie refreshTokenCookie = refreshTokenService.getResponseCookie(refreshToken.getTokenValue());
+        ResponseCookie refreshTokenCookie = refreshTokenCookies.getResponseCookie(refreshToken.getTokenValue());
         response.setHeader(HttpHeaders.SET_COOKIE, refreshTokenCookie.toString());
         response.sendRedirect(spaRedirectUri);
     }

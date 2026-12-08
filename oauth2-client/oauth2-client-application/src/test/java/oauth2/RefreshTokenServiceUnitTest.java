@@ -1,9 +1,7 @@
 package oauth2;
 
-import jakarta.servlet.http.Cookie;
 import org.example.oauth2.client.token.application.port.out.AuthServerTokenPort;
 import org.example.oauth2.client.properties.InternalAuthServerProperties;
-import org.example.common.properties.JwtProperties;
 import org.example.oauth2.client.exception.OAuth2ClientInfrastructureException;
 import org.example.oauth2.client.token.application.service.RefreshTokenService;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,8 +11,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.http.ResponseCookie;
-import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGrantRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -22,11 +18,8 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.core.*;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse;
 
-import java.time.Duration;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -45,9 +38,6 @@ class RefreshTokenServiceUnitTest {
     private AuthServerTokenPort grpcClient;
 
     @Mock
-    private JwtProperties jwtProperties;
-
-    @Mock
     private ClientRegistrationRepository clientRegistrationRepository;
 
     @Mock
@@ -62,7 +52,6 @@ class RefreshTokenServiceUnitTest {
     void setUp() {
         sut = new RefreshTokenService(
                 grpcClient,
-                jwtProperties,
                 clientRegistrationRepository,
                 refreshTokenResponseClient,
                 internalAuthServerProperties
@@ -85,60 +74,6 @@ class RefreshTokenServiceUnitTest {
         then(grpcClient)
                 .should()
                 .findRefreshToken(CLIENT_REGISTRATION_ID, USERNAME);
-    }
-
-    @Test
-    @DisplayName("request가 null이면 refresh token 추출 결과는 null이다")
-    void extractRefreshToken_shouldReturnNull_whenRequestIsNull() {
-        // when
-        String result = sut.extractRefreshToken(null);
-
-        // then
-        assertThat(result).isNull();
-    }
-
-    @Test
-    @DisplayName("쿠키가 없으면 refresh token 추출 결과는 null이다")
-    void extractRefreshToken_shouldReturnNull_whenCookiesAreNull() {
-        // given
-        MockHttpServletRequest request = new MockHttpServletRequest();
-
-        // when
-        String result = sut.extractRefreshToken(request);
-
-        // then
-        assertThat(result).isNull();
-    }
-
-    @Test
-    @DisplayName("refreshToken 쿠키가 있으면 값을 추출한다")
-    void extractRefreshToken_shouldReturnRefreshToken_whenRefreshTokenCookieExists() {
-        // given
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setCookies(
-                new Cookie("other", "other-value"),
-                new Cookie("refreshToken", REFRESH_TOKEN)
-        );
-
-        // when
-        String result = sut.extractRefreshToken(request);
-
-        // then
-        assertThat(result).isEqualTo(REFRESH_TOKEN);
-    }
-
-    @Test
-    @DisplayName("refreshToken 쿠키 값이 비어 있으면 null을 반환한다")
-    void extractRefreshToken_shouldReturnNull_whenRefreshTokenCookieValueIsBlank() {
-        // given
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.setCookies(new Cookie("refreshToken", " "));
-
-        // when
-        String result = sut.extractRefreshToken(request);
-
-        // then
-        assertThat(result).isNull();
     }
 
     @Test
@@ -168,10 +103,11 @@ class RefreshTokenServiceUnitTest {
                 .willReturn(tokenResponse);
 
         // when
-        OAuth2AccessTokenResponse result = sut.reissue(REFRESH_TOKEN);
+        var result = sut.reissue(REFRESH_TOKEN);
 
         // then
-        assertThat(result).isSameAs(tokenResponse);
+        assertThat(result.accessToken()).isEqualTo(NEW_ACCESS_TOKEN);
+        assertThat(result.refreshToken()).isEqualTo(NEW_REFRESH_TOKEN);
 
         OAuth2RefreshTokenGrantRequest grantRequest = captor.getValue();
 
@@ -204,54 +140,6 @@ class RefreshTokenServiceUnitTest {
 
         then(refreshTokenResponseClient)
                 .shouldHaveNoInteractions();
-    }
-
-    @Test
-    @DisplayName("refresh token 응답 쿠키를 생성한다")
-    void getResponseCookie_shouldCreateRefreshTokenCookie() {
-        // given
-        given(jwtProperties.refreshTokenExpirationMs())
-                .willReturn(604_800_000L);
-
-        // when
-        ResponseCookie cookie = sut.getResponseCookie(REFRESH_TOKEN);
-
-        // then
-        assertThat(cookie.getName()).isEqualTo("refreshToken");
-        assertThat(cookie.getValue()).isEqualTo(REFRESH_TOKEN);
-        assertThat(cookie.isHttpOnly()).isTrue();
-        assertThat(cookie.isSecure()).isTrue();
-        assertThat(cookie.getSameSite()).isEqualTo("None");
-        assertThat(cookie.getPath()).isEqualTo("/");
-        assertThat(cookie.getMaxAge()).isEqualTo(Duration.ofMillis(604_800_000L));
-    }
-
-    @Test
-    @DisplayName("refresh token 삭제 쿠키를 생성한다")
-    void deleteResponseCookie_shouldCreateExpiredRefreshTokenCookie() {
-        // when
-        ResponseCookie cookie = sut.deleteResponseCookie(REFRESH_TOKEN);
-
-        // then
-        assertThat(cookie.getName()).isEqualTo("refreshToken");
-        assertThat(cookie.getValue()).isEqualTo(REFRESH_TOKEN);
-        assertThat(cookie.isHttpOnly()).isTrue();
-        assertThat(cookie.isSecure()).isTrue();
-        assertThat(cookie.getSameSite()).isEqualTo("None");
-        assertThat(cookie.getPath()).isEqualTo("/");
-        assertThat(cookie.getMaxAge()).isEqualTo(Duration.ZERO);
-    }
-
-    @Test
-    @DisplayName("삭제 쿠키 생성 시 refresh token이 null이면 빈 값으로 생성한다")
-    void deleteResponseCookie_shouldUseEmptyValue_whenRefreshTokenIsNull() {
-        // when
-        ResponseCookie cookie = sut.deleteResponseCookie(null);
-
-        // then
-        assertThat(cookie.getName()).isEqualTo("refreshToken");
-        assertThat(cookie.getValue()).isEqualTo("");
-        assertThat(cookie.getMaxAge()).isEqualTo(Duration.ZERO);
     }
 
     private ClientRegistration internalClientRegistration() {
