@@ -20,6 +20,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.time.LocalDateTime;
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -275,6 +276,34 @@ class ChatRoomEventServiceUnitTest {
 
             then(cache)
                     .shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("DLQ 기록이 실패하면 소비자에게 예외를 전파한다(기록되지 않은 이벤트를 건너뛰지 않게)")
+        void recover_shouldPropagateException_whenDlqPublishFails() {
+            // given
+            TemporaryChatCacheException exception =
+                    temporaryCacheException();
+            RuntimeException publishFailure = new RuntimeException("dlq publish failed");
+            doThrow(publishFailure)
+                    .when(dlqEventListPublishPort)
+                    .publish(any(ChatRoomDlqEventList.class));
+
+            // when & then
+            assertThatThrownBy(() -> sut.recover(exception, new ChatRoomInfoCacheInvalidateEvent(ROOM_ID, Set.of(category)), TX_ID))
+                    .isSameAs(publishFailure);
+        }
+
+        @Test
+        @DisplayName("재시도 대상이 아닌 실패도 DLQ 에 기록한다")
+        void recover_shouldPublishDlq_whenNonTemporaryFailure() {
+            // when
+            sut.recover(new IllegalStateException("bad payload"), new ChatRoomInfoCacheInvalidateEvent(ROOM_ID, Set.of(category)), TX_ID);
+
+            // then
+            then(dlqEventListPublishPort)
+                    .should()
+                    .publish(any(ChatRoomDlqEventList.class));
         }
     }
 
