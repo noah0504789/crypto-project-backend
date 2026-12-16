@@ -24,6 +24,7 @@ import org.example.contract.chatroom.MyChatRoomBadgePayload;
 import org.springframework.retry.annotation.Backoff;
 import org.springframework.retry.annotation.Recover;
 import org.springframework.retry.annotation.Retryable;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,12 +41,15 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
     private final OutboxEventListPublishPort outboxEventListPublishPort;
     private final Clock clock;
 
+    // 같은 방의 순번 충돌 재시도가 같은 시점에 다시 겹치지 않도록 대기 시간을 흩는다.
+    // 재시도는 트랜잭션 바깥이라 순번 쓰기 충돌로 인한 커밋 실패(TransactionSystemException)도 새 트랜잭션으로 다시 시도한다.
     @Retryable(
-            retryFor = TemporaryOutboxPersistenceException.class,
+            retryFor = {TemporaryOutboxPersistenceException.class, TransactionSystemException.class},
             maxAttemptsExpression = "${chat.retry.max-attempts}",
             backoff = @Backoff(
                     delayExpression = "${chat.retry.backoff-delay-ms}",
-                    multiplierExpression = "${chat.retry.backoff-multiplier}")
+                    multiplierExpression = "${chat.retry.backoff-multiplier}",
+                    random = true)
     )
     @Transactional("chatMongoTransactionManager")
     public ChatMessageSaveResult save(ChatMessageSaveCommand command) {
@@ -97,6 +101,11 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
                 .orElse(0L);
 
         hardDeleteCacheSafely(messageId, roomId, fallbackMsgCreatedAtMs);
+    }
+
+    @Recover
+    public ChatMessageSaveResult recoverSave(RuntimeException error, ChatMessageSaveCommand command) {
+        throw error;
     }
 
     @Recover

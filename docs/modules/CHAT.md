@@ -447,7 +447,7 @@ proto: `protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto`. 서�
 | `save` | `GrpcChatMessageRequest{clientMessageId, messageId, roomId, writerId, content}` | `GrpcChatMessageResponse{success, id, ts}` | 메시지 저장(방 검증→Outbox 발행→캐시) |
 | `HardDelete` | `GrpcChatMessageHardDeleteRequest{messageId, roomId, reason}` | `GrpcChatMessageHardDeleteResponse{success, messageId, deleted, alreadyDeleted, notFound}` | 메시지 물리 삭제 + 방 카운터/스코어 보정 |
 
-- **`save`**(`ChatMessageCommandService.save`, `@Retryable(TemporaryOutboxPersistenceException, 3회)`):
+- **`save`**(`ChatMessageCommandService.save`, `@Retryable(TemporaryOutboxPersistenceException·TransactionSystemException, 3회, 무작위 backoff)`): 같은 방 메시지는 Outbox 순번 문서에서 충돌할 수 있어 재시도 대기를 흩고, 재시도가 트랜잭션 바깥이라 커밋 실패(`TransactionSystemException`)도 새 트랜잭션으로 재시도한다. 커밋 결과가 불명확한 실패를 재시도하면 같은 메시지의 Outbox 행이 한 번 더 기록될 수 있다(영속은 메시지 ID로 중복을 거르고, 방송은 중복될 수 있다).
   1. Mongo에서 방 로드(`findById`) → 없으면 `ChatRoomNotFoundException`.
   2. `chatRoom.validateWritable(writerId)` — writerId가 멤버가 아니면 `ChatRoomMembershipNotFoundException`.
   3. `ChatMessage.create(messageId, roomId, writerId, content)`(messageId는 클라이언트/게이트웨이가 부여한 ObjectId).
