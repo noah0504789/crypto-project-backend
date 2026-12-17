@@ -1,5 +1,7 @@
 package chatroom.adapter.out;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import config.TestMongoConfig;
 import org.bson.types.ObjectId;
 import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoom;
@@ -222,7 +224,8 @@ class ChatRoomCreateRetryIntegrationTest {
                     mock(ChatRoomQueryUseCase.class),
                     idGenerator,
                     mock(OutboxEventListPublishPort.class),
-                    clock
+                    clock,
+                    new TransactionTemplate(mock(PlatformTransactionManager.class))
             );
         }
     }

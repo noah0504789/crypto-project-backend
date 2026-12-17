@@ -1,6 +1,5 @@
 package org.example.chat.chatroom.application.service;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatroom.application.event.*;
 import org.example.chat.chatroom.application.exception.ChatRoomEventPublishException;
@@ -23,15 +22,16 @@ import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
 import org.example.common.tx.AfterCommitExecutor;
 import org.springframework.retry.annotation.Backoff;
 import org.springframework.retry.annotation.Retryable;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.OptionalLong;
 import java.util.Set;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ChatRoomCommandService implements ChatRoomCommandUseCase {
 
     private final ChatRoomCachePort cache;
@@ -40,6 +40,25 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     private final ChatRoomIdGeneratorPort idGenerator;
     private final OutboxEventListPublishPort outboxEventListPublishPort;
     private final Clock clock;
+    private final TransactionTemplate newTransaction;
+
+    public ChatRoomCommandService(
+            ChatRoomCachePort cache,
+            ChatRoomPersistencePort persistence,
+            ChatRoomQueryUseCase chatRoomQueryUseCase,
+            ChatRoomIdGeneratorPort idGenerator,
+            OutboxEventListPublishPort outboxEventListPublishPort,
+            Clock clock,
+            @Qualifier("chatMongoRequiresNewTransactionTemplate") TransactionTemplate newTransaction
+    ) {
+        this.cache = cache;
+        this.persistence = persistence;
+        this.chatRoomQueryUseCase = chatRoomQueryUseCase;
+        this.idGenerator = idGenerator;
+        this.outboxEventListPublishPort = outboxEventListPublishPort;
+        this.clock = clock;
+        this.newTransaction = newTransaction;
+    }
 
     @Override
     @Retryable(
@@ -175,8 +194,21 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
             ChatRoomEventList eventList,
             String context
     ) {
+        publish(roomId, context, eventList);
+    }
+
+    private void publishCacheRepairEvents(
+            String roomId,
+            ChatRoomEventList eventList,
+            String context
+    ) {
+        publish(roomId, context, eventList);
+    }
+
+    // 방 명령은 Mongo 쓰기가 이미 커밋됐거나(create 의 afterCommit) 트랜잭션 밖이라, 발행 기록은 항상 새 트랜잭션으로 커밋한다.
+    private void publish(String roomId, String context, ChatRoomEventList eventList) {
         try {
-            outboxEventListPublishPort.publish(eventList);
+            newTransaction.executeWithoutResult(status -> outboxEventListPublishPort.publish(eventList));
         } catch (TemporaryOutboxPersistenceException e) {
             throw e;
         } catch (Exception e) {
@@ -194,7 +226,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                     e
             );
 
-            publishChatRoomEvents(
+            publishCacheRepairEvents(
                     domain.getId(),
                     ChatRoomEventList.of(
                             new ChatRoomCacheSaveEvent(domain.getId())
@@ -218,7 +250,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                     e
             );
 
-            publishChatRoomEvents(
+            publishCacheRepairEvents(
                     roomId,
                     ChatRoomEventList.of(
                             new ChatRoomCacheUpdateEvent(roomId, oldTitle)
@@ -239,7 +271,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                     e
             );
 
-            publishChatRoomEvents(
+            publishCacheRepairEvents(
                     roomId,
                     ChatRoomEventList.of(
                             new ChatRoomCacheInfoInvalidateEvent(roomId)
@@ -268,7 +300,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                     e
             );
 
-            publishChatRoomEvents(
+            publishCacheRepairEvents(
                     roomId,
                     ChatRoomEventList.of(
                             new ChatRoomCacheActivityInvalidateEvent(roomId, memberId)
@@ -293,7 +325,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                     e
             );
 
-            publishChatRoomEvents(
+            publishCacheRepairEvents(
                     roomId,
                     ChatRoomEventList.of(
                             new ChatRoomCacheDeleteEvent(roomId, category, title, memberIds)

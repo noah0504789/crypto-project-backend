@@ -25,6 +25,8 @@ import org.springframework.data.mongodb.core.mapping.MongoMappingContext;
 import org.springframework.data.mongodb.observability.ContextProviderFactory;
 import org.springframework.data.mongodb.observability.MongoObservationCommandListener;
 import org.springframework.data.mongodb.repository.config.EnableMongoRepositories;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
@@ -127,5 +129,13 @@ public class MongoConfig {
                 .build();
 
         return new MongoTransactionManager(mongoDatabaseFactory, transactionOptions);
+    }
+
+    // 끝난 트랜잭션의 자원이 남아 있는 afterCommit 등에서 Outbox 기록을 별도로 커밋할 때 쓴다.
+    @Bean("chatMongoRequiresNewTransactionTemplate")
+    public TransactionTemplate chatMongoRequiresNewTransactionTemplate(MongoTransactionManager chatMongoTransactionManager) {
+        TransactionTemplate template = new TransactionTemplate(chatMongoTransactionManager);
+        template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return template;
     }
 }
