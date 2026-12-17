@@ -46,6 +46,11 @@ public class MongoChatRoom {
     private Long popularity;
 
     private boolean deleted;
+
+    // 닫혔지만 메시지·멤버십 정리가 남았다는 표시. 방을 닫는 원자 연산이 함께 켜고 정리 스케줄러가 끈다.
+    @Indexed(partialFilter = "{'cleanup_pending': true}")
+    private Boolean cleanupPending;
+
     private LocalDateTime createdAt;
     private LocalDateTime deletedAt;
 

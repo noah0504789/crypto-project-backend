@@ -1,5 +1,6 @@
 package org.example.chat.chatroom.application.service;
 
+import org.example.chat.chatroom.application.service.result.ChatRoomLeaveResult;
 import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.example.chat.chatroom.application.event.ChatRoomInfoCacheInvalidateEvent;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -10,7 +11,6 @@ import org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent;
 import org.example.chat.chatroom.application.event.ChatRoomEventList;
 import org.example.chat.chatroom.application.exception.ChatRoomEventPublishException;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
-import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
@@ -40,7 +40,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.List;
-import java.util.OptionalLong;
 import java.util.Set;
 
 import static org.mockito.Mockito.lenient;
@@ -65,9 +64,6 @@ class ChatRoomCommandServiceUnitTest {
 
     @Mock
     private ChatRoomPersistencePort persistence;
-
-    @Mock
-    private ChatRoomQueryUseCase chatRoomQueryUseCase;
 
     @Mock
     private ChatRoomIdGeneratorPort idGenerator;
@@ -95,7 +91,7 @@ class ChatRoomCommandServiceUnitTest {
 
     @BeforeEach
     void setUp() {
-        sut = new ChatRoomCommandService(cache, persistence, chatRoomQueryUseCase, idGenerator, outboxEventListPublishPort, clock,
+        sut = new ChatRoomCommandService(cache, persistence, idGenerator, outboxEventListPublishPort, clock,
                 new TransactionTemplate(mock(PlatformTransactionManager.class)), popularChatRoomRefresh);
         lenient().when(cache.addToPopularIndex(anyString(), any(), anyDouble())).thenReturn(true);
     }
@@ -272,6 +268,7 @@ class ChatRoomCommandServiceUnitTest {
         @DisplayName("새 멤버면 Mongo 에 바로 추가한 뒤 방 정보 캐시를 지우고 true 를 돌려준다")
         void join_shouldPersistThenCache() {
             given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            given(persistence.joinMembership(id, memberId)).willReturn(true);
 
             assertThat(sut.join(id, memberId)).isTrue();
 
@@ -304,9 +301,21 @@ class ChatRoomCommandServiceUnitTest {
         }
 
         @Test
+        @DisplayName("읽은 뒤 방이 닫혔으면(마지막 퇴장과 경합) 참여를 거절하고 캐시에 쓰지 않는다")
+        void join_shouldReject_whenRoomClosedConcurrently() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            given(persistence.joinMembership(id, memberId)).willReturn(false);
+
+            assertThatThrownBy(() -> sut.join(id, memberId)).isInstanceOf(ChatRoomNotFoundException.class);
+
+            then(cache).shouldHaveNoInteractions();
+        }
+
+        @Test
         @DisplayName("캐시 삭제가 실패하면 방 정보 무효화 이벤트를 남기고 true 를 돌려준다")
         void join_shouldPublishCacheInvalidate_whenCacheInvalidateFails() {
             given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            given(persistence.joinMembership(id, memberId)).willReturn(true);
             doThrow(new RuntimeException("redis down")).when(cache).invalidateRoom(id, Set.of());
 
             assertThat(sut.join(id, memberId)).isTrue();
@@ -320,82 +329,79 @@ class ChatRoomCommandServiceUnitTest {
     class LeaveTest {
 
         @Test
-        @DisplayName("Redis 에서 제거한 뒤 남은 수가 0 이면 Mongo 에서 방을 삭제하고 캐시를 지운다")
-        void leave_shouldDeleteRoom_whenNoMemberRemains() {
-            ChatRoom domain = room(Set.of(hostId, memberId));
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(domain);
-            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(0));
+        @DisplayName("Mongo 에서 멤버십을 지우고 원자 연산으로 퇴장한 뒤, 방 정보와 퇴장자 활동 캐시를 지운다")
+        void leave_shouldConfirmInMongoThenInvalidateCache() {
+            given(persistence.leave(id, memberId))
+                    .willReturn(Optional.of(new ChatRoomLeaveResult(false, category, oldTitle, Set.of(hostId, memberId))));
 
             sut.leave(id, memberId);
 
-            InOrder order = inOrder(cache, persistence);
-            order.verify(cache).leaveMembership(id, memberId);
-            order.verify(persistence).deleteById(id);
-            order.verify(cache).deleteRoom(id, category, oldTitle, domain.getMemberIds());
-            then(persistence).should(never()).leaveMembership(anyString(), anyString());
+            InOrder order = inOrder(persistence, cache);
+            order.verify(persistence).deleteMembership(id, memberId);
+            order.verify(persistence).leave(id, memberId);
+            order.verify(cache).invalidateRoom(id, Set.of());
+            order.verify(cache).invalidateMembershipActivity(id, memberId);
+            then(cache).should(never()).deleteRoom(any(), any(), any(), any());
             then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("멤버가 남아 있으면 Mongo 에서 그 멤버만 뺀다")
-        void leave_shouldRemoveMember_whenMembersRemain() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
-            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
+        @DisplayName("마지막 참여자가 나가 방이 닫히면 방 전체 캐시를 지운다(메시지·멤버십 정리는 정리 스케줄러 몫)")
+        void leave_shouldDeleteRoomCache_whenRoomClosed() {
+            given(persistence.leave(id, memberId))
+                    .willReturn(Optional.of(new ChatRoomLeaveResult(true, category, oldTitle, Set.of(memberId))));
 
             sut.leave(id, memberId);
 
-            InOrder order = inOrder(cache, persistence);
-            order.verify(cache).leaveMembership(id, memberId);
-            order.verify(persistence).leaveMembership(id, memberId);
-            then(persistence).should(never()).deleteById(anyString());
+            then(cache).should().deleteRoom(id, category, oldTitle, Set.of(memberId));
+            then(persistence).should(never()).cleanupClosedRoom(anyString());
             then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("Redis 에서 제거한 멤버가 없으면 Mongo 에 쓰지 않는다")
-        void leave_shouldDoNothing_whenMemberDoesNotExist() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
-            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.empty());
+        @DisplayName("중복 퇴장(이미 나갔거나 닫힌 방)은 후속 처리를 반복하지 않는다")
+        void leave_shouldDoNothing_whenAlreadyLeft() {
+            given(persistence.leave(id, memberId)).willReturn(Optional.empty());
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
 
             sut.leave(id, memberId);
 
-            then(persistence).shouldHaveNoInteractions();
+            then(cache).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("방이 없으면 ChatRoomNotFoundException 이고 아무것도 쓰지 않는다")
+        @DisplayName("방이 없으면 ChatRoomNotFoundException 이고 캐시에 쓰지 않는다")
         void leave_shouldThrow_whenRoomNotFound() {
-            given(chatRoomQueryUseCase.getRoom(id)).willThrow(new ChatRoomNotFoundException(id));
+            given(persistence.leave(id, memberId)).willReturn(Optional.empty());
+            given(persistence.findById(id)).willReturn(Optional.empty());
 
             assertThatThrownBy(() -> sut.leave(id, memberId)).isInstanceOf(ChatRoomNotFoundException.class);
 
             then(cache).shouldHaveNoInteractions();
-            then(persistence).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("Mongo 퇴장이 실패하면 먼저 바꾼 방 정보 캐시를 무효화하고 예외를 올린다")
-        void leave_shouldInvalidateCache_whenPersistFails() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
-            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(1));
-            doThrow(new RuntimeException("mongo down")).when(persistence).leaveMembership(id, memberId);
+        @DisplayName("Mongo 퇴장이 실패하면 예외를 올리고 캐시를 건드리지 않는다(캐시는 이전 상태 유지)")
+        void leave_shouldKeepCache_whenPersistFails() {
+            doThrow(new RuntimeException("mongo down")).when(persistence).leave(id, memberId);
 
             assertThatThrownBy(() -> sut.leave(id, memberId)).hasMessage("mongo down");
 
-            then(cache).should().invalidateRoomInfo(id);
+            then(cache).shouldHaveNoInteractions();
         }
 
         @Test
-        @DisplayName("마지막 멤버 퇴장의 Mongo 삭제가 실패해도 방 정보 캐시를 무효화하고 캐시 삭제는 하지 않는다")
-        void leave_shouldInvalidateCache_whenDeleteFails() {
-            given(chatRoomQueryUseCase.getRoom(id)).willReturn(room(Set.of(hostId, memberId)));
-            given(cache.leaveMembership(id, memberId)).willReturn(OptionalLong.of(0));
-            doThrow(new RuntimeException("mongo down")).when(persistence).deleteById(id);
+        @DisplayName("Redis 장애여도 퇴장은 확정되고, 캐시 삭제는 보정 이벤트로 재시도한다")
+        void leave_shouldPublishCacheRepair_whenRedisDown() {
+            given(persistence.leave(id, memberId))
+                    .willReturn(Optional.of(new ChatRoomLeaveResult(false, category, oldTitle, Set.of(hostId, memberId))));
+            doThrow(new RuntimeException("redis down")).when(cache).invalidateRoom(id, Set.of());
+            doThrow(new RuntimeException("redis down")).when(cache).invalidateMembershipActivity(id, memberId);
 
-            assertThatThrownBy(() -> sut.leave(id, memberId)).hasMessage("mongo down");
+            sut.leave(id, memberId);
 
-            then(cache).should().invalidateRoomInfo(id);
-            then(cache).should(never()).deleteRoom(any(), any(), any(), any());
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyInvalidate(list, Set.of())));
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomMemberActivityCacheInvalidateEvent.class)));
         }
     }
 
@@ -404,15 +410,16 @@ class ChatRoomCommandServiceUnitTest {
     class DeleteTest {
 
         @Test
-        @DisplayName("방장이면 Mongo 에서 바로 삭제한 뒤 캐시를 지운다")
-        void delete_shouldPersistThenCache() {
+        @DisplayName("방장이면 Mongo 에서 방을 닫은 뒤 캐시를 지운다(메시지·멤버십 정리는 정리 스케줄러 몫)")
+        void delete_shouldCloseThenCache() {
             ChatRoom domain = room(Set.of(hostId, memberId));
             given(persistence.findById(id)).willReturn(Optional.of(domain));
+            given(persistence.close(id)).willReturn(true);
 
             sut.delete(id, hostId);
 
             InOrder order = inOrder(persistence, cache);
-            order.verify(persistence).deleteById(id);
+            order.verify(persistence).close(id);
             order.verify(cache).deleteRoom(id, category, oldTitle, domain.getMemberIds());
             then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
@@ -424,7 +431,18 @@ class ChatRoomCommandServiceUnitTest {
 
             assertThatThrownBy(() -> sut.delete(id, memberId)).isInstanceOf(ChatRoomHostMismatchException.class);
 
-            then(persistence).should(never()).deleteById(anyString());
+            then(persistence).should(never()).close(anyString());
+            then(cache).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("이미 닫힌 방이면 캐시를 다시 지우지 않는다")
+        void delete_shouldSkipCache_whenAlreadyClosed() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            given(persistence.close(id)).willReturn(false);
+
+            sut.delete(id, hostId);
+
             then(cache).shouldHaveNoInteractions();
         }
 
@@ -432,6 +450,7 @@ class ChatRoomCommandServiceUnitTest {
         @DisplayName("캐시 삭제가 실패하면 캐시 보정 이벤트를 남기고 요청은 성공한다")
         void delete_shouldPublishCacheDeleteFallback_whenCacheDeleteFails() {
             given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+            given(persistence.close(id)).willReturn(true);
             doThrow(new RuntimeException("redis down")).when(cache).deleteRoom(any(), any(), any(), any());
 
             sut.delete(id, hostId);

@@ -41,7 +41,6 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     private final RedisCollectionRegistry registry;
     private final RedisScript<Boolean> warmUpChatRoom_lua;
     private final RedisScript<Boolean> warmUpChatRoomList_lua;
-    private final RedisScript<Long> leaveChatRoom_lua;
     private final RedisScript<Boolean> deleteChatRoom_lua;
     private final RedisScript<Boolean> invalidateChatRoomActivity_lua;
     private final RedisScript<Boolean> invalidateChatRoom_lua;
@@ -59,7 +58,6 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
             RedisCollectionRegistry registry,
             @Qualifier("warmUpChatRoom_lua") RedisScript<Boolean> warmUpChatRoom_lua,
             @Qualifier("warmUpChatRoomList_lua") RedisScript<Boolean> warmUpChatRoomList_lua,
-            @Qualifier("leaveChatRoom_lua") RedisScript<Long> leaveChatRoom_lua,
             @Qualifier("deleteChatRoom_lua") RedisScript<Boolean> deleteChatRoom_lua,
             @Qualifier("invalidateChatRoomActivity_lua") RedisScript<Boolean> invalidateChatRoomActivity_lua,
             @Qualifier("invalidateChatRoom_lua") RedisScript<Boolean> invalidateChatRoom_lua,
@@ -78,7 +76,6 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         this.registry = registry;
         this.warmUpChatRoom_lua = warmUpChatRoom_lua;
         this.warmUpChatRoomList_lua = warmUpChatRoomList_lua;
-        this.leaveChatRoom_lua = leaveChatRoom_lua;
         this.deleteChatRoom_lua = deleteChatRoom_lua;
         this.invalidateChatRoomActivity_lua = invalidateChatRoomActivity_lua;
         this.invalidateChatRoom_lua = invalidateChatRoom_lua;
@@ -267,23 +264,6 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         if (!masterHashRedisTemplate.execute(rebuildMyActiveRoomIndex_lua, keys, args.toArray())) {
             throw new ChatCacheException("[redis] chatroom rebuildActiveIndex() failed!");
         }
-    }
-
-    @Override
-    public OptionalLong leaveMembership(String id, String memberId) {
-        String infoKey = CHAT_ROOM_INFO.keyFor(id);
-        String lastReadKey = CHAT_ROOM_LAST_READ_SEQ.keyFor(id);
-        String recentRoomKey = CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(memberId);
-
-        List<String> keys = List.of(infoKey, lastReadKey, recentRoomKey);
-        List<String> args = List.of(id, memberId);
-
-        Long remainingCount = masterHashRedisTemplate.execute(leaveChatRoom_lua, keys, args.toArray());
-        if (remainingCount == null || remainingCount < -1) {
-            throw new ChatCacheException("[redis] chatroom leave() has no usable membership cache. roomId=" + id);
-        }
-
-        return remainingCount == -1 ? OptionalLong.empty() : OptionalLong.of(remainingCount);
     }
 
     @Override

@@ -40,9 +40,13 @@ public interface MongoChatRoomRepositoryCustom {
 
     void incrementRoomField(ObjectId roomId, String field, Integer delta);
 
-    void addMember(ObjectId roomId, String userId);
+    boolean addMemberToOpenRoom(ObjectId roomId, String userId);
 
-    void removeMember(ObjectId roomId, String userId);
+    Optional<MongoChatRoom> removeMemberAndCloseIfEmpty(ObjectId roomId, String userId);
 
-    void softDeleteById(ObjectId roomId);
+    boolean close(ObjectId roomId);
+
+    List<ObjectId> findIdsPendingCleanup(int limit);
+
+    void clearCleanupPending(ObjectId roomId);
 }

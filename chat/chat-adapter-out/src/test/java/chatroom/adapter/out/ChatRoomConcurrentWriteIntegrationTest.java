@@ -1,5 +1,6 @@
 package chatroom.adapter.out;
 
+import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
 import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.springframework.transaction.PlatformTransactionManager;
 import config.TestMongoConfig;
@@ -10,7 +11,6 @@ import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoomMembership
 import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoomMembershipRepository;
 import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoomRepository;
 import org.example.chat.chatroom.application.exception.DuplicateChatRoomTitleException;
-import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
 import org.example.chat.chatroom.application.service.ChatRoomCommandService;
@@ -43,7 +43,6 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.OptionalLong;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -53,11 +52,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.BDDMockito.then;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
 @DataMongoTest
@@ -85,7 +85,6 @@ class ChatRoomConcurrentWriteIntegrationTest {
     @Autowired
     private MongoDatabaseFactory mongoDatabaseFactory;
 
-    private ChatRoomQueryUseCase query;
     private ChatRoomCachePort cache;
     private ChatRoomCommandService commands;
 
@@ -101,10 +100,9 @@ class ChatRoomConcurrentWriteIntegrationTest {
                 .partial(PartialIndexFilter.of(Criteria.where("deleted").is(false))));
         mongoTemplate.createCollection(MongoChatRoomMembership.class);
 
-        query = mock(ChatRoomQueryUseCase.class);
         cache = mock(ChatRoomCachePort.class);
         commands = new ChatRoomCommandService(
-                cache, adapter, query, mock(ChatRoomIdGeneratorPort.class), mock(OutboxEventListPublishPort.class), mock(Clock.class),
+                cache, adapter, mock(ChatRoomIdGeneratorPort.class), mock(OutboxEventListPublishPort.class), mock(Clock.class),
                 new TransactionTemplate(mock(PlatformTransactionManager.class)),
                 mock(PopularChatRoomRefreshUseCase.class)
         );
@@ -136,9 +134,6 @@ class ChatRoomConcurrentWriteIntegrationTest {
             adapter.joinMembership(roomId.toHexString(), memberId);
             adapter.activateMembership(roomId.toHexString(), memberId, 1L);
         });
-        given(query.getRoom(roomId.toHexString())).willAnswer(invocation -> adapter.findById(roomId.toHexString()).orElseThrow());
-        given(cache.leaveMembership(eq(roomId.toHexString()), anyString()))
-                .willReturn(OptionalLong.of(1));
 
         List<Callable<Object>> tasks = new ArrayList<>();
         joiners.forEach(memberId -> tasks.add(() -> commands.join(roomId.toHexString(), memberId)));
@@ -156,6 +151,79 @@ class ChatRoomConcurrentWriteIntegrationTest {
     }
 
     @Test
+    @DisplayName("마지막 두 명이 동시에 퇴장해도 방은 한 번만 닫히고 방 전체 캐시도 한 번만 지운다")
+    void lastTwoConcurrentLeavesCloseRoomOnce() throws Exception {
+        String member = "member-1";
+        adapter.joinMembership(roomId.toHexString(), member);
+
+        runConcurrently(List.of(
+                () -> {
+                    commands.leave(roomId.toHexString(), HOST_ID);
+                    return null;
+                },
+                () -> {
+                    commands.leave(roomId.toHexString(), member);
+                    return null;
+                }
+        ));
+
+        MongoChatRoom closed = chatRoomRepository.findById(roomId).orElseThrow();
+        assertThat(closed.getMemberIds()).isEmpty();
+        assertThat(closed.isDeleted()).isTrue();
+        assertThat(closed.getCleanupPending()).isTrue();
+        then(cache).should(times(1)).deleteRoom(eq(roomId.toHexString()), any(), any(), any());
+    }
+
+    @ParameterizedTest(name = "{index}회차")
+    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10})
+    @DisplayName("마지막 퇴장과 참여가 겹치면 먼저 반영된 쪽이 이긴다 — 참여가 먼저면 방이 남고, 폐쇄가 먼저면 참여가 거절된다")
+    void lastLeaveAndJoinRace(int round) throws Exception {
+        ObjectId raceRoomId = new ObjectId();
+        chatRoomRepository.save(MongoChatRoom.fromDomain(room(raceRoomId, "경합방-" + round)));
+        String newcomer = "newcomer-" + round;
+
+        List<String> results = runConcurrently(List.of(
+                () -> {
+                    commands.leave(raceRoomId.toHexString(), HOST_ID);
+                    return "left";
+                },
+                () -> {
+                    try {
+                        commands.join(raceRoomId.toHexString(), newcomer);
+                        return "joined";
+                    } catch (ChatRoomNotFoundException e) {
+                        return "rejected";
+                    }
+                }
+        ));
+
+        MongoChatRoom after = chatRoomRepository.findById(raceRoomId).orElseThrow();
+        if (results.contains("rejected")) {
+            assertThat(after.isDeleted()).isTrue();
+            assertThat(after.getMemberIds()).isEmpty();
+        } else {
+            assertThat(after.isDeleted()).isFalse();
+            assertThat(after.getMemberIds()).containsExactly(newcomer);
+        }
+    }
+
+    @Test
+    @DisplayName("퇴장 뒤 재참여한 멤버의 새 읽음 상태는 중복 퇴장이나 열린 방의 정리 주기에 지워지지 않는다")
+    void rejoinedMembershipSurvivesDuplicateLeaveAndCleanup() {
+        String member = "member-1";
+        adapter.joinMembership(roomId.toHexString(), member);
+        commands.leave(roomId.toHexString(), member);
+        commands.leave(roomId.toHexString(), member);
+
+        adapter.joinMembership(roomId.toHexString(), member);
+        adapter.activateMembership(roomId.toHexString(), member, 7L);
+        adapter.findRoomIdsPendingCleanup(10).forEach(adapter::cleanupClosedRoom);
+
+        assertThat(adapter.getLastReadSeq(roomId.toHexString(), member)).isEqualTo(7L);
+        assertThat(chatRoomRepository.findById(roomId).orElseThrow().getMemberIds()).contains(member);
+    }
+
+    @Test
     @DisplayName("트랜잭션 안의 쓰기 충돌(WriteConflict)은 TransientTransactionError 라 일시 장애로 분류된다")
     void writeConflictInTransactionIsTemporary() throws Exception {
         TransactionTemplate transaction = new TransactionTemplate(new MongoTransactionManager(mongoDatabaseFactory));
@@ -166,14 +234,14 @@ class ChatRoomConcurrentWriteIntegrationTest {
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
             Future<?> first = executor.submit(() -> transaction.executeWithoutResult(status -> {
-                chatRoomRepository.addMember(roomId, "member-a");
+                chatRoomRepository.addMemberToOpenRoom(roomId, "member-a");
                 firstWrote.countDown();
                 await(secondTried);
             }));
             Future<?> second = executor.submit(() -> {
                 await(firstWrote);
                 try {
-                    transaction.executeWithoutResult(status -> chatRoomRepository.addMember(roomId, "member-b"));
+                    transaction.executeWithoutResult(status -> chatRoomRepository.addMemberToOpenRoom(roomId, "member-b"));
                 } catch (RuntimeException e) {
                     conflict.set(e);
                 } finally {

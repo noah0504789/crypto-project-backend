@@ -569,6 +569,13 @@ if (willExceedLatencyBudget()) {
 
 ---
 
+#### 5.15 chat 퇴장 뒤 늦게 도착한 읽음 이벤트가 멤버십을 다시 만든다
+`ChatRoomActiveEvent` 처리(`advanceLastReadSeq`)가 멤버십을 upsert 하므로, 퇴장 직전 읽음 활동이 퇴장보다 늦게 소비되면 나간 사용자의 멤버십이 다시 생긴다. 내 방 목록 재생성은 닫힌 방을 걸러내지만 열린 방이면 나간 방이 보일 수 있다.
+- 방향: upsert 조건에 "현재 방 멤버" 확인을 넣거나, 멤버십을 방 참여 시점에만 만들고 읽음 갱신은 update 로만 한다.
+`[출처: 채팅방 퇴장 MongoDB 우선 전환 검토, 2026-12-17]`
+
+---
+
 ## 6. 테스트 공백
 
 ### spring-cloud-api-gateway
