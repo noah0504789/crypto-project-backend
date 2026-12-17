@@ -244,6 +244,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 | `chat.room.info-cache.invalidate.dlq.v1` | `ChatRoomInfoCacheInvalidateDlqEvent` |
 | `chat.room.info-cache.invalidate.v1` | `ChatRoomInfoCacheInvalidateEvent` |
 | `market.catalog.changed.broadcast.v1` | `MarketCatalogChangedBroadcastEvent` |
+| `notification.save.dlq.v1` | `NotificationSaveDlqEvent` |
 | `notification.save.v1` | `NotificationSaveEvent` |
 | `notification.web.broadcast.v1` | `WebNotificationBroadcastEvent` |
 | `price.alert.detected.v1` | `PriceAlertDetectedEvent` |

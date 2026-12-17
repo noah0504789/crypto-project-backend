@@ -1,5 +1,8 @@
 package org.example.notification.application.service;
 
+import org.example.notification.application.event.dlq.NotificationSaveDlqEvent;
+import org.example.common.dlq.domain.event.AbstractDlqEventList;
+import org.example.common.dlq.application.port.out.DlqEventListPublishPort;
 import org.example.notification.application.event.NotificationSaveEvent;
 import org.example.notification.application.event.payload.NotificationPayload;
 import org.example.notification.application.event.payload.NotificationRecipientPayload;
@@ -17,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
@@ -30,13 +34,15 @@ class NotificationEventServiceUnitTest {
 
     private NotificationPersistencePort persistencePort;
     private NotificationCachePort cachePort;
+    private DlqEventListPublishPort dlqPort;
     private NotificationEventService sut;
 
     @BeforeEach
     void setUp() {
         persistencePort = mock(NotificationPersistencePort.class);
         cachePort = mock(NotificationCachePort.class);
-        sut = new NotificationEventService(persistencePort, cachePort);
+        dlqPort = mock(DlqEventListPublishPort.class);
+        sut = new NotificationEventService(persistencePort, cachePort, dlqPort);
     }
 
     @Test
@@ -63,6 +69,32 @@ class NotificationEventServiceUnitTest {
         sut.handle(saveEvent(0), "tx-1");
 
         verify(persistencePort).saveRecipients(any());
+    }
+
+    @Test
+    @DisplayName("저장이 끝내 실패하면 같은 묶음(알림·수신자·묶음 번호)을 DLQ 에 기록한다")
+    void recoverPublishesSameChunkToDlq() {
+        NotificationSaveEvent event = saveEvent(1);
+
+        sut.recover(new RuntimeException("mongo down"), event, "tx-1");
+
+        ArgumentCaptor<AbstractDlqEventList> captor = ArgumentCaptor.forClass(AbstractDlqEventList.class);
+        verify(dlqPort).publish(captor.capture());
+        NotificationSaveDlqEvent dlq = (NotificationSaveDlqEvent) captor.getValue().getEventList().get(0);
+        assertThat(dlq.getPayload().id()).isEqualTo(NOTIFICATION_ID);
+        assertThat(dlq.getChunkIndex()).isEqualTo(1);
+        assertThat(dlq.getRecipients()).isEqualTo(event.getRecipients());
+        assertThat(dlq.getErrorMessage()).isEqualTo("mongo down");
+        assertThat(dlq.getAggregateId()).isEqualTo(NOTIFICATION_ID + ":1");
+    }
+
+    @Test
+    @DisplayName("DLQ 기록마저 실패하면 예외를 소비자로 올려 그 묶음을 건너뛰지 않게 한다")
+    void recoverRethrowsWhenDlqPublishFails() {
+        doThrow(new RuntimeException("dlq down")).when(dlqPort).publish(any());
+
+        assertThatThrownBy(() -> sut.recover(new RuntimeException("mongo down"), saveEvent(0), "tx-1"))
+                .hasMessage("dlq down");
     }
 
     private NotificationSaveEvent saveEvent(int chunkIndex) {

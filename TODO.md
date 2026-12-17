@@ -146,11 +146,7 @@ SUBSCRIBE /topic/chat/{roomId}
 
 ## 3. 계약 · 직렬화
 
-### notification
-
-#### 3.3 notification DLQ 미소비 · 재시도 부재
-`common-core/KafkaTopic.NOTIFICATION`이 `notification-event.dlq`를 정의하나, `notification-service.yml`의 `spring.cloud.function.definition`(`priceAlertDetectedEventConsumer;notificationEventConsumer`)에 **DLQ consumer가 없다**. 또한 `NotificationEventService.handle`은 트랜잭션 없이 upsert 하며 `@Retryable`/`@Recover`가 없다(chat의 재시도→DLQ 복구 패턴 부재). Mongo 영속 실패 시 처리(바인더 기본 재시도/유실 여부)와 DLQ 운영 의도 확인 필요.
-`[출처: docs/modules/NOTIFICATION.md §10, §11]`
+현재 미해결 항목 없음.
 
 ---
 

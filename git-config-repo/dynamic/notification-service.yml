@@ -23,7 +23,7 @@ api-path:
 spring:
   cloud:
     function:
-      definition: priceAlertDetectedEventConsumer;notificationEventConsumer
+      definition: priceAlertDetectedEventConsumer;notificationEventConsumer;notificationDlqEventConsumer
     stream:
       bindings:
         priceAlertDetectedEventConsumer-in-0:
@@ -32,6 +32,10 @@ spring:
           group: notification
         notificationEventConsumer-in-0:
           destination: notification-event
+          content-type: application/json
+          group: notification
+        notificationDlqEventConsumer-in-0:
+          destination: notification-event.dlq
           content-type: application/json
           group: notification
         web-notification-broadcast-event-out:
@@ -46,15 +50,24 @@ spring:
             # __TypeId__ 논리 이름 → 클래스. 이름 목록은 common-core KafkaMessageType.
             spring.json.type.mapping: >-
               price.alert.detected.v1:org.example.marketdetection.contract.event.PriceAlertDetectedEvent,
-              notification.save.v1:org.example.notification.application.event.NotificationSaveEvent
+              notification.save.v1:org.example.notification.application.event.NotificationSaveEvent,
+              notification.save.dlq.v1:org.example.notification.application.event.dlq.NotificationSaveDlqEvent
         bindings:
           priceAlertDetectedEventConsumer-in-0:
             consumer:
               reset-offsets: false
               start-offset: latest
               ack-mode: record
+          # 저장·DLQ 소비는 실패를 건너뛰지 않는다(DLQ 기록까지 실패하면 3초마다 끝없이 재시도).
           notificationEventConsumer-in-0:
             consumer:
+              common-error-handler-bean-name: nonSkippingConsumerErrorHandler
+              reset-offsets: false
+              start-offset: latest
+              ack-mode: record
+          notificationDlqEventConsumer-in-0:
+            consumer:
+              common-error-handler-bean-name: nonSkippingConsumerErrorHandler
               reset-offsets: false
               start-offset: latest
               ack-mode: record
@@ -81,6 +94,11 @@ notification:
   persistence:
     # 수신자 fan-out bulk write 한 묶음 크기
     batch-size: 1000
+  retry:
+    # 알림 저장 소비의 MongoDB 일시 실패 재시도(@Retryable). 소진 시 DLQ 로 전이
+    max-attempts: 3
+    backoff-delay-ms: 100
+    backoff-multiplier: 2
 
 app:
   grpc:

@@ -7,10 +7,11 @@ dependencies {
     implementation project(':common:common-web')
     implementation project(':common:common-event')
     implementation project(':common:common-inbox-core')
+    implementation project(':common:common-outbox-core')
+    implementation project(':common:common-retry')
     implementation project(':market-detection:market-detection-contract')
     implementation project(':notification:notification-application')
     implementation(libs.spring.cloud.starter.stream.kafka)
 
-    testImplementation project(':common:common-outbox-core')
     testImplementation project(':common:common-test')
 }

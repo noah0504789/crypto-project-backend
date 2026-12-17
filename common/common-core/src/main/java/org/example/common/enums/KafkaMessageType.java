@@ -31,6 +31,7 @@ public enum KafkaMessageType {
     MARKET_CATALOG_CHANGED_BROADCAST("market.catalog.changed.broadcast.v1"),
 
     NOTIFICATION_SAVE("notification.save.v1"),
+    NOTIFICATION_SAVE_DLQ("notification.save.dlq.v1"),
     NOTIFICATION_WEB_BROADCAST("notification.web.broadcast.v1");
 
     private final String value;

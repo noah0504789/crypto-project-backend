@@ -68,7 +68,7 @@ graph TB
     S3["3 · NotificationEventList<br/>= NotificationSaveEvent × ⌈수신자/N⌉(영속, 묶음별 키)<br/>+ WebNotificationBroadcastEvent × 수신자(push)"]
     S4["4 · OutboxEventListPublishPort.publish"]
     NCONS["notificationEventConsumer"]
-    NSVC["NotificationEventService.handle<br/>묶음 하나 upsert(트랜잭션 없음)"]
+    NSVC["NotificationEventService.handle<br/>묶음 하나 upsert(트랜잭션 없음)<br/>실패 시 재시도 → DLQ"]
   end
 
   MARKET["market-service"]
@@ -205,10 +205,12 @@ market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급�
 | 토픽 | 방향 | 이벤트 | 처리 |
 |---|---|---|---|
 | `price-alert-detected-event` | 소비(group `notification`) | `PriceAlertDetectedEvent`(market-detection 생산) | `priceAlertDetectedEventConsumer` → 알림 생성·fan-out |
-| `notification-event` (`.dlq`) | 소비(group `notification`) | `NotificationSaveEvent`(수신자 묶음, 키 `notificationId:chunkIndex`) | `notificationEventConsumer` → Mongo 영속 |
+| `notification-event` | 소비(group `notification`) | `NotificationSaveEvent`(수신자 묶음, 키 `notificationId:chunkIndex`) | `notificationEventConsumer` → Mongo 영속 |
+| `notification-event.dlq` | 소비(group `notification`) | `NotificationSaveDlqEvent`(같은 묶음 + 오류) | `notificationDlqEventConsumer` → 같은 저장 재시도, 결과를 `dlqRecord.complete/fail` 로 기록 |
 | `web-notification-broadcast-event` | 생산(Outbox) | `WebNotificationBroadcastEvent{payload, notificationId}` | **websocket-gateway** 소비 → STOMP push |
 
-- consumer 함수: `priceAlertDetectedEventConsumer`, `notificationEventConsumer`(둘 다 `ack-mode: record`, `start-offset: latest`).
+- consumer 함수: `priceAlertDetectedEventConsumer`, `notificationEventConsumer`, `notificationDlqEventConsumer`(모두 `ack-mode: record`, `start-offset: latest`).
+- **저장 실패 처리(chat 과 같은 구성)**: `NotificationEventService.handle` 은 MongoDB 일시 장애(`TemporaryNotificationPersistenceException`, `MongoNotificationAdapter` 가 `MongoTransientFailures` 로 번역)만 `@Retryable`(`notification.retry.*`, 기본 3회·100ms×2)로 재시도한다. 소진되거나 재시도 대상이 아닌 실패는 `@Recover` 가 `NotificationSaveDlqEvent` 로 DLQ 에 기록하고, DLQ 기록마저 실패하면 예외를 소비자로 올린다. 저장·DLQ 바인딩은 `nonSkippingConsumerErrorHandler`(`common-retry`, 3초마다 끝없이 재시도)라 기록되지 않은 묶음을 건너뛰지 않는다 — 웹 방송은 이미 나가 "알림은 떴는데 알림함에 없는" 상태를 막기 위해서다. DLQ 는 notification MongoDB 의 outbox 컬렉션(`dispatch=DLQ`)에 남고 outbox-poller 가 `notification-event.dlq` 로 중계한다.
 - `WebNotificationPayload`: `{ type, title, body, createdAtMs, link, messageParts, data }`. `data`는 `PriceAlertPayload` (`code`·`price`·`avgPrice`·`avgInterval`·`changeRate`·`threshold`·`occurredAtMs`)이며 STOMP `StompWebNotificationPayload.data`까지 같은 타입으로 이어진다. 소비 서비스와 프론트가 필드를 타입으로 읽는다.
 - 알림 종류가 늘면 `data` 계약을 명시적으로 확장해야 한다. 현재 생성 경로는 `PRICE_ALERT` 하나다.
 - `Notification.payload`(Mongo 저장용 `Map`)는 별개다. 이쪽은 `PriceAlertNotificationCreateCommand.toPayload()`가 `TypedPayload.toMap()`으로 만든다.
@@ -217,7 +219,6 @@ market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급�
 
 미해결 확인/결정 항목은 [`../../TODO.md`](../../TODO.md)에서 통합 관리한다. notification 관련 항목:
 
-- **TODO 3.3** — `notification-event`에 `.dlq` 토픽이 정의돼 있으나 **DLQ consumer 바인딩이 없고**, `NotificationEventService.handle`에 `@Retryable`/`@Recover`가 없다(트랜잭션 없이 upsert). chat이 갖춘 재시도→DLQ 복구 경로가 없어, Mongo 영속 실패 시 처리 방식(바인더 기본 재시도/유실 여부)이 불명확 → 확인 필요.
 - **게이트웨이 라우트·인가** — `GET /notifications/me`·`PATCH /notifications/{id}/read`는 `ReactiveRouteConfig.notificationRoutes`(`lb://notification-service`, rewrite `/api/v1/${seg}`) + `ReactiveSecurityConfig`(`/notifications/**` `hasRole(USER)`)로 노출·보호된다. (프론트는 실시간 알림을 STOMP로 받고, 이 인박스 REST는 새로고침 후 조회 등에 사용 가능.)
 
 ## 12. 테스트 현황
