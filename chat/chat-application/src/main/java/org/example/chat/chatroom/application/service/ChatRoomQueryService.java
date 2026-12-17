@@ -64,8 +64,7 @@ public class ChatRoomQueryService implements ChatRoomQueryUseCase {
 
     @Override
     public boolean existsByTitle(String title) {
-        return cache.existsByTitle(title)
-                .orElseGet(() -> persistence.existsByTitle(title));
+        return persistence.existsByTitle(title);
     }
 
     private List<MyChatRoomSummary> listLatestMyRooms(ListMyChatRoomsQuery query) {

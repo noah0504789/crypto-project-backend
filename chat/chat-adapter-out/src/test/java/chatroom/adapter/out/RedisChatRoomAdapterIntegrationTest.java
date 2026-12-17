@@ -1,5 +1,6 @@
 package chatroom.adapter.out;
 
+import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import config.TestRedisConfig;
@@ -36,7 +37,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -75,8 +75,7 @@ class RedisChatRoomAdapterIntegrationTest {
     @Test
     @DisplayName("두 멤버가 같은 방 상태를 읽고 동시에 퇴장해도 방이 삭제된다")
     void leave_shouldDeleteRoomAfterConcurrentDepartures() throws Exception {
-        sut.save(newRoom(ROOM_ID, "동시 퇴장방"));
-        sut.joinMembership(ROOM_ID, MEMBER_ID);
+        seed(roomWithMember(ROOM_ID, "동시 퇴장방"));
         CountDownLatch bothRead = new CountDownLatch(2);
         ChatRoomQueryUseCase query = mock(ChatRoomQueryUseCase.class);
         when(query.getRoom(ROOM_ID)).thenAnswer(invocation -> {
@@ -91,7 +90,8 @@ class RedisChatRoomAdapterIntegrationTest {
         ChatRoomPersistencePort persistence = mock(ChatRoomPersistencePort.class);
         ChatRoomCommandService commands = new ChatRoomCommandService(
                 sut, persistence, query, mock(ChatRoomIdGeneratorPort.class), outbox, mock(Clock.class),
-                new TransactionTemplate(mock(PlatformTransactionManager.class))
+                new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                mock(PopularChatRoomRefreshUseCase.class)
         );
 
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -114,11 +114,11 @@ class RedisChatRoomAdapterIntegrationTest {
     }
 
     @Nested
-    @DisplayName("save / find")
+    @DisplayName("seed / find")
     class SaveFindTest {
 
         @Test
-        @DisplayName("save 후 findById로 채팅방을 조회할 수 있다")
+        @DisplayName("적재 후 findById로 채팅방을 조회할 수 있다")
         void saveAndFindById() {
             // given
             String title = "테스트방";
@@ -126,7 +126,7 @@ class RedisChatRoomAdapterIntegrationTest {
             ChatRoom room = newRoom(ROOM_ID, title);
 
             // when
-            sut.save(room);
+            seed(room);
 
             // then
             Optional<ChatRoom> found = sut.findById(ROOM_ID);
@@ -146,28 +146,13 @@ class RedisChatRoomAdapterIntegrationTest {
         }
 
         @Test
-        @DisplayName("save 후 title unique index에 title이 저장된다")
-        void saveAndExistsByTitle() {
-            // given
-            ChatRoom room = newRoom(ROOM_ID, "테스트방");
-
-            // when
-            sut.save(room);
-
-            // then
-            Optional<Boolean> exists = sut.existsByTitle("테스트방");
-
-            assertThat(exists).contains(true);
-        }
-
-        @Test
-        @DisplayName("save 후 인기 채팅방 목록에서 조회된다")
+        @DisplayName("인기방 목록과 함께 적재하면 목록에서 조회된다")
         void saveAndListMostPopular() {
             // given
             ChatRoom room = newRoom(ROOM_ID, "테스트방");
 
             // when
-            sut.save(room);
+            seed(room);
 
             // then
             ChatRoomCacheLookupResult result = sut.listPopularRooms(category, 10);
@@ -178,39 +163,6 @@ class RedisChatRoomAdapterIntegrationTest {
                     .extracting(ChatRoom::getId)
                     .contains(ROOM_ID);
         }
-
-        @Test
-        @DisplayName("다른 채팅방이 같은 title로 save되면 실패한다")
-        void saveDuplicateTitleDifferentRoomFails() {
-            // given
-            ChatRoom room1 = newRoom(ROOM_ID, HOST_ID, "중복제목");
-            ChatRoom room2 = newRoom(ROOM_ID_2, HOST_ID_2, "중복제목");
-
-            sut.save(room1);
-
-            // when & then
-            assertThatThrownBy(() -> sut.save(room2))
-                    .isInstanceOf(RuntimeException.class)
-                    .hasMessageContaining("chatroom save() failed");
-        }
-
-        @Test
-        @DisplayName("같은 채팅방이 같은 title로 다시 save되면 멱등적으로 성공한다")
-        void saveSameRoomSameTitleIsIdempotent() {
-            // given
-            ChatRoom room = newRoom(ROOM_ID, "테스트방");
-
-            sut.save(room);
-
-            // when
-            sut.save(room);
-
-            // then
-            Optional<ChatRoom> found = sut.findById(ROOM_ID);
-
-            assertThat(found).isPresent();
-            assertThat(found.get().getTitle()).isEqualTo("테스트방");
-        }
     }
 
     @Nested
@@ -218,7 +170,7 @@ class RedisChatRoomAdapterIntegrationTest {
     class WarmUpTest {
 
         @Test
-        @DisplayName("warmUp은 채팅방 info, title index, popular index를 복구한다")
+        @DisplayName("warmUp은 채팅방 info를 복구하고, 인기방 목록이 없으면 만들지 않는다")
         void warmUp() {
             // given
             ChatRoom room = ChatRoom.rehydrate(
@@ -239,18 +191,28 @@ class RedisChatRoomAdapterIntegrationTest {
             assertThat(found.getMsgCnt()).isEqualTo(12L);
             assertThat(found.getLastMsgSeq()).isEqualTo(17L);
 
-            assertThat(sut.existsByTitle("워밍업방")).contains(true);
-
-            ChatRoomCacheLookupResult result = sut.listPopularRooms(category, 10);
-
-            assertThat(result.isAllHit()).isTrue();
-            assertThat(result.hits())
-                    .extracting(ChatRoom::getId)
-                    .contains(ROOM_ID);
+            assertThat(sut.listPopularRooms(category, 10).hasNoIndex()).isTrue();
         }
 
         @Test
-        @DisplayName("warmUpList는 여러 채팅방을 한 번에 캐시에 적재한다")
+        @DisplayName("인기방 목록이 있으면 warmUp 이 방을 목록에 넣는다")
+        void warmUpAddsToExistingPopularIndex() {
+            // given
+            ChatRoom other = newRoom(ROOM_ID_2, HOST_ID_2, "다른방");
+            seed(other);
+            ChatRoom room = newRoom(ROOM_ID, "워밍업방");
+
+            // when
+            sut.warmUp(room);
+
+            // then
+            assertThat(sut.listPopularRooms(category, 10).hits())
+                    .extracting(ChatRoom::getId)
+                    .containsExactlyInAnyOrder(ROOM_ID, ROOM_ID_2);
+        }
+
+        @Test
+        @DisplayName("warmUpList는 여러 채팅방 info를 한 번에 적재하고, 인기방 목록이 없으면 만들지 않는다")
         void warmUpList() {
             // given
             ChatRoom room1 = ChatRoom.rehydrate(
@@ -274,15 +236,7 @@ class RedisChatRoomAdapterIntegrationTest {
                     .extracting(ChatRoom::getLastMsgSeq)
                     .isEqualTo(20L);
 
-            assertThat(sut.existsByTitle("방1")).contains(true);
-            assertThat(sut.existsByTitle("방2")).contains(true);
-
-            ChatRoomCacheLookupResult result = sut.listPopularRooms(category, 10);
-
-            assertThat(result.isAllHit()).isTrue();
-            assertThat(result.hits())
-                    .extracting(ChatRoom::getId)
-                    .contains("room-1", "room-2");
+            assertThat(sut.listPopularRooms(category, 10).hasNoIndex()).isTrue();
         }
     }
 
@@ -297,7 +251,7 @@ class RedisChatRoomAdapterIntegrationTest {
             ChatRoom roomA = popularRoom("room-a", "방A", 5L);
             ChatRoom roomB = popularRoom("room-b", "방B", 20L);
             ChatRoom roomC = popularRoom("room-c", "방C", 10L);
-            sut.warmUpList(List.of(roomA, roomB, roomC));
+            seed(roomA, roomB, roomC);
 
             // when: B, C만으로 재구축
             sut.rebuildPopularIndex(category, List.of(roomB, roomC));
@@ -315,7 +269,7 @@ class RedisChatRoomAdapterIntegrationTest {
         void rebuildPopularIndex_clearsZsetWhenNoCandidate() {
             // given
             ChatRoom room = popularRoom("room-a", "방A", 5L);
-            sut.warmUpList(List.of(room));
+            seed(room);
 
             // when
             sut.rebuildPopularIndex(category, List.of());
@@ -335,127 +289,14 @@ class RedisChatRoomAdapterIntegrationTest {
     }
 
     @Nested
-    @DisplayName("update")
-    class UpdateTest {
-
-        @Test
-        @DisplayName("title이 없는 update는 hash 정보만 갱신한다")
-        void updateWithoutTitle() {
-            // given
-            ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
-
-            // when
-            sut.updateRoom(
-                    ROOM_ID,
-                    Map.of("description", "수정된 설명"),
-                    null
-            );
-
-            // then
-            ChatRoom found = sut.findById(ROOM_ID).orElseThrow();
-
-            assertThat(found.getTitle()).isEqualTo("테스트방");
-            assertThat(found.getDescription()).isEqualTo("수정된 설명");
-            assertThat(sut.existsByTitle("테스트방")).contains(true);
-        }
-
-        @Test
-        @DisplayName("title이 있는 update는 title unique index와 hash를 함께 갱신한다")
-        void updateWithTitle() {
-            // given
-            ChatRoom room = newRoom(ROOM_ID, "기존제목");
-            sut.save(room);
-
-            // when
-            sut.updateRoom(
-                    ROOM_ID,
-                    Map.of(
-                            "title", "수정제목",
-                            "description", "수정된 설명"
-                    ),
-                    "기존제목"
-            );
-
-            // then
-            ChatRoom found = sut.findById(ROOM_ID).orElseThrow();
-
-            assertThat(found.getTitle()).isEqualTo("수정제목");
-            assertThat(found.getDescription()).isEqualTo("수정된 설명");
-
-            assertThat(sut.existsByTitle("기존제목")).contains(false);
-            assertThat(sut.existsByTitle("수정제목")).contains(true);
-        }
-
-        @Test
-        @DisplayName("이미 사용 중인 title로 update하면 실패한다")
-        void updateDuplicateTitleFails() {
-            // given
-            ChatRoom room1 = newRoom(ROOM_ID, HOST_ID, "기존제목");
-            ChatRoom room2 = newRoom(ROOM_ID_2, HOST_ID_2, "이미있는제목");
-
-            sut.save(room1);
-            sut.save(room2);
-
-            // when & then
-            assertThatThrownBy(() ->
-                    sut.updateRoom(
-                            ROOM_ID,
-                            Map.of("title", "이미있는제목"),
-                            "기존제목"
-                    )
-            )
-                    .isInstanceOf(RuntimeException.class)
-                    .hasMessageContaining("chatroom update() failed");
-        }
-    }
-
-    @Nested
     @DisplayName("join / leave")
     class MemberTest {
-
-        @Test
-        @DisplayName("join을 호출하면 memberIds에 멤버가 추가된다")
-        void join() {
-            // given
-            ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
-
-            // when
-            sut.joinMembership(ROOM_ID, MEMBER_ID);
-
-            // then
-            ChatRoom found = sut.findById(ROOM_ID).orElseThrow();
-
-            assertThat(found.getMemberIds())
-                    .containsExactlyInAnyOrder(HOST_ID, MEMBER_ID);
-        }
-
-        @Test
-        @DisplayName("같은 멤버를 여러 번 join해도 중복 추가되지 않는다")
-        void joinIdempotent() {
-            // given
-            ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
-
-            // when
-            sut.joinMembership(ROOM_ID, MEMBER_ID);
-            sut.joinMembership(ROOM_ID, MEMBER_ID);
-
-            // then
-            ChatRoom found = sut.findById(ROOM_ID).orElseThrow();
-
-            assertThat(found.getMemberIds())
-                    .containsExactlyInAnyOrder(HOST_ID, MEMBER_ID);
-        }
 
         @Test
         @DisplayName("leave를 호출하면 memberIds에서 멤버가 제거되고 활동 캐시도 제거된다")
         void leave() {
             // given
-            ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
-            sut.joinMembership(ROOM_ID, MEMBER_ID);
+            seed(roomWithMember(ROOM_ID, "테스트방"));
 
             sut.updateLastReadSeq(ROOM_ID, MEMBER_ID, 10L);
             sut.updateActivityScore(ROOM_ID, MEMBER_ID, 1_717_000_000_000L);
@@ -491,7 +332,7 @@ class RedisChatRoomAdapterIntegrationTest {
         void updateLastRead() {
             // given
             ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
+            seed(room);
 
             // when
             sut.updateLastReadSeq(ROOM_ID, HOST_ID, 15L);
@@ -505,7 +346,7 @@ class RedisChatRoomAdapterIntegrationTest {
         void updateRecentScore() {
             // given
             ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
+            seed(room);
 
             // when
             sut.updateActivityScore(ROOM_ID, HOST_ID, 1_717_000_000_000L);
@@ -524,7 +365,7 @@ class RedisChatRoomAdapterIntegrationTest {
         void invalidateActivity() {
             // given
             ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
+            seed(room);
 
             sut.updateLastReadSeq(ROOM_ID, HOST_ID, 10L);
             sut.updateActivityScore(ROOM_ID, HOST_ID, 1_717_000_000_000L);
@@ -545,18 +386,15 @@ class RedisChatRoomAdapterIntegrationTest {
     class DeleteInvalidateTest {
 
         @Test
-        @DisplayName("delete는 채팅방 정보, title index, 인기 index, 활동 index를 제거한다")
+        @DisplayName("delete는 채팅방 정보, 인기 index, 활동 index를 제거한다")
         void delete() {
             // given
-            ChatRoom room = newRoom(ROOM_ID, "삭제방");
-            sut.save(room);
-            sut.joinMembership(ROOM_ID, MEMBER_ID);
+            seed(roomWithMember(ROOM_ID, "삭제방"));
 
             sut.updateActivityScore(ROOM_ID, HOST_ID, 1_717_000_000_000L);
             sut.updateActivityScore(ROOM_ID, MEMBER_ID, 1_717_000_000_001L);
 
             assertThat(sut.findById(ROOM_ID)).isPresent();
-            assertThat(sut.existsByTitle("삭제방")).contains(true);
 
             // when
             sut.deleteRoom(
@@ -568,7 +406,6 @@ class RedisChatRoomAdapterIntegrationTest {
 
             // then
             assertThat(sut.findById(ROOM_ID)).isEmpty();
-            assertThat(sut.existsByTitle("삭제방")).contains(false);
 
             assertThat(sut.listPopularRooms(category, 10).hits())
                     .extracting(ChatRoom::getId)
@@ -588,7 +425,7 @@ class RedisChatRoomAdapterIntegrationTest {
         void invalidateInfo() {
             // given
             ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
+            seed(room);
 
             assertThat(sut.findById(ROOM_ID)).isPresent();
 
@@ -600,11 +437,65 @@ class RedisChatRoomAdapterIntegrationTest {
         }
 
         @Test
+        @DisplayName("invalidateRoom은 채팅방 info를 지우고 지정한 카테고리 인기방 목록에서 그 방만 뺀다")
+        void invalidateRoomDeletesInfoAndRemovesFromPopularIndex() {
+            // given
+            seed(newRoom(ROOM_ID, "테스트방"), newRoom(ROOM_ID_2, HOST_ID_2, "다른방"));
+
+            // when
+            sut.invalidateRoom(ROOM_ID, Set.of(category));
+
+            // then
+            assertThat(sut.findById(ROOM_ID)).isEmpty();
+            assertThat(sut.findById(ROOM_ID_2)).isPresent();
+            assertThat(sut.listPopularRooms(category, 10).orderedIds()).containsExactly(ROOM_ID_2);
+        }
+
+        @Test
+        @DisplayName("addToPopularIndex는 인기방 목록이 있으면 방을 넣는다")
+        void addToPopularIndexAddsWhenIndexExists() {
+            // given
+            seed(newRoom(ROOM_ID_2, HOST_ID_2, "다른방"));
+
+            // when
+            boolean added = sut.addToPopularIndex(ROOM_ID, category, 0.0);
+
+            // then
+            assertThat(added).isTrue();
+            assertThat(sut.listPopularRooms(category, 10).orderedIds()).containsExactlyInAnyOrder(ROOM_ID, ROOM_ID_2);
+        }
+
+        @Test
+        @DisplayName("addToPopularIndex는 인기방 목록이 없으면 만들지 않고 false 를 돌려준다")
+        void addToPopularIndexSkipsWhenIndexMissing() {
+            // when
+            boolean added = sut.addToPopularIndex(ROOM_ID, category, 0.0);
+
+            // then
+            assertThat(added).isFalse();
+            assertThat(sut.listPopularRooms(category, 10).hasNoIndex()).isTrue();
+        }
+
+        @Test
+        @DisplayName("카테고리 없이 invalidateRoom 하면 인기방 목록은 남긴다")
+        void invalidateRoomWithoutCategoryKeepsPopularIndex() {
+            // given
+            seed(newRoom(ROOM_ID, "테스트방"));
+
+            // when
+            sut.invalidateRoom(ROOM_ID, Set.of());
+
+            // then
+            assertThat(sut.findById(ROOM_ID)).isEmpty();
+            assertThat(sut.listPopularRooms(category, 10).orderedIds()).containsExactly(ROOM_ID);
+        }
+
+        @Test
         @DisplayName("info가 invalidate되어도 인덱스에는 남아 있고 misses로 반환된다")
         void listMostPopularMissesWhenInfoInvalidated() {
             // given
             ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
+            seed(room);
 
             assertThat(sut.listPopularRooms(category, 10).hits())
                     .extracting(ChatRoom::getId)
@@ -626,7 +517,7 @@ class RedisChatRoomAdapterIntegrationTest {
         void listLatestActiveMissesWhenInfoInvalidated() {
             // given
             ChatRoom room = newRoom(ROOM_ID, "테스트방");
-            sut.save(room);
+            seed(room);
             sut.updateActivityScore(ROOM_ID, HOST_ID, 1_717_000_000_000L);
 
             assertThat(sut.listLatestActiveRooms(HOST_ID, 10).hits())
@@ -646,42 +537,6 @@ class RedisChatRoomAdapterIntegrationTest {
     }
 
     @Nested
-    @DisplayName("recoverUpdate")
-    class RecoverUpdateTest {
-
-        @Test
-        @DisplayName("recoverUpdate는 채팅방 hash, title index, popular index를 복구한다")
-        void recoverUpdate() {
-            // given
-            ChatRoom oldRoom = newRoom(ROOM_ID, "기존제목");
-            sut.save(oldRoom);
-
-            ChatRoom recovered = ChatRoom.rehydrate(
-                    ROOM_ID, HOST_ID, "복구제목", "복구된 설명", category,
-                    Set.of(HOST_ID, MEMBER_ID), 7L, oldRoom.getCreatedAt()
-            );
-
-            // when
-            sut.recoverRoomUpdate(recovered, "기존제목");
-
-            // then
-            ChatRoom found = sut.findById(ROOM_ID).orElseThrow();
-
-            assertThat(found.getTitle()).isEqualTo("복구제목");
-            assertThat(found.getDescription()).isEqualTo("복구된 설명");
-            assertThat(found.getMemberIds()).containsExactlyInAnyOrder(HOST_ID, MEMBER_ID);
-            assertThat(found.getMsgCnt()).isEqualTo(7L);
-
-            assertThat(sut.existsByTitle("기존제목")).contains(false);
-            assertThat(sut.existsByTitle("복구제목")).contains(true);
-
-            assertThat(sut.listPopularRooms(category, 10).hits())
-                    .extracting(ChatRoom::getId)
-                    .contains(ROOM_ID);
-        }
-    }
-
-    @Nested
     @DisplayName("rebuildActiveIndex")
     class RebuildActiveIndexTest {
 
@@ -689,8 +544,7 @@ class RedisChatRoomAdapterIntegrationTest {
         @DisplayName("내 방 정렬 인덱스를 주어진 방·점수로 통째 재구성한다")
         void rebuildActiveIndex() {
             // given
-            sut.save(newRoom("room-a", "A"));
-            sut.save(newRoom("room-b", "B"));
+            seed(newRoom("room-a", "A"), newRoom("room-b", "B"));
 
             // when
             sut.rebuildActiveIndex(MEMBER_ID, Map.of("room-a", 300L, "room-b", 100L));
@@ -704,8 +558,7 @@ class RedisChatRoomAdapterIntegrationTest {
         @DisplayName("재구성 전 항목은 남지 않는다")
         void rebuildActiveIndexReplacesExisting() {
             // given
-            sut.save(newRoom("room-a", "A"));
-            sut.save(newRoom("room-b", "B"));
+            seed(newRoom("room-a", "A"), newRoom("room-b", "B"));
             sut.updateActivityScore("room-a", MEMBER_ID, 999L);
 
             // when
@@ -720,7 +573,7 @@ class RedisChatRoomAdapterIntegrationTest {
         @DisplayName("빈 목록으로 재구성하면 인덱스가 비워진다")
         void rebuildActiveIndexWithEmpty() {
             // given
-            sut.save(newRoom("room-a", "A"));
+            seed(newRoom("room-a", "A"));
             sut.updateActivityScore("room-a", MEMBER_ID, 999L);
 
             // when
@@ -743,9 +596,7 @@ class RedisChatRoomAdapterIntegrationTest {
             ChatRoom roomB = newRoom("room-b", "B");
             ChatRoom roomC = newRoom("room-c", "C");
 
-            sut.save(roomA);
-            sut.save(roomB);
-            sut.save(roomC);
+            seed(roomA, roomB, roomC);
 
             // when
             ChatRoomCacheLookupResult result =
@@ -766,9 +617,7 @@ class RedisChatRoomAdapterIntegrationTest {
             ChatRoom roomB = newRoom("room-b", "B");
             ChatRoom roomC = newRoom("room-c", "C");
 
-            sut.save(roomA);
-            sut.save(roomB);
-            sut.save(roomC);
+            seed(roomA, roomB, roomC);
 
             sut.updateActivityScore("room-a", HOST_ID, 1000L);
             sut.updateActivityScore("room-b", HOST_ID, 1000L);
@@ -784,6 +633,19 @@ class RedisChatRoomAdapterIntegrationTest {
                     .extracting(ChatRoom::getId)
                     .contains("room-b", "room-a");
         }
+    }
+
+    // 인기방 목록을 통째로 만든 뒤 방 info 를 적재한다(목록이 없으면 warmUp 이 목록을 만들지 않으므로).
+    private void seed(ChatRoom... rooms) {
+        sut.rebuildPopularIndex(category, List.of(rooms));
+        sut.warmUpList(List.of(rooms));
+    }
+
+    private ChatRoom roomWithMember(String id, String title) {
+        return ChatRoom.rehydrate(
+                id, HOST_ID, title, "테스트 설명", category,
+                Set.of(HOST_ID, MEMBER_ID), 0L, java.time.LocalDateTime.of(2026, 1, 1, 12, 0)
+        );
     }
 
     private ChatRoom newRoom(String id, String title) {

@@ -10,6 +10,8 @@ import org.example.chat.chatroom.application.service.result.ChatRoomCacheLookupR
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
 import org.example.chat.chatroom.application.properties.MyChatRoomProperties;
+import org.example.chat.chatroom.application.properties.PopularChatRoomProperties;
+import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.example.chat.chatroom.application.service.result.MyChatRoomState;
 import org.example.chat.chatroom.domain.service.MyChatRoomScoreCalculator;
 import org.example.chat.chatroom.domain.model.ChatRoom;
@@ -32,6 +34,8 @@ public class ChatRoomQueryRepairService {
     private final ChatRoomPersistencePort persistence;
     private final MyChatRoomProperties myChatRoomProperties;
     private final CacheRepairPort cacheRepair;
+    private final PopularChatRoomRefreshUseCase popularChatRoomRefresh;
+    private final PopularChatRoomProperties popularChatRoomProperties;
 
     public ChatRoom repairRoom(String roomId) {
         return cacheRepair.repair(
@@ -133,8 +137,14 @@ public class ChatRoomQueryRepairService {
         return warmUpAndReturn(persistence.listByIdsWithLatestMessage(roomIds));
     }
 
+    // 목록이 없으면 이번 페이지만 채우지 않고 상위 N개로 목록을 통째로 만든다. 그러지 않으면 다음 재계산까지 매번 MongoDB 로 간다.
     private List<ChatRoom> loadPopularRoomsAndWarmUp(ChatRoomCategory category, int limit) {
-        return warmUpAndReturn(persistence.listPopularRooms(category, limit));
+        if (limit > popularChatRoomProperties.indexSize()) {
+            return warmUpAndReturn(persistence.listPopularRooms(category, limit));
+        }
+
+        List<ChatRoom> topRooms = popularChatRoomRefresh.rebuildIndex(category);
+        return warmUpAndReturn(topRooms.subList(0, Math.min(limit, topRooms.size())));
     }
 
     private List<ChatRoom> loadPopularRoomsAfterAndWarmUp(

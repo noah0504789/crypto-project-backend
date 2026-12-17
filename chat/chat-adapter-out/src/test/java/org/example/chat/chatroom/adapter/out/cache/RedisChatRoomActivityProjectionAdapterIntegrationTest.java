@@ -67,7 +67,7 @@ class RedisChatRoomActivityProjectionAdapterIntegrationTest {
                 .serverCommands()
                 .flushDb();
 
-        chatRoomAdapter.save(room());
+        chatRoomAdapter.warmUp(room());
     }
 
     @Nested

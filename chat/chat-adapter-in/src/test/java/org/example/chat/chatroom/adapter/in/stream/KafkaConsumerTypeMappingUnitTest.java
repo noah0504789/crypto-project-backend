@@ -1,19 +1,15 @@
 package org.example.chat.chatroom.adapter.in.stream;
 
+import org.example.chat.chatroom.application.event.dlq.ChatRoomInfoCacheInvalidateDlqEvent;
+import org.example.chat.chatroom.application.event.ChatRoomInfoCacheInvalidateEvent;
 import org.example.chat.chatmessage.application.event.ChatMessagePersistEvent;
 import org.example.chat.chatmessage.application.event.dlq.ChatMessagePersistDlqEvent;
 import org.example.chat.chatroom.application.event.ChatRoomActiveEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheActivityInvalidateEvent;
+import org.example.chat.chatroom.application.event.ChatRoomMemberActivityCacheInvalidateEvent;
 import org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheInfoInvalidateEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheSaveEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheUpdateEvent;
 import org.example.chat.chatroom.application.event.dlq.ChatRoomActiveDlqEvent;
-import org.example.chat.chatroom.application.event.dlq.ChatRoomCacheActivityInvalidateDlqEvent;
+import org.example.chat.chatroom.application.event.dlq.ChatRoomMemberActivityCacheInvalidateDlqEvent;
 import org.example.chat.chatroom.application.event.dlq.ChatRoomCacheDeleteDlqEvent;
-import org.example.chat.chatroom.application.event.dlq.ChatRoomCacheInfoInvalidateDlqEvent;
-import org.example.chat.chatroom.application.event.dlq.ChatRoomCacheSaveDlqEvent;
-import org.example.chat.chatroom.application.event.dlq.ChatRoomCacheUpdateDlqEvent;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.example.common.enums.KafkaMessageType;
 import org.example.common.test.kafka.KafkaConsumerJsonProperties;
@@ -40,18 +36,14 @@ class KafkaConsumerTypeMappingUnitTest {
     private static final Map<KafkaMessageType, Class<?>> CONSUMED_EVENTS = Map.ofEntries(
             entry(KafkaMessageType.CHAT_MESSAGE_PERSIST, ChatMessagePersistEvent.class),
             entry(KafkaMessageType.CHAT_ROOM_ACTIVE, ChatRoomActiveEvent.class),
-            entry(KafkaMessageType.CHAT_ROOM_CACHE_SAVE, ChatRoomCacheSaveEvent.class),
-            entry(KafkaMessageType.CHAT_ROOM_CACHE_UPDATE, ChatRoomCacheUpdateEvent.class),
             entry(KafkaMessageType.CHAT_ROOM_CACHE_DELETE, ChatRoomCacheDeleteEvent.class),
-            entry(KafkaMessageType.CHAT_ROOM_CACHE_INFO_INVALIDATE, ChatRoomCacheInfoInvalidateEvent.class),
-            entry(KafkaMessageType.CHAT_ROOM_CACHE_ACTIVITY_INVALIDATE, ChatRoomCacheActivityInvalidateEvent.class),
+            entry(KafkaMessageType.CHAT_ROOM_INFO_CACHE_INVALIDATE, ChatRoomInfoCacheInvalidateEvent.class),
+            entry(KafkaMessageType.CHAT_ROOM_MEMBER_ACTIVITY_CACHE_INVALIDATE, ChatRoomMemberActivityCacheInvalidateEvent.class),
             entry(KafkaMessageType.CHAT_MESSAGE_PERSIST_DLQ, ChatMessagePersistDlqEvent.class),
             entry(KafkaMessageType.CHAT_ROOM_ACTIVE_DLQ, ChatRoomActiveDlqEvent.class),
-            entry(KafkaMessageType.CHAT_ROOM_CACHE_SAVE_DLQ, ChatRoomCacheSaveDlqEvent.class),
-            entry(KafkaMessageType.CHAT_ROOM_CACHE_UPDATE_DLQ, ChatRoomCacheUpdateDlqEvent.class),
             entry(KafkaMessageType.CHAT_ROOM_CACHE_DELETE_DLQ, ChatRoomCacheDeleteDlqEvent.class),
-            entry(KafkaMessageType.CHAT_ROOM_CACHE_INFO_INVALIDATE_DLQ, ChatRoomCacheInfoInvalidateDlqEvent.class),
-            entry(KafkaMessageType.CHAT_ROOM_CACHE_ACTIVITY_INVALIDATE_DLQ, ChatRoomCacheActivityInvalidateDlqEvent.class)
+            entry(KafkaMessageType.CHAT_ROOM_INFO_CACHE_INVALIDATE_DLQ, ChatRoomInfoCacheInvalidateDlqEvent.class),
+            entry(KafkaMessageType.CHAT_ROOM_MEMBER_ACTIVITY_CACHE_INVALIDATE_DLQ, ChatRoomMemberActivityCacheInvalidateDlqEvent.class)
     );
 
     private JsonDeserializer<Object> deserializer;

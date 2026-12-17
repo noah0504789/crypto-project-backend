@@ -151,11 +151,6 @@ public class TestRedisConfig {
         return new RedisChatMessageCodec(objectMapper);
     }
 
-    @Bean("storeChatRoom_lua")
-    public RedisScript<Boolean> storeChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/storeChatRoom.lua"), Boolean.class);
-    }
-
     @Bean("warmUpChatRoom_lua")
     public RedisScript<Boolean> warmUpChatRoom() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/warmUpChatRoom.lua"), Boolean.class);
@@ -171,16 +166,6 @@ public class TestRedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/rebuildPopularRoomIndex.lua"), Boolean.class);
     }
 
-    @Bean("updateChatRoom_lua")
-    public RedisScript<Boolean> updateChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/updateChatRoom.lua"), Boolean.class);
-    }
-
-    @Bean("joinChatRoom_lua")
-    public RedisScript<Boolean> joinChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/joinChatRoom.lua"), Boolean.class);
-    }
-
     @Bean("leaveChatRoom_lua")
     public RedisScript<Long> leaveChatRoom() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/leaveChatRoom.lua"), Long.class);
@@ -191,19 +176,19 @@ public class TestRedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/deleteChatRoom.lua"), Boolean.class);
     }
 
-    @Bean("recoverUpdateChatRoom_lua")
-    public RedisScript<Boolean> recoverUpdateChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/recoverUpdateChatRoom.lua"), Boolean.class);
-    }
-
     @Bean("invalidateChatRoomActivity_lua")
     public RedisScript<Boolean> invalidateChatRoomActivity() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/invalidateChatRoomActivity.lua"), Boolean.class);
     }
 
-    @Bean("invalidateChatRoomInfo_lua")
+    @Bean("addPopularChatRoom_lua")
+    public RedisScript<Long> addPopularChatRoom() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/addPopularChatRoom.lua"), Long.class);
+    }
+
+    @Bean("invalidateChatRoom_lua")
     public RedisScript<Boolean> invalidateChatRoomInfo() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/invalidateChatRoomInfo.lua"), Boolean.class);
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/invalidateChatRoom.lua"), Boolean.class);
     }
 
     @Bean("storeChatMessage_lua")
@@ -286,16 +271,13 @@ public class TestRedisConfig {
             @Qualifier("redisChatRoomCodec") RedisHashCodec<RedisChatRoom> redisChatRoomCodec,
             @Qualifier("redisChatMessageCodec") RedisValueCodec<ChatMessage> redisChatMessageCodec,
             RedisCollectionRegistry registry,
-            @Qualifier("storeChatRoom_lua") RedisScript<Boolean> storeChatRoom_lua,
             @Qualifier("warmUpChatRoom_lua") RedisScript<Boolean> warmUpChatRoom_lua,
             @Qualifier("warmUpChatRoomList_lua") RedisScript<Boolean> warmUpChatRoomList_lua,
-            @Qualifier("updateChatRoom_lua") RedisScript<Boolean> updateChatRoom_lua,
-            @Qualifier("joinChatRoom_lua") RedisScript<Boolean> joinChatRoom_lua,
             @Qualifier("leaveChatRoom_lua") RedisScript<Long> leaveChatRoom_lua,
             @Qualifier("deleteChatRoom_lua") RedisScript<Boolean> deleteChatRoom_lua,
-            @Qualifier("recoverUpdateChatRoom_lua") RedisScript<Boolean> recoverUpdateChatRoom_lua,
             @Qualifier("invalidateChatRoomActivity_lua") RedisScript<Boolean> invalidateChatRoomActivity_lua,
-            @Qualifier("invalidateChatRoomInfo_lua") RedisScript<Boolean> invalidateChatRoomInfo_lua,
+            @Qualifier("invalidateChatRoom_lua") RedisScript<Boolean> invalidateChatRoom_lua,
+            @Qualifier("addPopularChatRoom_lua") RedisScript<Long> addPopularChatRoom_lua,
             @Qualifier("rebuildPopularRoomIndex_lua") RedisScript<Boolean> rebuildPopularRoomIndex_lua,
             @Qualifier("updateChatRoomLastReadSeq_lua") RedisScript<Boolean> updateChatRoomLastReadSeq_lua,
             @Qualifier("rebuildMyActiveRoomIndex_lua") RedisScript<Boolean> rebuildMyActiveRoomIndex_lua
@@ -307,16 +289,13 @@ public class TestRedisConfig {
                 redisChatRoomCodec,
                 redisChatMessageCodec,
                 registry,
-                storeChatRoom_lua,
                 warmUpChatRoom_lua,
                 warmUpChatRoomList_lua,
-                updateChatRoom_lua,
-                joinChatRoom_lua,
                 leaveChatRoom_lua,
                 deleteChatRoom_lua,
-                recoverUpdateChatRoom_lua,
                 invalidateChatRoomActivity_lua,
-                invalidateChatRoomInfo_lua,
+                invalidateChatRoom_lua,
+                addPopularChatRoom_lua,
                 rebuildPopularRoomIndex_lua,
                 updateChatRoomLastReadSeq_lua,
                 rebuildMyActiveRoomIndex_lua,

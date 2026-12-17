@@ -45,6 +45,13 @@ public class PopularChatRoomRefreshService implements PopularChatRoomRefreshUseC
         }
     }
 
+    @Override
+    public List<ChatRoom> rebuildIndex(ChatRoomCategory category) {
+        List<ChatRoom> topRooms = persistence.listPopularRooms(category, popularChatRoomProperties.indexSize());
+        cache.rebuildPopularIndex(category, topRooms);
+        return topRooms;
+    }
+
     private void refreshCategory(ChatRoomCategory category) {
         List<ChatRoom> rooms = persistence.listRoomsForPopularityRecompute(category);
 

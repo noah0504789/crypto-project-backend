@@ -70,11 +70,6 @@ public class RedisConfig {
                .build();
     }
 
-    @Bean("storeChatRoom_lua")
-    public RedisScript<Boolean> storeChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/storeChatRoom.lua"), Boolean.class);
-    }
-
     @Bean("warmUpChatRoom_lua")
     public RedisScript<Boolean> warmUpChatRoom() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/warmUpChatRoom.lua"), Boolean.class);
@@ -88,16 +83,6 @@ public class RedisConfig {
     @Bean("rebuildPopularRoomIndex_lua")
     public RedisScript<Boolean> rebuildPopularRoomIndex() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/rebuildPopularRoomIndex.lua"), Boolean.class);
-    }
-
-    @Bean("updateChatRoom_lua")
-    public RedisScript<Boolean> updateChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/updateChatRoom.lua"), Boolean.class);
-    }
-
-    @Bean("joinChatRoom_lua")
-    public RedisScript<Boolean> joinChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/joinChatRoom.lua"), Boolean.class);
     }
 
     @Bean("leaveChatRoom_lua")
@@ -125,19 +110,19 @@ public class RedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/deleteChatMessage.lua"), Long.class);
     }
 
-    @Bean("recoverUpdateChatRoom_lua")
-    public RedisScript<Boolean> recoverUpdateChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/recoverUpdateChatRoom.lua"), Boolean.class);
-    }
-
     @Bean("invalidateChatRoomActivity_lua")
     public RedisScript<Boolean> invalidateChatRoomActivity() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/invalidateChatRoomActivity.lua"), Boolean.class);
     }
 
-    @Bean("invalidateChatRoomInfo_lua")
-    public RedisScript<Boolean> invalidateChatRoomInfo() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/invalidateChatRoomInfo.lua"), Boolean.class);
+    @Bean("addPopularChatRoom_lua")
+    public RedisScript<Long> addPopularChatRoom() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/addPopularChatRoom.lua"), Long.class);
+    }
+
+    @Bean("invalidateChatRoom_lua")
+    public RedisScript<Boolean> invalidateChatRoom() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/invalidateChatRoom.lua"), Boolean.class);
     }
 
     @Bean("updateChatRoomLastReadSeq_lua")

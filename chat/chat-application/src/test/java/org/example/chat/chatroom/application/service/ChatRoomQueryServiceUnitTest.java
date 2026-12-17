@@ -702,35 +702,17 @@ class ChatRoomQueryServiceUnitTest {
     class ExistsTitleTest {
 
         @Test
-        @DisplayName("캐시 히트 시 캐시 결과를 반환한다")
-        void should_return_exists_title_from_cache_when_cache_hits() {
+        @DisplayName("제목 중복은 캐시 없이 영속 저장소(제목 unique 인덱스)에서 조회한다")
+        void should_query_persistence_for_exists_title() {
             // given
-            when(cache.existsByTitle("title"))
-                    .thenReturn(Optional.of(true));
+            when(persistence.existsByTitle("title"))
+                    .thenReturn(true);
 
             // when
             boolean result = sut.existsByTitle("title");
 
             // then
             assertThat(result).isTrue();
-
-            verify(persistence, never()).existsByTitle(anyString());
-        }
-
-        @Test
-        @DisplayName("캐시 미스 시 영속 저장소에서 제목 존재 여부를 조회한다")
-        void should_query_persistence_when_exists_title_cache_misses() {
-            // given
-            when(cache.existsByTitle("title"))
-                    .thenReturn(Optional.empty());
-            when(persistence.existsByTitle("title"))
-                    .thenReturn(false);
-
-            // when
-            boolean result = sut.existsByTitle("title");
-
-            // then
-            assertThat(result).isFalse();
 
             verify(persistence, times(1)).existsByTitle("title");
         }

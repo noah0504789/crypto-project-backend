@@ -20,26 +20,15 @@ public class ChatRoomDlqService implements ChatRoomDlqHandler {
         persistence.activateMembership(event.getId(), event.getMemberId(), event.getLastMsgSeq());
     }
 
-    public void handle(ChatRoomCacheSaveDlqEvent event) {
-        String id = event.getId();
-        persistence.findByIdWithLatestMessage(id).ifPresent(cache::warmUp);
-    }
-
-    public void handle(ChatRoomCacheUpdateDlqEvent event) {
-        String id = event.getId();
-        String oldTitle = event.getOldTitle();
-        persistence.findByIdWithLatestMessage(id).ifPresent(chatRoom -> cache.recoverRoomUpdate(chatRoom, oldTitle));
-    }
-
     public void handle(ChatRoomCacheDeleteDlqEvent event) {
         cache.deleteRoom(event.getId(), event.getCategory(), event.getTitle(), event.getMemberIds());
     }
 
-    public void handle(ChatRoomCacheActivityInvalidateDlqEvent event) {
+    public void handle(ChatRoomMemberActivityCacheInvalidateDlqEvent event) {
         cache.invalidateMembershipActivity(event.getId(), event.getMemberId());
     }
 
-    public void handle(ChatRoomCacheInfoInvalidateDlqEvent event) {
-        cache.invalidateRoomInfo(event.getId());
+    public void handle(ChatRoomInfoCacheInvalidateDlqEvent event) {
+        cache.invalidateRoom(event.getId(), event.getCategories());
     }
 }

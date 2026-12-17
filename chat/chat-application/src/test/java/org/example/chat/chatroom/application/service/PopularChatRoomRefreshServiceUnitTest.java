@@ -50,6 +50,21 @@ class PopularChatRoomRefreshServiceUnitTest {
     }
 
     @Test
+    @DisplayName("rebuildIndex는 Mongo 에 저장된 인기도 순 상위 N개로 목록을 통째로 만들고 그 방들을 돌려준다")
+    void rebuildIndex_rebuildsFromStoredPopularity() {
+        // given
+        ChatRoom room = org.mockito.Mockito.mock(ChatRoom.class);
+        given(persistence.listPopularRooms(FREE, POPULAR_INDEX_SIZE)).willReturn(List.of(room));
+
+        // when
+        List<ChatRoom> result = sut.rebuildIndex(FREE);
+
+        // then
+        assertThat(result).containsExactly(room);
+        verify(cache).rebuildPopularIndex(FREE, List.of(room));
+    }
+
+    @Test
     @DisplayName("category에 방이 있으면 popularity를 계산해 Mongo bulk 갱신하고 상위순으로 zset을 재구축한다")
     void refresh_recomputesPopularityAndRebuilds() {
         // given: FREE에 msgCnt 10/20 방 2개, 나머지 category는 빈 방

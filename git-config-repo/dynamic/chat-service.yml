@@ -59,18 +59,14 @@ spring:
             spring.json.type.mapping: >-
               chat.message.persist.v1:org.example.chat.chatmessage.application.event.ChatMessagePersistEvent,
               chat.room.active.v1:org.example.chat.chatroom.application.event.ChatRoomActiveEvent,
-              chat.room.cache.save.v1:org.example.chat.chatroom.application.event.ChatRoomCacheSaveEvent,
-              chat.room.cache.update.v1:org.example.chat.chatroom.application.event.ChatRoomCacheUpdateEvent,
               chat.room.cache.delete.v1:org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent,
-              chat.room.cache.info-invalidate.v1:org.example.chat.chatroom.application.event.ChatRoomCacheInfoInvalidateEvent,
-              chat.room.cache.activity-invalidate.v1:org.example.chat.chatroom.application.event.ChatRoomCacheActivityInvalidateEvent,
+              chat.room.info-cache.invalidate.v1:org.example.chat.chatroom.application.event.ChatRoomInfoCacheInvalidateEvent,
+              chat.room.member-activity-cache.invalidate.v1:org.example.chat.chatroom.application.event.ChatRoomMemberActivityCacheInvalidateEvent,
               chat.message.persist.dlq.v1:org.example.chat.chatmessage.application.event.dlq.ChatMessagePersistDlqEvent,
               chat.room.active.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomActiveDlqEvent,
-              chat.room.cache.save.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheSaveDlqEvent,
-              chat.room.cache.update.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheUpdateDlqEvent,
               chat.room.cache.delete.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheDeleteDlqEvent,
-              chat.room.cache.info-invalidate.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheInfoInvalidateDlqEvent,
-              chat.room.cache.activity-invalidate.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheActivityInvalidateDlqEvent
+              chat.room.info-cache.invalidate.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomInfoCacheInvalidateDlqEvent,
+              chat.room.member-activity-cache.invalidate.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomMemberActivityCacheInvalidateDlqEvent
         bindings:
           chatRoomEventConsumer-in-0:
             consumer:
