@@ -1,12 +1,12 @@
 package org.example.chat.chatroom.application.service;
 
+import org.example.chat.chatroom.application.service.result.ChatRoomLeaveResult;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatroom.application.event.*;
 import org.example.chat.chatroom.application.exception.ChatRoomEventPublishException;
 import org.example.chat.chatroom.application.service.command.ChatRoomActivityCommand;
 import org.example.chat.chatroom.application.service.command.ChatRoomUpdateCommand;
 import org.example.chat.chatroom.application.port.in.ChatRoomCommandUseCase;
-import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
 import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.util.OptionalLong;
+import java.util.Optional;
 import java.util.Set;
 
 @Slf4j
@@ -37,7 +37,6 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
 
     private final ChatRoomCachePort cache;
     private final ChatRoomPersistencePort persistence;
-    private final ChatRoomQueryUseCase chatRoomQueryUseCase;
     private final ChatRoomIdGeneratorPort idGenerator;
     private final OutboxEventListPublishPort outboxEventListPublishPort;
     private final Clock clock;
@@ -47,7 +46,6 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     public ChatRoomCommandService(
             ChatRoomCachePort cache,
             ChatRoomPersistencePort persistence,
-            ChatRoomQueryUseCase chatRoomQueryUseCase,
             ChatRoomIdGeneratorPort idGenerator,
             OutboxEventListPublishPort outboxEventListPublishPort,
             Clock clock,
@@ -56,7 +54,6 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     ) {
         this.cache = cache;
         this.persistence = persistence;
-        this.chatRoomQueryUseCase = chatRoomQueryUseCase;
         this.idGenerator = idGenerator;
         this.outboxEventListPublishPort = outboxEventListPublishPort;
         this.clock = clock;
@@ -123,41 +120,42 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
             return false;
         }
 
-        persistence.joinMembership(id, memberId);
+        // 읽은 뒤 방이 닫혔으면(마지막 퇴장과 경합) 참여를 거절한다.
+        if (!persistence.joinMembership(id, memberId)) {
+            throw new ChatRoomNotFoundException(id);
+        }
 
         invalidateSafely(id, Set.of(), "chatroom join");
 
         return true;
     }
 
+    /**
+     * 퇴장은 MongoDB 원자 연산으로 먼저 확정하고 캐시는 뒤에 지운다(Redis 장애와 무관하게 퇴장이 된다).
+     * 마지막 참여자가 나가면 같은 연산에서 방을 닫고, 메시지·멤버십 정리는 정리 스케줄러가 한다.
+     */
     @Override
     public void leave(String id, String memberId) {
-        ChatRoom domain = chatRoomQueryUseCase.getRoom(id);
+        // 멤버 제거 전에 지워, 멤버 제거가 실패해도 다시 퇴장하면 처음부터 반복된다. 늦게 도는 삭제가 없어 재참여자의 새 멤버십을 지우지 않는다.
+        persistence.deleteMembership(id, memberId);
 
-        OptionalLong remainingCount = cache.leaveMembership(id, memberId);
-        if (remainingCount.isEmpty()) {
+        Optional<ChatRoomLeaveResult> left = persistence.leave(id, memberId);
+        if (left.isEmpty()) {
+            // 중복 퇴장·이미 닫힌 방은 후속 처리를 반복하지 않는다. 없는 방만 알린다.
+            if (persistence.findById(id).isEmpty()) {
+                throw new ChatRoomNotFoundException(id);
+            }
             return;
         }
 
-        try {
-            if (remainingCount.getAsLong() == 0) {
-                delete(domain);
-                return;
-            }
-
-            persistence.leaveMembership(id, memberId);
-        } catch (RuntimeException e) {
-            invalidateRoomInfoAfterLeaveFailure(id, e);
-            throw e;
+        ChatRoomLeaveResult result = left.get();
+        if (result.closed()) {
+            cacheDeleteSafely(id, result.category(), result.title(), result.memberIdsBeforeLeave());
+            return;
         }
-    }
 
-    private void invalidateRoomInfoAfterLeaveFailure(String roomId, RuntimeException leaveError) {
-        try {
-            cache.invalidateRoomInfo(roomId);
-        } catch (RuntimeException invalidationError) {
-            leaveError.addSuppressed(invalidationError);
-        }
+        invalidateSafely(id, Set.of(), "chatroom leave");
+        invalidateMemberActivitySafely(id, memberId);
     }
 
     @Override
@@ -189,13 +187,13 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
 
     private void delete(ChatRoom domain) {
         String id = domain.getId();
-        ChatRoomCategory category = domain.getCategory();
-        String title = domain.getTitle();
-        Set<String> memberIds = domain.getMemberIds();
 
-        persistence.deleteById(id);
+        // 방만 원자적으로 닫고(deleted=true, cleanupPending=true) 메시지·멤버십 정리는 정리 스케줄러에 맡긴다.
+        if (!persistence.close(id)) {
+            return;
+        }
 
-        cacheDeleteSafely(id, category, title, memberIds);
+        cacheDeleteSafely(id, domain.getCategory(), domain.getTitle(), domain.getMemberIds());
     }
 
     private void publishChatRoomEvents(
@@ -289,6 +287,27 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
                             new ChatRoomMemberActivityCacheInvalidateEvent(roomId, memberId)
                     ),
                     "chatroom cache activity invalidate"
+            );
+        }
+    }
+
+    private void invalidateMemberActivitySafely(String roomId, String memberId) {
+        try {
+            cache.invalidateMembershipActivity(roomId, memberId);
+        } catch (RuntimeException e) {
+            log.warn(
+                    "[cache] chatroom member activity invalidate failed. roomId={}, memberId={}",
+                    roomId,
+                    memberId,
+                    e
+            );
+
+            publishCacheRepairEvents(
+                    roomId,
+                    ChatRoomEventList.of(
+                            new ChatRoomMemberActivityCacheInvalidateEvent(roomId, memberId)
+                    ),
+                    "chatroom leave member activity invalidate"
             );
         }
     }

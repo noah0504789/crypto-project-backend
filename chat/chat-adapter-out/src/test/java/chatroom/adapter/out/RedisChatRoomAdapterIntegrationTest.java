@@ -1,20 +1,11 @@
 package chatroom.adapter.out;
 
-import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import config.TestRedisConfig;
 import org.example.chat.chatroom.adapter.out.cache.RedisChatRoomAdapter;
-import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
-import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
-import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
-import org.example.chat.chatroom.application.service.ChatRoomCommandService;
 import org.example.chat.chatroom.application.service.result.ChatRoomCacheLookupResult;
 import org.example.chat.chatroom.domain.model.ChatRoom;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
-import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.test.config.TestBootApplication;
-import org.example.common.time.Clock;
 import org.example.common.test.testcontainer.RedisTestContainerInitializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,20 +21,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 
 @DataRedisTest(properties = {"spring.data.redis.repositories.enabled=false"})
 @ContextConfiguration(
@@ -70,47 +49,6 @@ class RedisChatRoomAdapterIntegrationTest {
         try (RedisConnection connection = redisConnectionFactory.getConnection()) {
             connection.serverCommands().flushAll();
         }
-    }
-
-    @Test
-    @DisplayName("두 멤버가 같은 방 상태를 읽고 동시에 퇴장해도 방이 삭제된다")
-    void leave_shouldDeleteRoomAfterConcurrentDepartures() throws Exception {
-        seed(roomWithMember(ROOM_ID, "동시 퇴장방"));
-        CountDownLatch bothRead = new CountDownLatch(2);
-        ChatRoomQueryUseCase query = mock(ChatRoomQueryUseCase.class);
-        when(query.getRoom(ROOM_ID)).thenAnswer(invocation -> {
-            ChatRoom room = sut.findById(ROOM_ID).orElseThrow();
-            bothRead.countDown();
-            if (!bothRead.await(5, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("두 퇴장 요청이 방을 읽지 못했다");
-            }
-            return room;
-        });
-        OutboxEventListPublishPort outbox = mock(OutboxEventListPublishPort.class);
-        ChatRoomPersistencePort persistence = mock(ChatRoomPersistencePort.class);
-        ChatRoomCommandService commands = new ChatRoomCommandService(
-                sut, persistence, query, mock(ChatRoomIdGeneratorPort.class), outbox, mock(Clock.class),
-                new TransactionTemplate(mock(PlatformTransactionManager.class)),
-                mock(PopularChatRoomRefreshUseCase.class)
-        );
-
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        try {
-            Future<?> first = executor.submit(() -> commands.leave(ROOM_ID, HOST_ID));
-            Future<?> second = executor.submit(() -> commands.leave(ROOM_ID, MEMBER_ID));
-            first.get(10, TimeUnit.SECONDS);
-            second.get(10, TimeUnit.SECONDS);
-        } finally {
-            executor.shutdownNow();
-        }
-
-        assertThat(sut.findById(ROOM_ID))
-                .withFailMessage("두 퇴장 후 방이 삭제되어야 합니다. 남은 멤버: %s",
-                        sut.findById(ROOM_ID).map(ChatRoom::getMemberIds).orElse(Set.of()))
-                .isEmpty();
-        verify(persistence, times(1)).deleteById(ROOM_ID);
-        verify(persistence, times(1)).leaveMembership(eq(ROOM_ID), anyString());
-        verifyNoInteractions(outbox);
     }
 
     @Nested
@@ -289,37 +227,25 @@ class RedisChatRoomAdapterIntegrationTest {
     }
 
     @Nested
-    @DisplayName("join / leave")
+    @DisplayName("leave cache cleanup")
     class MemberTest {
 
         @Test
-        @DisplayName("leave를 호출하면 memberIds에서 멤버가 제거되고 활동 캐시도 제거된다")
-        void leave() {
+        @DisplayName("퇴장 뒤 캐시 정리(방 정보 삭제 + 퇴장자 활동 무효화)로 방 정보·읽음 위치·내 방 목록 항목이 모두 지워진다")
+        void leaveCacheCleanup() {
             // given
             seed(roomWithMember(ROOM_ID, "테스트방"));
-
             sut.updateLastReadSeq(ROOM_ID, MEMBER_ID, 10L);
             sut.updateActivityScore(ROOM_ID, MEMBER_ID, 1_717_000_000_000L);
 
-            assertThat(sut.getLastReadSeq(ROOM_ID, MEMBER_ID)).contains(10L);
-            assertThat(sut.listLatestActiveRooms(MEMBER_ID, 10).hits())
-                    .extracting(ChatRoom::getId)
-                    .contains(ROOM_ID);
-
             // when
-            var remainingCount = sut.leaveMembership(ROOM_ID, MEMBER_ID);
+            sut.invalidateRoom(ROOM_ID, Set.of());
+            sut.invalidateMembershipActivity(ROOM_ID, MEMBER_ID);
 
             // then
-            assertThat(remainingCount).hasValue(1L);
-            assertThat(sut.leaveMembership(ROOM_ID, MEMBER_ID)).isEmpty();
-
-            ChatRoom found = sut.findById(ROOM_ID).orElseThrow();
-
-            assertThat(found.getMemberIds()).containsExactly(HOST_ID);
+            assertThat(sut.findById(ROOM_ID)).isEmpty();
             assertThat(sut.getLastReadSeq(ROOM_ID, MEMBER_ID)).isEmpty();
-            assertThat(sut.listLatestActiveRooms(MEMBER_ID, 10).hits())
-                    .extracting(ChatRoom::getId)
-                    .doesNotContain(ROOM_ID);
+            assertThat(sut.listLatestActiveRooms(MEMBER_ID, 10).orderedIds()).doesNotContain(ROOM_ID);
         }
     }
 

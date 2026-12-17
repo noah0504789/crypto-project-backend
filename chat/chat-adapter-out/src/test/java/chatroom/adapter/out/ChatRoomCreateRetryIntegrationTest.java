@@ -1,5 +1,8 @@
 package chatroom.adapter.out;
 
+import java.util.List;
+import java.util.Optional;
+import org.example.chat.chatroom.application.service.result.ChatRoomLeaveResult;
 import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -10,7 +13,6 @@ import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoomAdapter;
 import org.example.chat.chatroom.adapter.out.persistence.MongoChatRoomRepository;
 import org.example.chat.chatroom.application.exception.DuplicateChatRoomTitleException;
 import org.example.chat.chatroom.application.port.in.ChatRoomCommandUseCase;
-import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
@@ -193,9 +195,12 @@ class ChatRoomCreateRetryIntegrationTest {
         @Override public long updateMessageState(String id, int count, long lastMessageCreatedAtMs) { return delegate.updateMessageState(id, count, lastMessageCreatedAtMs); }
         @Override public void decrementMessageCount(String id) { delegate.decrementMessageCount(id); }
         @Override public void activateMembership(String id, String memberId, Long lastMsgReadSeq) { delegate.activateMembership(id, memberId, lastMsgReadSeq); }
-        @Override public void joinMembership(String id, String memberId) { delegate.joinMembership(id, memberId); }
-        @Override public void leaveMembership(String id, String memberId) { delegate.leaveMembership(id, memberId); }
-        @Override public void deleteById(String id) { delegate.deleteById(id); }
+        @Override public boolean joinMembership(String id, String memberId) { return delegate.joinMembership(id, memberId); }
+        @Override public void deleteMembership(String id, String memberId) { delegate.deleteMembership(id, memberId); }
+        @Override public Optional<ChatRoomLeaveResult> leave(String id, String memberId) { return delegate.leave(id, memberId); }
+        @Override public boolean close(String id) { return delegate.close(id); }
+        @Override public List<String> findRoomIdsPendingCleanup(int limit) { return delegate.findRoomIdsPendingCleanup(limit); }
+        @Override public void cleanupClosedRoom(String id) { delegate.cleanupClosedRoom(id); }
     }
 
     @TestConfiguration
@@ -222,7 +227,6 @@ class ChatRoomCreateRetryIntegrationTest {
             return new ChatRoomCommandService(
                     mock(ChatRoomCachePort.class),
                     persistence,
-                    mock(ChatRoomQueryUseCase.class),
                     idGenerator,
                     mock(OutboxEventListPublishPort.class),
                     clock,

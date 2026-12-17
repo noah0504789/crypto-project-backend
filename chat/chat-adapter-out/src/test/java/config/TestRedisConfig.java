@@ -166,10 +166,6 @@ public class TestRedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/rebuildPopularRoomIndex.lua"), Boolean.class);
     }
 
-    @Bean("leaveChatRoom_lua")
-    public RedisScript<Long> leaveChatRoom() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/leaveChatRoom.lua"), Long.class);
-    }
 
     @Bean("deleteChatRoom_lua")
     public RedisScript<Boolean> deleteChatRoom() {
@@ -273,7 +269,6 @@ public class TestRedisConfig {
             RedisCollectionRegistry registry,
             @Qualifier("warmUpChatRoom_lua") RedisScript<Boolean> warmUpChatRoom_lua,
             @Qualifier("warmUpChatRoomList_lua") RedisScript<Boolean> warmUpChatRoomList_lua,
-            @Qualifier("leaveChatRoom_lua") RedisScript<Long> leaveChatRoom_lua,
             @Qualifier("deleteChatRoom_lua") RedisScript<Boolean> deleteChatRoom_lua,
             @Qualifier("invalidateChatRoomActivity_lua") RedisScript<Boolean> invalidateChatRoomActivity_lua,
             @Qualifier("invalidateChatRoom_lua") RedisScript<Boolean> invalidateChatRoom_lua,
@@ -291,7 +286,6 @@ public class TestRedisConfig {
                 registry,
                 warmUpChatRoom_lua,
                 warmUpChatRoomList_lua,
-                leaveChatRoom_lua,
                 deleteChatRoom_lua,
                 invalidateChatRoomActivity_lua,
                 invalidateChatRoom_lua,

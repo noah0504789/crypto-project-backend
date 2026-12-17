@@ -109,6 +109,9 @@ chat:
     # 캐시에서 만료 메시지 제거(매일 03:00)
     message-cleanup:
       cron: "0 0 3 * * *"
+    # 닫힌 방(cleanupPending=true)의 메시지·멤버십 정리(매일 03:00, 남은 방이 없을 때까지). 정리는 여러 번 해도 결과가 같다
+    room-cleanup:
+      cron: "0 0 3 * * *"
     # 인기방 zset 재구축(3시간마다)
     popularity-refresh:
       cron: "0 0 */3 * * *"
@@ -121,6 +124,9 @@ chat:
     # 캐시 miss repair 의 Mongo 쿼리 하나의 시간 제한(측정 전 임시값).
     # 3 × (이 값 + 커넥션 풀 대기 500ms)가 CACHE_REPAIR lease(3s)보다 짧아야 기동한다
     query-timeout: 400ms
+  room-cleanup:
+    # 정리 스케줄러가 한 번에 조회해 정리하는 닫힌 방 수(묶음 단위로 반복)
+    batch-size: 100
   popular-room:
     # Redis 인기방 zset 에 담는 상위 방 개수
     index-size: 100

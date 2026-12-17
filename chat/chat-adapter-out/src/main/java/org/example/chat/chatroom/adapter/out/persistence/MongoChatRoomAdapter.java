@@ -1,5 +1,8 @@
 package org.example.chat.chatroom.adapter.out.persistence;
 
+import java.util.Set;
+import java.util.HashSet;
+import org.example.chat.chatroom.application.service.result.ChatRoomLeaveResult;
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
 import org.example.chat.chatmessage.adapter.out.persistence.MongoChatMessage;
@@ -174,26 +177,47 @@ public class MongoChatRoomAdapter implements ChatRoomPersistencePort {
     }
 
     @Override
-    public void joinMembership(String id, String memberId) {
-        write("failed to join chat room. roomId=" + id + ", memberId=" + memberId,
-                () -> chatRoomRepository.addMember(new ObjectId(id), memberId));
+    public boolean joinMembership(String id, String memberId) {
+        return write("failed to join chat room. roomId=" + id + ", memberId=" + memberId,
+                () -> chatRoomRepository.addMemberToOpenRoom(new ObjectId(id), memberId));
     }
 
     @Override
-    public void leaveMembership(String id, String memberId) {
-        write("failed to leave chat room. roomId=" + id + ", memberId=" + memberId, () -> {
-            membershipRepository.deleteByRoomIdAndMemberId(new ObjectId(id), memberId);
-            chatRoomRepository.removeMember(new ObjectId(id), memberId);
-        });
+    public void deleteMembership(String id, String memberId) {
+        write("failed to delete chat room membership. roomId=" + id + ", memberId=" + memberId,
+                () -> membershipRepository.deleteByRoomIdAndMemberId(new ObjectId(id), memberId));
     }
 
     @Override
-    public void deleteById(String id) {
-        write("failed to delete chat room. roomId=" + id, () -> {
-            ObjectId id_ = new ObjectId(id);
-            chatMessageRepository.softDeleteByRoomId(id_);
-            membershipRepository.deleteByRoomId(id_);
-            chatRoomRepository.softDeleteById(id_);
+    public Optional<ChatRoomLeaveResult> leave(String id, String memberId) {
+        return write("failed to leave chat room. roomId=" + id + ", memberId=" + memberId,
+                () -> chatRoomRepository.removeMemberAndCloseIfEmpty(new ObjectId(id), memberId)
+                        .map(room -> {
+                            Set<String> before = new HashSet<>(room.getMemberIds() == null ? Set.of() : room.getMemberIds());
+                            before.add(memberId);
+                            return new ChatRoomLeaveResult(room.isDeleted(), room.getCategory(), room.getTitle(), before);
+                        }));
+    }
+
+    @Override
+    public boolean close(String id) {
+        return write("failed to close chat room. roomId=" + id, () -> chatRoomRepository.close(new ObjectId(id)));
+    }
+
+    @Override
+    public List<String> findRoomIdsPendingCleanup(int limit) {
+        return chatRoomRepository.findIdsPendingCleanup(limit).stream()
+                .map(ObjectId::toHexString)
+                .toList();
+    }
+
+    @Override
+    public void cleanupClosedRoom(String id) {
+        write("failed to clean up closed chat room. roomId=" + id, () -> {
+            ObjectId roomId = new ObjectId(id);
+            chatMessageRepository.softDeleteByRoomId(roomId);
+            membershipRepository.deleteByRoomId(roomId);
+            chatRoomRepository.clearCleanupPending(roomId);
         });
     }
 

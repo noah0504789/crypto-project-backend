@@ -17,6 +17,9 @@ public class ChatRoomDlqService implements ChatRoomDlqHandler {
     // TODO: DLQ 실패 정책 (로그 + 알림)
 
     public void handle(ChatRoomActiveDlqEvent event) {
+        if (persistence.findById(event.getId()).isEmpty()) {
+            return;
+        }
         persistence.activateMembership(event.getId(), event.getMemberId(), event.getLastMsgSeq());
     }
 

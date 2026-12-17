@@ -313,83 +313,123 @@ class MongoChatRoomRepositoryImplIntegrationTest {
     class MemberTest {
 
         @Test
-        @DisplayName("addMember는 memberIds에 멤버를 추가한다")
-        void addMember() {
+        @DisplayName("addMemberToOpenRoom은 열린 방의 memberIds에 멤버를 추가하고, 같은 멤버는 중복 추가하지 않는다")
+        void addMemberToOpenRoom() {
             // given
             saveRoom(roomId1, "참여방", 0);
 
             // when
-            sut.addMember(roomId1, MEMBER_ID);
+            boolean first = sut.addMemberToOpenRoom(roomId1, MEMBER_ID);
+            boolean again = sut.addMemberToOpenRoom(roomId1, MEMBER_ID);
 
             // then
-            MongoChatRoom found = sut.findById(roomId1).orElseThrow();
-            assertThat(found.getMemberIds())
+            assertThat(first).isTrue();
+            assertThat(again).isTrue();
+            assertThat(sut.findById(roomId1).orElseThrow().getMemberIds())
                     .containsExactlyInAnyOrder(HOST_ID, MEMBER_ID);
         }
 
         @Test
-        @DisplayName("addMember는 같은 멤버를 중복 추가하지 않는다")
-        void addMemberIdempotent() {
+        @DisplayName("addMemberToOpenRoom은 닫힌 방이면 추가하지 않고 false를 돌려준다")
+        void addMemberToClosedRoomIsRejected() {
             // given
-            saveRoom(roomId1, "참여방", 0);
+            saveRoom(roomId1, "닫힌방", 0);
+            sut.close(roomId1);
 
             // when
-            sut.addMember(roomId1, MEMBER_ID);
-            sut.addMember(roomId1, MEMBER_ID);
+            boolean joined = sut.addMemberToOpenRoom(roomId1, MEMBER_ID);
 
             // then
-            MongoChatRoom found = sut.findById(roomId1).orElseThrow();
-            assertThat(found.getMemberIds())
-                    .containsExactlyInAnyOrder(HOST_ID, MEMBER_ID);
-        }
-
-        @Test
-        @DisplayName("removeMember는 memberIds에서 멤버를 제거한다")
-        void removeMember() {
-            // given
-            saveRoom(roomId1, "퇴장방", 0);
-            sut.addMember(roomId1, MEMBER_ID);
-
-            // when
-            sut.removeMember(roomId1, MEMBER_ID);
-
-            // then
-            MongoChatRoom found = sut.findById(roomId1).orElseThrow();
-            assertThat(found.getMemberIds()).containsExactly(HOST_ID);
-        }
-
-        @Test
-        @DisplayName("없는 멤버 removeMember는 기존 memberIds를 유지한다")
-        void removeMemberNotExists() {
-            // given
-            saveRoom(roomId1, "퇴장방", 0);
-
-            // when
-            sut.removeMember(roomId1, "not-exists");
-
-            // then
-            MongoChatRoom found = sut.findById(roomId1).orElseThrow();
-            assertThat(found.getMemberIds()).containsExactly(HOST_ID);
+            assertThat(joined).isFalse();
+            assertThat(sut.findById(roomId1).orElseThrow().getMemberIds()).containsExactly(HOST_ID);
         }
     }
 
     @Nested
-    @DisplayName("delete")
-    class DeleteTest {
+    @DisplayName("leave")
+    class LeaveTest {
 
         @Test
-        @DisplayName("softDeleteById는 deleted=true와 deletedAt을 설정한다")
-        void softDeleteById() {
+        @DisplayName("참여자가 남으면 그 멤버만 빼고 방은 열어 둔다")
+        void removeMemberKeepsRoomOpen() {
+            // given
+            saveRoom(roomId1, "퇴장방", 0);
+            sut.addMemberToOpenRoom(roomId1, MEMBER_ID);
+
+            // when
+            MongoChatRoom after = sut.removeMemberAndCloseIfEmpty(roomId1, MEMBER_ID).orElseThrow();
+
+            // then
+            assertThat(after.getMemberIds()).containsExactly(HOST_ID);
+            assertThat(after.isDeleted()).isFalse();
+            assertThat(after.getCleanupPending()).isNull();
+        }
+
+        @Test
+        @DisplayName("마지막 참여자가 나가면 같은 연산에서 deleted·deletedAt·cleanupPending 을 함께 설정한다")
+        void removeLastMemberClosesRoom() {
+            // given
+            saveRoom(roomId1, "마지막방", 0);
+
+            // when
+            MongoChatRoom after = sut.removeMemberAndCloseIfEmpty(roomId1, HOST_ID).orElseThrow();
+
+            // then
+            assertThat(after.getMemberIds()).isEmpty();
+            assertThat(after.isDeleted()).isTrue();
+            assertThat(after.getDeletedAt()).isNotNull();
+            assertThat(after.getCleanupPending()).isTrue();
+        }
+
+        @Test
+        @DisplayName("참여자가 아니거나 이미 닫힌 방이면 아무것도 바꾸지 않고 empty 를 돌려준다(중복 퇴장)")
+        void duplicateLeaveChangesNothing() {
+            // given
+            saveRoom(roomId1, "퇴장방", 0);
+            sut.removeMemberAndCloseIfEmpty(roomId1, HOST_ID);
+
+            // when & then
+            assertThat(sut.removeMemberAndCloseIfEmpty(roomId1, HOST_ID)).isEmpty();
+            assertThat(sut.removeMemberAndCloseIfEmpty(roomId1, "not-member")).isEmpty();
+        }
+    }
+
+    @Nested
+    @DisplayName("close / cleanup")
+    class CloseCleanupTest {
+
+        @Test
+        @DisplayName("close는 열린 방만 닫고(deleted·deletedAt·cleanupPending), 이미 닫힌 방이면 false 를 돌려준다")
+        void closeOnlyOpenRoom() {
             // given
             saveRoom(roomId1, "삭제방", 0);
 
             // when
-            sut.softDeleteById(roomId1);
+            boolean first = sut.close(roomId1);
+            boolean second = sut.close(roomId1);
 
             // then
+            assertThat(first).isTrue();
+            assertThat(second).isFalse();
             MongoChatRoom found = sut.findById(roomId1).orElseThrow();
             assertThat(found.isDeleted()).isTrue();
             assertThat(found.getDeletedAt()).isNotNull();
+            assertThat(found.getCleanupPending()).isTrue();
+        }
+
+        @Test
+        @DisplayName("정리가 남은 닫힌 방만 찾고, 정리 표시를 끄면 더 이상 찾지 않는다")
+        void findAndClearPendingCleanup() {
+            // given
+            saveRoom(roomId1, "닫힌방", 0);
+            saveRoom(roomId2, "열린방", 0);
+            sut.close(roomId1);
+
+            // when & then
+            assertThat(sut.findIdsPendingCleanup(10)).containsExactly(roomId1);
+
+            sut.clearCleanupPending(roomId1);
+            assertThat(sut.findIdsPendingCleanup(10)).isEmpty();
         }
     }
 

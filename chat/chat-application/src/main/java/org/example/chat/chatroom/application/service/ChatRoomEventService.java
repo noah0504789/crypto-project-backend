@@ -43,6 +43,10 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
     private final DlqEventListPublishPort dlqEventListPublishPort;
 
     public void handle(ChatRoomActiveEvent event, String txId) {
+        // 닫힌 방의 늦은 읽음 이벤트는 반영할 곳이 없다. 반영하면 정리가 끝난 방에 멤버십이 다시 생긴다.
+        if (persistence.findById(event.getId()).isEmpty()) {
+            return;
+        }
         persistence.activateMembership(event.getId(), event.getMemberId(), event.getLastMsgSeq());
     }
 

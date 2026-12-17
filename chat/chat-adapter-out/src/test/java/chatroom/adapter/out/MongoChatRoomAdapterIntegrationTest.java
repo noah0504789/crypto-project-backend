@@ -1,5 +1,6 @@
 package chatroom.adapter.out;
 
+import org.example.chat.chatroom.application.service.result.ChatRoomLeaveResult;
 import org.example.chat.chatroom.adapter.out.persistence.*;
 import org.example.common.test.config.TestBootApplication;
 import config.TestMongoConfig;
@@ -156,7 +157,7 @@ class MongoChatRoomAdapterIntegrationTest {
         void findByIdExcludeDeletedRoom() {
             // given
             saveRoom(chatRoom(roomId1, TITLE_1));
-            sut.deleteById(roomId1.toHexString());
+            sut.close(roomId1.toHexString());
 
             // when
             Optional<ChatRoom> result = sut.findById(roomId1.toHexString());
@@ -171,7 +172,7 @@ class MongoChatRoomAdapterIntegrationTest {
             // given
             saveRoom(chatRoom(roomId1, TITLE_1));
             saveRoom(chatRoom(roomId2, TITLE_2));
-            sut.deleteById(roomId2.toHexString());
+            sut.close(roomId2.toHexString());
 
             // when & then
             assertThat(sut.existsByTitle(TITLE_1)).isTrue();
@@ -334,7 +335,7 @@ class MongoChatRoomAdapterIntegrationTest {
         }
 
         @Test
-        @DisplayName("leave는 memberIds에서 제거하고 membership도 삭제한다")
+        @DisplayName("퇴장은 멤버십을 지우고 memberIds 에서 제거하며, 참여자가 남으면 방을 열어 둔다")
         void leave() {
             // given
             saveRoom(chatRoom(roomId1, TITLE_1));
@@ -342,7 +343,8 @@ class MongoChatRoomAdapterIntegrationTest {
             sut.activateMembership(roomId1.toHexString(), MEMBER_ID, READ_SEQ_10);
 
             // when
-            sut.leaveMembership(roomId1.toHexString(), MEMBER_ID);
+            sut.deleteMembership(roomId1.toHexString(), MEMBER_ID);
+            assertThat(sut.leave(roomId1.toHexString(), MEMBER_ID)).get().extracting(ChatRoomLeaveResult::closed).isEqualTo(false);
 
             // then
             ChatRoom found = sut.findById(roomId1.toHexString()).orElseThrow();
@@ -520,7 +522,7 @@ class MongoChatRoomAdapterIntegrationTest {
             saveRoom(chatRoom(roomId1, TITLE_1));
             saveRoom(chatRoom(roomId2, TITLE_2));
             saveRoom(chatRoom(roomId3, TITLE_3));
-            sut.deleteById(roomId3.toHexString());
+            sut.close(roomId3.toHexString());
 
             // when
             List<ChatRoom> result = sut.listRoomsForPopularityRecompute(category);
@@ -537,24 +539,31 @@ class MongoChatRoomAdapterIntegrationTest {
     class DeleteTest {
 
         @Test
-        @DisplayName("deleteById는 채팅방 soft delete, membership 삭제, 메시지 soft delete를 함께 수행한다")
-        void deleteById() {
+        @DisplayName("close 는 방만 닫고 정리 표시를 남기며, 정리 스케줄러의 cleanupClosedRoom 이 메시지·멤버십을 정리하고 표시를 끈다")
+        void closeThenCleanup() {
             // given
             saveRoom(chatRoom(roomId1, TITLE_1));
-
             saveMembership(readMembership(roomId1, MEMBER_ID, READ_SEQ_10));
             MongoChatMessage message = saveMessage(messageId1, roomId1, "삭제될 메시지", latestTime, false);
 
-            // when
-            sut.deleteById(roomId1.toHexString());
+            // when: 방만 닫는다
+            assertThat(sut.close(roomId1.toHexString())).isTrue();
+
+            // then: 방은 바로 조회에서 사라지고, 정리는 아직이다
+            assertThat(sut.findById(roomId1.toHexString())).isEmpty();
+            assertThat(sut.findRoomIdsPendingCleanup(10)).containsExactly(roomId1.toHexString());
+            assertThat(membershipRepository.findById(membershipId(roomId1, MEMBER_ID))).isPresent();
+
+            // when: 정리 스케줄러가 정리한다(두 번 돌아도 결과가 같다)
+            sut.cleanupClosedRoom(roomId1.toHexString());
+            sut.cleanupClosedRoom(roomId1.toHexString());
 
             // then
-            assertThat(sut.findById(roomId1.toHexString())).isEmpty();
-
-            MongoChatRoom deletedRoom = chatRoomRepository.findById(roomId1).orElseThrow();
-            assertThat(deletedRoom.isDeleted()).isTrue();
-            assertThat(deletedRoom.getDeletedAt()).isNotNull();
-
+            MongoChatRoom closedRoom = chatRoomRepository.findById(roomId1).orElseThrow();
+            assertThat(closedRoom.isDeleted()).isTrue();
+            assertThat(closedRoom.getDeletedAt()).isNotNull();
+            assertThat(closedRoom.getCleanupPending()).isNull();
+            assertThat(sut.findRoomIdsPendingCleanup(10)).isEmpty();
             assertThat(membershipRepository.findById(membershipId(roomId1, MEMBER_ID))).isEmpty();
 
             MongoChatMessage deletedMessage = chatMessageRepository.findById(message.getId()).orElseThrow();

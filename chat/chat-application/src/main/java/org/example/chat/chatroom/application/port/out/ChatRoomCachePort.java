@@ -7,7 +7,6 @@ import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalLong;
 import java.util.Set;
 
 public interface ChatRoomCachePort {
@@ -23,8 +22,6 @@ public interface ChatRoomCachePort {
      * Mongo(방 watermark + 읽음 위치)로 계산한 결과를 심는 경로다.
      */
     void rebuildActiveIndex(String memberId, Map<String, Long> roomIdToScore);
-
-    OptionalLong leaveMembership(String id, String memberId);
 
     void deleteRoom(
             String id,
