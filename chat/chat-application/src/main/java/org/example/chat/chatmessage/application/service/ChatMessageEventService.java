@@ -185,7 +185,7 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
 
     @Recover
     public void recover(
-            TemporaryChatPersistenceException e,
+            RuntimeException e,
             ChatMessagePersistEvent event,
             String txId
     ) {
@@ -194,7 +194,7 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
 
     @Recover
     public void recover(
-            TemporaryChatPersistenceException e,
+            RuntimeException e,
             List<ChatMessagePersistEvent> events,
             String txId
     ) {
@@ -227,7 +227,7 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
         try {
             recoverAction.run();
             metrics.recordDlqPublished();
-        } catch (Exception recoverEx) {
+        } catch (RuntimeException recoverEx) {
             metrics.recordDlqPublishFailed();
             log.error(
                     "[recover-fallback] {} failed. txId={}, originalError={}, recoverError={}, details={}",
@@ -238,6 +238,7 @@ public class ChatMessageEventService implements ChatMessageEventHandler {
                     Arrays.toString(details),
                     recoverEx
             );
+            throw recoverEx;
         }
     }
 

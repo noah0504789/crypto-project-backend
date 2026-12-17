@@ -68,7 +68,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
 
     @Recover
     public void recover(
-            TemporaryChatPersistenceException e,
+            RuntimeException e,
             ChatRoomActiveEvent event,
             String txId
     ) {
@@ -103,7 +103,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
 
     @Recover
     public void recover(
-            TemporaryChatCacheException e,
+            RuntimeException e,
             ChatRoomCacheDeleteEvent event,
             String txId
     ) {
@@ -137,7 +137,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
 
     @Recover
     public void recover(
-            TemporaryChatCacheException e,
+            RuntimeException e,
             ChatRoomMemberActivityCacheInvalidateEvent event,
             String txId
     ) {
@@ -172,7 +172,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
 
     @Recover
     public void recover(
-            TemporaryChatCacheException e,
+            RuntimeException e,
             ChatRoomInfoCacheInvalidateEvent event,
             String txId
     ) {
@@ -213,7 +213,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
     ) {
         try {
             recoverAction.run();
-        } catch (Exception recoverEx) {
+        } catch (RuntimeException recoverEx) {
             log.error(
                     "[recover-fallback] {} failed. txId={}, originalError={}, recoverError={}, details={}",
                     context,
@@ -223,6 +223,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
                     Arrays.toString(details),
                     recoverEx
             );
+            throw recoverEx;
         }
     }
 }

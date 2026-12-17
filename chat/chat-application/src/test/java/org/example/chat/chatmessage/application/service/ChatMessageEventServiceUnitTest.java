@@ -294,7 +294,7 @@ class ChatMessageEventServiceUnitTest {
         }
 
         @Test
-        @DisplayName("DLQ 발행도 실패하면 예외를 삼키고 publish_failed 전이를 기록한다")
+        @DisplayName("DLQ 발행 실패를 기록하고 소비자에게 예외를 전파한다")
         void recover_shouldRecordPublishFailed_whenDlqPublishFails() {
             // given
             ChatMessagePersistEvent event = persistEvent();
@@ -305,7 +305,8 @@ class ChatMessageEventServiceUnitTest {
                     .publish(any(ChatMessageDlqEventList.class));
 
             // when
-            sut.recover(exception, event, txId);
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> sut.recover(exception, event, txId))
+                    .hasMessage("dlq publish failed");
 
             // then
             then(metrics).should().recordDlqPublishFailed();

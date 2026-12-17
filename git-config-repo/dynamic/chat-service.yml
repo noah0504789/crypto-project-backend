@@ -70,21 +70,25 @@ spring:
         bindings:
           chatRoomEventConsumer-in-0:
             consumer:
+              common-error-handler-bean-name: chatConsumerErrorHandler
               reset-offsets: false
               start-offset: latest
               ack-mode: record
           chatMessageEventConsumer-in-0:
             consumer:
+              common-error-handler-bean-name: chatConsumerErrorHandler
               reset-offsets: false
               start-offset: latest
               ack-mode: batch
           chatRoomDlqEventConsumer-in-0:
             consumer:
+              common-error-handler-bean-name: chatConsumerErrorHandler
               reset-offsets: false
               start-offset: latest
               ack-mode: record
           chatMessageDlqEventConsumer-in-0:
             consumer:
+              common-error-handler-bean-name: chatConsumerErrorHandler
               reset-offsets: false
               start-offset: latest
               ack-mode: record
