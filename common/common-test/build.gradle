@@ -10,5 +10,5 @@ dependencies {
     api(libs.testcontainers.mongodb)
     api(libs.testcontainers.mysql)
 
-    implementation project(':common:common-outbox-core')
+    compileOnly project(':common:common-outbox-core')
 }

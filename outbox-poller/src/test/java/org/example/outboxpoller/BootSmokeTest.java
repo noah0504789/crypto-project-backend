@@ -1,12 +1,21 @@
 package org.example.outboxpoller;
 
+import org.bson.Document;
+import com.mongodb.client.MongoCollection;
+import com.mongodb.client.MongoClient;
 import org.example.common.outbox.adapter.out.JpaOutbox;
 import org.example.common.outbox.adapter.out.JpaOutboxRepository;
-import org.example.common.outbox.adapter.out.OutboxService;
+import org.example.common.outbox.application.port.in.OutboxRelayUseCase;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
 import org.example.common.outbox.domain.OutboxStatus;
 import org.example.common.test.testcontainer.KafkaTestContainer;
+import org.example.common.test.testcontainer.MongoDBTestContainer;
+import org.example.common.outbox.adapter.out.mongo.MongoOutbox;
+import org.example.common.dlq.adapter.out.mongo.MongoDlq;
+import org.example.common.dlq.domain.DlqStatus;
+import com.mongodb.client.MongoClients;
+import static com.mongodb.client.model.Filters.eq;
 import org.example.common.test.testcontainer.ReadWriteMysqlTestContainerInitializer;
 import org.example.outboxpoller.outbox.OutboxEventScheduler;
 import org.example.outboxpoller.outbox.OutboxPollerProperties;
@@ -54,7 +63,9 @@ import static org.mockito.Mockito.mock;
         "spring.sql.init.mode=never",
         "spring.jpa.hibernate.ddl-auto=create-drop",
         "poller.outbox.general.enabled=false",
-        "poller.outbox.broadcast.enabled=false",
+        "poller.outbox.broadcast.enabled=true",
+        "poller.dlq.enabled=true",
+        "poller.dlq.fixed-delay-ms=300",
         "poller.outbox-failed.fixed-delay-ms=100",
         "spring.cloud.stream.kafka.binder.producer-properties[request.timeout.ms]=1500",
         "spring.cloud.stream.kafka.binder.producer-properties[delivery.timeout.ms]=6000"
@@ -67,11 +78,14 @@ class BootSmokeTest {
     @Container
     private static final KafkaTestContainer KAFKA = new KafkaTestContainer();
 
+    @Container
+    private static final MongoDBTestContainer MONGO = new MongoDBTestContainer();
+
     @Autowired
     private TestRestTemplate restTemplate;
 
     @Autowired
-    private OutboxService outboxService;
+    private OutboxRelayUseCase outboxService;
 
     @Autowired
     private JpaOutboxRepository repository;
@@ -85,7 +99,37 @@ class BootSmokeTest {
     @DynamicPropertySource
     static void kafkaProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.cloud.stream.kafka.binder.brokers", KAFKA::getBootstrapServers);
+        registry.add("spring.data.mongodb.uri", () -> MONGO.getReplicaSetUrl("admin"));
         registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+    }
+
+    @Test
+    @DisplayName("MongoDB 방송과 DLQ가 실제 Kafka에 전달된 뒤 발행 완료된다")
+    void relaysMongoEventsAndDeadLetters() {
+        String topic = "outbox-mongo-test";
+        try (MongoClient client = MongoClients.create(MONGO.getReplicaSetUrl("chat"));
+             KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()),
+                     new StringDeserializer(), new StringDeserializer())) {
+            MongoCollection<Document> rows = client.getDatabase("chat").getCollection("outbox");
+            rows.withDocumentClass(MongoOutbox.class).insertOne(new MongoOutbox("broadcast", "tx", "broadcast.v1",
+                    "id", new MongoOutbox.Stream(topic, "room"), 1L, OutboxDispatchType.BROADCAST,
+                    "{}", Instant.now(), Instant.EPOCH, 0, true, OutboxStatus.PENDING, null, null));
+            rows.withDocumentClass(MongoDlq.class).insertOne(new MongoDlq("retry", "tx", "retry.v1", "room",
+                    topic, OutboxDomainType.CHAT, "id", "error", "{}", Instant.now(), Instant.EPOCH,
+                    "DLQ", DlqStatus.PENDING, null));
+            await().atMost(Duration.ofSeconds(30)).untilAsserted(() ->
+                    assertThat(rows.countDocuments(eq("status", "PUBLISHED"))).isEqualTo(2));
+            List<TopicPartition> partitions = consumer.partitionsFor(topic).stream()
+                    .map(partition -> new TopicPartition(topic, partition.partition())).toList();
+            consumer.assign(partitions);
+            consumer.seekToBeginning(partitions);
+            List<String> types = new ArrayList<>();
+            await().atMost(Duration.ofSeconds(10)).untilAsserted(() -> {
+                consumer.poll(Duration.ofMillis(250)).forEach(record -> types.add(
+                        new String(record.headers().lastHeader("__TypeId__").value(), StandardCharsets.UTF_8)));
+                assertThat(types).contains("broadcast.v1", "retry.v1");
+            });
+        }
     }
 
     @Test
@@ -132,7 +176,7 @@ class BootSmokeTest {
     @Test
     @DisplayName("GENERAL이 ACK를 기다리는 동안 BROADCAST 폴링을 시작한다")
     void scheduling_canRunBroadcastWhileGeneralWaitsForAck() throws Exception {
-        OutboxService blockedOutboxService = mock(OutboxService.class);
+        OutboxRelayUseCase blockedOutboxService = mock(OutboxRelayUseCase.class);
         OutboxPollerProperties.Item policy = new OutboxPollerProperties.Item(true, 300, 1000, 21, 30_000L);
         OutboxEventScheduler poller = new OutboxEventScheduler(
                 blockedOutboxService, new OutboxPollerProperties(policy, policy)

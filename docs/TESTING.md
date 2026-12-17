@@ -17,7 +17,7 @@
 
 핵심 구분:
 - **통합/E2E는 `@SpringBootTest(classes = {...})`로 필요한 빈만 올린다** — 전체 컴포넌트 스캔/자동설정을 타지 않으므로 빠르지만, 자동설정·컴포넌트 스캔·`@Conditional`·빈 와이어링 오류는 **잡지 못한다**.
-- **부팅 스모크만 진짜 `Main`을 올린다** — 그래서 위 오류(예: DB 없는 서비스의 `DataSourceAutoConfiguration`, 스캔된 `OutboxService`/`DlqService`/`SnowflakeIdProvider`)를 CI가 잡는 유일한 층이다.
+- **부팅 스모크만 진짜 `Main`을 올린다** — 그래서 위 오류(예: DB 없는 서비스의 `DataSourceAutoConfiguration`, 스캔된 `JpaOutboxAdapter`/`JpaDlqAdapter`/`SnowflakeIdProvider`)를 CI가 잡는 유일한 층이다.
 - `@Validated @ConfigurationProperties` 바인딩과 필수 `${key}` placeholder 해석도 ApplicationContext 기동 시 수행된다. 제약 위반은 ApplicationContext 생성을 중단하므로 설정 누락·오타를 fail-fast로 검출한다. 컴파일·단위 테스트 성공만으로 설정 키 존재를 확인할 수 없으므로, 설정 변경은 관련 서비스의 부팅 스모크까지 통과해야 완료다.
 
 ## 2. 작성 스타일 (공통)

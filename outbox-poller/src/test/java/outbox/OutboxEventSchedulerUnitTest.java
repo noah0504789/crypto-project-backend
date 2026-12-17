@@ -3,7 +3,7 @@ package outbox;
 import org.example.outboxpoller.outbox.OutboxPollerProperties;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.outboxpoller.outbox.OutboxEventScheduler;
-import org.example.common.outbox.adapter.out.OutboxService;
+import org.example.common.outbox.application.port.in.OutboxRelayUseCase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +23,7 @@ import static org.mockito.Mockito.verify;
 class OutboxEventSchedulerUnitTest {
 
     @Mock
-    private OutboxService outboxPollerService;
+    private OutboxRelayUseCase outboxPollerService;
 
     private OutboxEventScheduler sut;
 
@@ -99,6 +99,7 @@ class OutboxEventSchedulerUnitTest {
         // then
         verify(outboxPollerService, never()).publishPending(any(), anyInt(), anyInt(), any());
     }
+
 
     private OutboxPollerProperties properties(boolean generalEnabled, boolean broadcastEnabled) {
         return new OutboxPollerProperties(

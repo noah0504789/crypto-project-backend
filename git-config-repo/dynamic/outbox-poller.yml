@@ -15,6 +15,7 @@ spring:
   task:
     scheduling:
       pool:
+        # 일반·방송·DLQ·실패 복구 4개 작업이 서로 기다리지 않게 한다. 저장소(MySQL·MongoDB)는 한 작업 안에서 차례로 돈다.
         size: 4
   sql:
     init:
@@ -71,3 +72,13 @@ mysql:
   username: ${mysql.event.username}
   password: ${mysql.event.password}
   db: ${mysql.event.db}
+
+# 서비스별 MongoDB Outbox. 연결은 mysql 과 같이 infrastructure/mongo.yml 과 Vault 키로 만든다(폴러 전용 계정, authSource=admin).
+# 한 연결로 databases 의 각 DB 를 읽는다.
+mongo:
+  user: ${mongo.outbox-poller.username}
+  pass: ${mongo.outbox-poller.password}
+  db: admin
+  authSource: admin
+  databases:
+    chat: chat

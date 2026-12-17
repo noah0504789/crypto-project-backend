@@ -85,7 +85,7 @@ class KafkaEventPublisherUnitTest {
     }
 
     @Test
-    @DisplayName("DlqMessage를 publish하면 destination으로 payload와 headers를 담은 메시지를 전송한다")
+    @DisplayName("DlqMessage를 publish하면 destination으로 payload와 headers를 담은 메시지를 보내고 ACK 를 돌려준다")
     void publishDlq_sendsMessage() {
         // given
         DlqMessage dlq = mock(DlqMessage.class);
@@ -97,17 +97,19 @@ class KafkaEventPublisherUnitTest {
         when(dlq.transactionId()).thenReturn("tx-2");
         when(dlq.eventType()).thenReturn("ChatMessageFailedEvent");
 
-        when(streamBridge.send(eq("chat-dlq-out-0"), any(Message.class)))
-                .thenReturn(true);
+        CompletableFuture<Void> ack = new CompletableFuture<>();
+        when(acknowledgements.send(eq(streamBridge), eq("chat-dlq-out-0"), any(Message.class)))
+                .thenReturn(ack);
 
         ArgumentCaptor<Message<String>> messageCaptor =
                 ArgumentCaptor.forClass(Message.class);
 
         // when
-        sut.publish(dlq);
+        CompletionStage<Void> published = sut.publish(dlq);
 
         // then
-        verify(streamBridge).send(eq("chat-dlq-out-0"), messageCaptor.capture());
+        assertThat(published).isSameAs(ack);
+        verify(acknowledgements).send(eq(streamBridge), eq("chat-dlq-out-0"), messageCaptor.capture());
 
         Message<String> message = messageCaptor.getValue();
 
@@ -122,6 +124,7 @@ class KafkaEventPublisherUnitTest {
     @DisplayName("DlqMessage publish 실패 시 예외가 발생한다")
     void publishDlq_throwsExceptionWhenSendFails() {
         // given
+        KafkaEventPublisher publisher = new KafkaEventPublisher(streamBridge, new KafkaOutboxAcknowledgements());
         DlqMessage dlq = mock(DlqMessage.class);
 
         when(dlq.destination()).thenReturn("chat-dlq-out-0");
@@ -135,9 +138,9 @@ class KafkaEventPublisherUnitTest {
                 .thenReturn(false);
 
         // when & then
-        assertThatThrownBy(() -> sut.publish(dlq))
+        assertThatThrownBy(() -> publisher.publish(dlq))
                 .isInstanceOf(OutboxPollerInfrastructureException.class)
-                .hasMessageContaining("dlq publish failed")
+                .hasMessageContaining("publish failed")
                 .hasMessageContaining("destination=chat-dlq-out-0");
 
         verify(streamBridge).send(eq("chat-dlq-out-0"), any(Message.class));

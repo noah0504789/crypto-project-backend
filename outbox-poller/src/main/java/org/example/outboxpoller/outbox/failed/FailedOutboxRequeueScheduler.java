@@ -2,7 +2,7 @@ package org.example.outboxpoller.outbox.failed;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.example.common.outbox.adapter.out.OutboxService;
+import org.example.common.outbox.application.port.in.OutboxRelayUseCase;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -11,7 +11,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class FailedOutboxRequeueScheduler {
 
-    private final OutboxService outboxService;
+    private final OutboxRelayUseCase outboxRelay;
     private final FailedOutboxPollerState state;
     private final FailedOutboxPollerProperties properties;
 
@@ -21,9 +21,10 @@ public class FailedOutboxRequeueScheduler {
             return;
         }
 
-        int count = outboxService.requeueFailed(properties.batchSize());
+        int count = outboxRelay.requeueFailed(properties.batchSize());
         if (count > 0) {
             log.info("[outbox-failed] requeued count={}", count);
         }
     }
+
 }
