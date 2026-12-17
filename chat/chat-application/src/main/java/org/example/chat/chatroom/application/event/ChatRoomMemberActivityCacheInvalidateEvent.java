@@ -13,13 +13,13 @@ import org.example.common.outbox.domain.event.AbstractOutboxEvent;
 
 @ToString
 @Getter
-public class ChatRoomCacheActivityInvalidateEvent extends AbstractOutboxEvent implements HandleableEvent<ChatRoomEventHandler> {
+public class ChatRoomMemberActivityCacheInvalidateEvent extends AbstractOutboxEvent implements HandleableEvent<ChatRoomEventHandler> {
 
     private final String id;
     private final String memberId;
 
     @JsonCreator
-    public ChatRoomCacheActivityInvalidateEvent(
+    public ChatRoomMemberActivityCacheInvalidateEvent(
             @JsonProperty("id") String id,
             @JsonProperty("memberId") String memberId) {
         super(KafkaTopic.CHAT_ROOM.getTopicName(), id, id);
@@ -34,7 +34,7 @@ public class ChatRoomCacheActivityInvalidateEvent extends AbstractOutboxEvent im
 
     @Override
     public String getMessageType() {
-        return KafkaMessageType.CHAT_ROOM_CACHE_ACTIVITY_INVALIDATE.getValue();
+        return KafkaMessageType.CHAT_ROOM_MEMBER_ACTIVITY_CACHE_INVALIDATE.getValue();
     }
 
     @Override

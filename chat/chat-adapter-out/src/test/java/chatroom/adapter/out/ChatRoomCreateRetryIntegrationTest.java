@@ -1,5 +1,6 @@
 package chatroom.adapter.out;
 
+import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import config.TestMongoConfig;
@@ -225,7 +226,8 @@ class ChatRoomCreateRetryIntegrationTest {
                     idGenerator,
                     mock(OutboxEventListPublishPort.class),
                     clock,
-                    new TransactionTemplate(mock(PlatformTransactionManager.class))
+                    new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                mock(PopularChatRoomRefreshUseCase.class)
             );
         }
     }

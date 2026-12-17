@@ -10,7 +10,6 @@ public enum RedisKey {
 
     CHAT_ROOM_INFO("{chat}:room:%s", 1),
     CHAT_ROOM_LAST_READ_SEQ("{chat}:room:%s:last_read", 1),
-    CHAT_ROOM_TITLE_UNIQUE_INDEX("{chat}:room:title:idx", 0),
     CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX("{chat}:popular-room:%s", 1),
     CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX("{chat}:active-room:%s", 1),
     CHAT_ROOM_ACTIVITY_RECENT_INDEX("{chat}:room:activity:recent", 0),

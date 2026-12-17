@@ -1,5 +1,7 @@
 package org.example.chat.chatroom.application.service;
 
+import org.example.chat.chatroom.application.properties.PopularChatRoomProperties;
+import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.example.chat.chatroom.application.service.query.ListMyChatRoomsQuery;
 import org.example.chat.chatroom.application.service.query.ListPopularChatRoomsQuery;
 import org.example.chat.chatroom.application.service.result.ChatRoomCacheLookupResult;
@@ -45,12 +47,16 @@ class ChatRoomQueryRepairServiceUnitTest {
     @Mock
     private CacheRepairPort cacheRepair;
 
+    @Mock
+    private PopularChatRoomRefreshUseCase popularChatRoomRefresh;
+
     private ChatRoomQueryRepairService sut;
 
 
     @BeforeEach
     void setUp() {
-        sut = new ChatRoomQueryRepairService(cache, persistence, MY_CHAT_ROOM_PROPERTIES, cacheRepair);
+        sut = new ChatRoomQueryRepairService(cache, persistence, MY_CHAT_ROOM_PROPERTIES, cacheRepair,
+                popularChatRoomRefresh, new PopularChatRoomProperties(100));
     }
 
     @Mock
@@ -276,26 +282,44 @@ class ChatRoomQueryRepairServiceUnitTest {
         }
 
         @Test
-        @DisplayName("인덱스가 없으면 영속 저장소에서 인기 채팅방 목록을 조회하고 popularity score로 warm-up 한다")
-        void should_load_popular_rooms_from_persistence_and_warm_up_when_index_missing() {
+        @DisplayName("인덱스가 없으면 상위 N개로 인기방 목록을 통째로 다시 만들고, 이번 페이지만 warm-up 해 돌려준다")
+        void should_rebuild_popular_index_and_return_page_when_index_missing() {
             // given
             givenLockExecutorRunsSupplier();
 
-            List<ChatRoom> stored = List.of(room, room2);
-
-            when(cache.listPopularRooms(ChatRoomCategory.FREE, 10))
+            when(cache.listPopularRooms(ChatRoomCategory.FREE, 1))
                     .thenReturn(noIndex());
-            when(persistence.listPopularRooms(ChatRoomCategory.FREE, 10))
-                    .thenReturn(stored);
+            when(popularChatRoomRefresh.rebuildIndex(ChatRoomCategory.FREE))
+                    .thenReturn(List.of(room, room2));
 
             // when
-            List<ChatRoom> result = sut.repairPopularRooms(ChatRoomCategory.FREE, 10);
+            List<ChatRoom> result = sut.repairPopularRooms(ChatRoomCategory.FREE, 1);
 
             // then
-            assertThat(result).containsExactly(room, room2);
+            assertThat(result).containsExactly(room);
 
-            verify(persistence, times(1)).listPopularRooms(ChatRoomCategory.FREE, 10);
-            verify(cache, times(1)).warmUpList(eq(stored));
+            verify(popularChatRoomRefresh, times(1)).rebuildIndex(ChatRoomCategory.FREE);
+            verify(persistence, never()).listPopularRooms(any(), anyInt());
+            verify(cache, times(1)).warmUpList(eq(List.of(room)));
+        }
+
+        @Test
+        @DisplayName("요청 크기가 목록 상한보다 크면 목록을 만들지 않고 영속 저장소에서 바로 읽는다")
+        void should_load_directly_when_limit_exceeds_index_size() {
+            // given
+            givenLockExecutorRunsSupplier();
+
+            when(cache.listPopularRooms(ChatRoomCategory.FREE, 101))
+                    .thenReturn(noIndex());
+            when(persistence.listPopularRooms(ChatRoomCategory.FREE, 101))
+                    .thenReturn(List.of(room));
+
+            // when
+            List<ChatRoom> result = sut.repairPopularRooms(ChatRoomCategory.FREE, 101);
+
+            // then
+            assertThat(result).containsExactly(room);
+            verify(popularChatRoomRefresh, never()).rebuildIndex(any());
         }
 
         @Test
@@ -339,7 +363,7 @@ class ChatRoomQueryRepairServiceUnitTest {
 
             when(cache.listPopularRooms(ChatRoomCategory.FREE, 10))
                     .thenReturn(noIndex());
-            when(persistence.listPopularRooms(ChatRoomCategory.FREE, 10))
+            when(popularChatRoomRefresh.rebuildIndex(ChatRoomCategory.FREE))
                     .thenReturn(List.of());
 
             // when
@@ -361,7 +385,7 @@ class ChatRoomQueryRepairServiceUnitTest {
 
             when(cache.listPopularRooms(ChatRoomCategory.FREE, 10))
                     .thenReturn(noIndex());
-            when(persistence.listPopularRooms(ChatRoomCategory.FREE, 10))
+            when(popularChatRoomRefresh.rebuildIndex(ChatRoomCategory.FREE))
                     .thenReturn(stored);
             doThrow(new RuntimeException("redis failed"))
                     .when(cache)
@@ -504,7 +528,9 @@ class ChatRoomQueryRepairServiceUnitTest {
                     cache,
                     persistence,
                     new MyChatRoomProperties(1),
-                    cacheRepair
+                    cacheRepair,
+                    popularChatRoomRefresh,
+                    new PopularChatRoomProperties(100)
             );
             givenLockExecutorRunsSupplier();
             when(room2.lastMsgCreatedAtMs()).thenReturn(2_000L);

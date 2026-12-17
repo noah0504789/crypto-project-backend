@@ -569,14 +569,6 @@ if (willExceedLatencyBudget()) {
 
 ---
 
-#### 5.15 chat 방 캐시를 "최신이거나 없거나"로 — 갱신 대신 삭제, 보정은 invalidate 재시도
-방 명령(`ChatRoomCommandService`)은 Mongo 커밋 뒤 Redis 를 **갱신**하고, 실패하면 "다시 채워라" 보정 이벤트(`ChatRoomCacheSaveEvent`·`ChatRoomCacheUpdateEvent`)를 Outbox 로 보낸다. 보정이 처리될 때까지 캐시에는 **실패 전 값이 남아 조회에 오래된 데이터를 준다.** Redis 는 AOF(`appendonly yes`) + 클러스터라 재시작·장애 조치 뒤에도 옛 값이 살아남고(`crypto-project-infra/infra/redis/71xx.conf`), 일시적 쓰기 실패만으로도 같은 상태가 된다.
-- 방향: 커밋 뒤 캐시 키를 **삭제**하고 다음 조회의 miss repair(`ChatRoomQueryRepairService`)로 채운다. 삭제 실패는 invalidate 이벤트(`ChatRoomCacheInfoInvalidateEvent` 계열)를 Outbox 로 재시도한다. 남는 경우는 TTL 로 상한을 둔다. `leave` 는 이미 실패 시 `invalidateRoomInfo` 를 부른다.
-- 범위: 방 정보·카테고리/인기 목록·멤버십·활동 정렬 캐시가 얽혀 있어 키별로 삭제 가능 여부를 먼저 정한다. Redis 복구 뒤 invalidate 처리 전 짧은 구간까지 없애려면 캐시 값 버전 비교가 따로 필요하다.
-`[출처: PR #359 리뷰 대화, 2026-12-17]`
-
----
-
 ## 6. 테스트 공백
 
 ### spring-cloud-api-gateway

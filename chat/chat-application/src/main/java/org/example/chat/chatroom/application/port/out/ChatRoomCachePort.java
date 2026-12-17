@@ -12,8 +12,6 @@ import java.util.Set;
 
 public interface ChatRoomCachePort {
 
-    void save(ChatRoom room);
-
     void warmUp(ChatRoom room);
 
     void warmUpList(List<ChatRoom> rooms);
@@ -25,14 +23,6 @@ public interface ChatRoomCachePort {
      * Mongo(방 watermark + 읽음 위치)로 계산한 결과를 심는 경로다.
      */
     void rebuildActiveIndex(String memberId, Map<String, Long> roomIdToScore);
-
-    void updateRoom(
-            String id,
-            Map<String, Object> updates,
-            String oldTitle
-    );
-
-    void joinMembership(String id, String memberId);
 
     OptionalLong leaveMembership(String id, String memberId);
 
@@ -46,8 +36,6 @@ public interface ChatRoomCachePort {
     Optional<Long> getLastReadSeq(String roomId, String memberId);
 
     Optional<ChatRoom> findById(String id);
-
-    Optional<Boolean> existsByTitle(String title);
 
     ChatRoomCacheLookupResult listPopularRooms(ChatRoomCategory category, int limit);
 
@@ -79,9 +67,16 @@ public interface ChatRoomCachePort {
             Long score
     );
 
-    void recoverRoomUpdate(ChatRoom chatRoom, String oldTitle);
-
     void invalidateMembershipActivity(String id, String memberId);
 
     void invalidateRoomInfo(String id);
+
+    /** 방 정보를 지우고(다음 조회가 MongoDB 로 다시 채운다) removeFromCategories 의 인기방 목록에서 방을 뺀다. */
+    void invalidateRoom(String id, Set<ChatRoomCategory> removeFromCategories);
+
+    /**
+     * 인기방 목록이 있으면 방을 넣고 true. 목록이 없으면 넣지 않고 false — 없는 목록에 방 하나만 넣으면 빠진 방이 있는 목록이 되므로,
+     * 호출자는 {@code PopularChatRoomRefreshUseCase.rebuildIndex} 로 목록을 통째로 만든다.
+     */
+    boolean addToPopularIndex(String id, ChatRoomCategory category, double popularity);
 }

@@ -102,31 +102,24 @@ class SpringOutboxEventListPublishAdapterUnitTest {
         }
 
         @Test
-        @DisplayName("발행 중 일시적 DataAccessException이 발생하면 TemporaryOutboxPersistenceException으로 변환한다")
-        void publishThrowsTemporaryOutboxPersistenceExceptionWhenTemporaryFailureOccurs() {
+        @DisplayName("저장 어댑터가 일시 장애로 번역한 TemporaryOutboxPersistenceException은 감싸지 않고 그대로 전파한다")
+        void publishPropagatesTemporaryOutboxPersistenceException() {
             // given
             AbstractOutboxEventList eventList = mock(AbstractOutboxEventList.class);
             OutboxEnvelope<?> event = mock(OutboxEnvelope.class);
 
-            RuntimeException exception =
-                    new TransientDataAccessResourceException("temporary outbox failure");
+            TemporaryOutboxPersistenceException exception = new TemporaryOutboxPersistenceException(
+                    "temporary outbox failure", new TransientDataAccessResourceException("write conflict"));
 
             when(eventList.getEventList())
                     .thenReturn(List.of(event));
-            when(eventList.getTxId())
-                    .thenReturn("tx-1");
             doThrow(exception)
                     .when(publisher)
                     .publishEvent(eventList);
 
             // when & then
             assertThatThrownBy(() -> sut.publish(eventList))
-                    .isInstanceOf(TemporaryOutboxPersistenceException.class)
-                    .hasMessageContaining("failed to publish outbox event list")
-                    .hasMessageContaining("txId=tx-1")
-                    .hasCause(exception);
-
-            verify(eventList).getTxId();
+                    .isSameAs(exception);
 
             verify(publisher).publishEvent(eventList);
         }

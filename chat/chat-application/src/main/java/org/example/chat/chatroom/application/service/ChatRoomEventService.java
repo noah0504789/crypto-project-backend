@@ -1,16 +1,15 @@
 package org.example.chat.chatroom.application.service;
 
+import org.example.chat.chatroom.application.event.dlq.ChatRoomInfoCacheInvalidateDlqEvent;
+import org.example.chat.chatroom.application.event.ChatRoomInfoCacheInvalidateEvent;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatroom.application.event.dlq.*;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
 import org.example.chat.chatroom.application.event.ChatRoomActiveEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheActivityInvalidateEvent;
+import org.example.chat.chatroom.application.event.ChatRoomMemberActivityCacheInvalidateEvent;
 import org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheInfoInvalidateEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheSaveEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheUpdateEvent;
 import org.example.chat.chatroom.application.port.in.ChatRoomEventHandler;
 import org.example.chat.chatroom.domain.model.ChatRoomCategory;
 import org.example.chat.exception.TemporaryChatCacheException;
@@ -20,7 +19,6 @@ import org.springframework.retry.annotation.Backoff;
 import org.springframework.retry.annotation.Recover;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Arrays;
 import java.util.Set;
@@ -48,29 +46,6 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
         persistence.activateMembership(event.getId(), event.getMemberId(), event.getLastMsgSeq());
     }
 
-    @Transactional(
-            transactionManager = "chatMongoTransactionManager",
-            readOnly = true
-    )
-    public void handle(ChatRoomCacheSaveEvent event, String txId) {
-        String id = event.getId();
-
-        persistence.findByIdWithLatestMessage(id)
-                .ifPresent(cache::warmUp);
-    }
-
-    @Transactional(
-            transactionManager = "chatMongoTransactionManager",
-            readOnly = true
-    )
-    public void handle(ChatRoomCacheUpdateEvent event, String txId) {
-        String id = event.getId();
-        String oldTitle = event.getOldTitle();
-
-        persistence.findByIdWithLatestMessage(id)
-                .ifPresent(chatRoom -> cache.recoverRoomUpdate(chatRoom, oldTitle));
-    }
-
     public void handle(ChatRoomCacheDeleteEvent event, String txId) {
         cache.deleteRoom(
                 event.getId(),
@@ -80,15 +55,15 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
         );
     }
 
-    public void handle(ChatRoomCacheActivityInvalidateEvent event, String txId) {
+    public void handle(ChatRoomMemberActivityCacheInvalidateEvent event, String txId) {
         cache.invalidateMembershipActivity(
                 event.getId(),
                 event.getMemberId()
         );
     }
 
-    public void handle(ChatRoomCacheInfoInvalidateEvent event, String txId) {
-        cache.invalidateRoomInfo(event.getId());
+    public void handle(ChatRoomInfoCacheInvalidateEvent event, String txId) {
+        cache.invalidateRoom(event.getId(), event.getCategories());
     }
 
     @Recover
@@ -129,64 +104,6 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
     @Recover
     public void recover(
             TemporaryChatCacheException e,
-            ChatRoomCacheSaveEvent event,
-            String txId
-    ) {
-        String id = event.getId();
-        String errorMessage = e.getMessage();
-
-        log.error(
-                "[dlq] chatroom cache save retry exhausted. roomId={}, txId={}",
-                id,
-                txId,
-                errorMessage,
-                e
-        );
-
-        runRecover(
-                "chatroom cache save recover",
-                txId,
-                e,
-                () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomCacheSaveDlqEvent(id, errorMessage))
-                ),
-                id
-        );
-    }
-
-    @Recover
-    public void recover(
-            TemporaryChatCacheException e,
-            ChatRoomCacheUpdateEvent event,
-            String txId
-    ) {
-        String id = event.getId();
-        String oldTitle = event.getOldTitle();
-        String errorMessage = e.getMessage();
-
-        log.error(
-                "[dlq] chatroom cache update retry exhausted. roomId={}, txId={}",
-                id,
-                txId,
-                errorMessage,
-                e
-        );
-
-        runRecover(
-                "chatroom cache update recover",
-                txId,
-                e,
-                () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomCacheUpdateDlqEvent(id, oldTitle, errorMessage))
-                ),
-                id,
-                oldTitle
-        );
-    }
-
-    @Recover
-    public void recover(
-            TemporaryChatCacheException e,
             ChatRoomCacheDeleteEvent event,
             String txId
     ) {
@@ -221,7 +138,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
     @Recover
     public void recover(
             TemporaryChatCacheException e,
-            ChatRoomCacheActivityInvalidateEvent event,
+            ChatRoomMemberActivityCacheInvalidateEvent event,
             String txId
     ) {
         String id = event.getId();
@@ -242,7 +159,7 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
                 txId,
                 e,
                 () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomCacheActivityInvalidateDlqEvent(
+                        ChatRoomDlqEventList.of(new ChatRoomMemberActivityCacheInvalidateDlqEvent(
                                 id,
                                 memberId,
                                 errorMessage
@@ -256,14 +173,15 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
     @Recover
     public void recover(
             TemporaryChatCacheException e,
-            ChatRoomCacheInfoInvalidateEvent event,
+            ChatRoomInfoCacheInvalidateEvent event,
             String txId
     ) {
         String id = event.getId();
+        Set<ChatRoomCategory> categories = event.getCategories();
         String errorMessage = e.getMessage();
 
         log.error(
-                "[dlq] chatroom cache invalidate info retry exhausted. roomId={}, txId={}",
+                "[dlq] chatroom cache invalidate retry exhausted. roomId={}, txId={}",
                 id,
                 txId,
                 errorMessage,
@@ -271,13 +189,14 @@ public class ChatRoomEventService implements ChatRoomEventHandler {
         );
 
         runRecover(
-                "chatroom cache invalidate info recover",
+                "chatroom cache invalidate recover",
                 txId,
                 e,
                 () -> publishDlqEvent(
-                        ChatRoomDlqEventList.of(new ChatRoomCacheInfoInvalidateDlqEvent(id, errorMessage))
+                        ChatRoomDlqEventList.of(new ChatRoomInfoCacheInvalidateDlqEvent(id, categories, errorMessage))
                 ),
-                id
+                id,
+                categories
         );
     }
 

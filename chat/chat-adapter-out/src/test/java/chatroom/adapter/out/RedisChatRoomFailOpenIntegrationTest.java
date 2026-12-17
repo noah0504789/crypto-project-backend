@@ -1,5 +1,7 @@
 package chatroom.adapter.out;
 
+import org.example.chat.chatroom.application.service.PopularChatRoomRefreshService;
+import org.example.chat.chatroom.application.properties.PopularChatRoomProperties;
 import config.TestRedisConfig;
 import org.example.chat.cache.application.port.out.CacheRepairPort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
@@ -127,22 +129,28 @@ class RedisChatRoomFailOpenIntegrationTest {
         replaceWithString(CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(CATEGORY.name()));
         ChatRoom room = ChatRoom.create(FIRST_ROOM, "host", "방", "설명", CATEGORY, CREATED_AT);
         ChatRoomPersistencePort persistence = mock(ChatRoomPersistencePort.class);
-        when(persistence.listPopularRooms(CATEGORY, 10)).thenReturn(List.of(room));
+        when(persistence.listPopularRooms(CATEGORY, 100)).thenReturn(List.of(room));
         CacheRepairPort cacheRepair = mock(CacheRepairPort.class);
         when(cacheRepair.repair(anyString(), any()))
                 .thenAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get());
         ChatRoomQueryRepairService repair = new ChatRoomQueryRepairService(
-                adapter, persistence, mock(MyChatRoomProperties.class), cacheRepair);
+                adapter, persistence, mock(MyChatRoomProperties.class), cacheRepair,
+                new PopularChatRoomRefreshService(new PopularChatRoomProperties(100), persistence, adapter),
+                new PopularChatRoomProperties(100));
         ChatRoomQueryService query = new ChatRoomQueryService(adapter, persistence, repair);
 
         assertThat(query.listPopularRooms(ListPopularChatRoomsQuery.firstPage(CATEGORY, 10)))
                 .containsExactly(room);
-        verify(persistence).listPopularRooms(CATEGORY, 10);
+        verify(persistence).listPopularRooms(CATEGORY, 100);
+        // 잘못된 타입으로 깨진 목록을 MongoDB 기준으로 다시 만들어, 다음 조회는 캐시에서 읽는다.
+        assertThat(adapter.listPopularRooms(CATEGORY, 10).orderedIds()).containsExactly(FIRST_ROOM);
     }
 
     private void saveRoom(String id) {
         ChatRoom room = ChatRoom.create(id, "host-" + id, "방 " + id, "설명", CATEGORY, CREATED_AT);
-        adapter.save(room);
+        // warmUp 은 없는 인기방 목록을 만들지 않으므로 목록에 직접 넣는다.
+        redis.opsForZSet().add(CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(CATEGORY.name()), id, room.popularity());
+        adapter.warmUp(room);
     }
 
     private void replaceWithString(String key) {

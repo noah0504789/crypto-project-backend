@@ -124,11 +124,12 @@ class BootSmokeTest {
     @Test
     @DisplayName("방 생성 커밋 뒤 캐시 장애 보정과 읽음 위치도 Mongo Outbox에 기록한다")
     void writesRoomEventsAfterCommit() {
-        doThrow(new IllegalStateException("redis unavailable")).when(roomCache).save(any());
+        // 생성 직후 한 번만 실패시킨다. 뒤이은 activity 의 캐시 반영까지 실패하면 보정 이벤트가 하나 더 쌓인다.
+        doThrow(new IllegalStateException("redis unavailable")).doNothing().when(roomCache).updateLastReadSeq(any(), any(), any());
         roomCommands.create(new ChatRoomCreateCommand(
                 writer, room, "description", ChatRoomCategory.FREE));
         MongoCollection<Document> outbox = mongo.getCollection("outbox");
-        Document repair = outbox.find(eq("eventType", "chat.room.cache.save.v1")).first();
+        Document repair = outbox.find(eq("eventType", "chat.room.member-activity-cache.invalidate.v1")).first();
         assertThat(repair).isNotNull();
         String id = repair.getString("aggregateId");
         assertThat(rooms.findById(id)).isPresent();

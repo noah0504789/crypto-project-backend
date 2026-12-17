@@ -1,5 +1,6 @@
 package chatroom.adapter.out;
 
+import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.springframework.transaction.PlatformTransactionManager;
 import config.TestMongoConfig;
 import org.bson.types.ObjectId;
@@ -104,7 +105,8 @@ class ChatRoomConcurrentWriteIntegrationTest {
         cache = mock(ChatRoomCachePort.class);
         commands = new ChatRoomCommandService(
                 cache, adapter, query, mock(ChatRoomIdGeneratorPort.class), mock(OutboxEventListPublishPort.class), mock(Clock.class),
-                new TransactionTemplate(mock(PlatformTransactionManager.class))
+                new TransactionTemplate(mock(PlatformTransactionManager.class)),
+                mock(PopularChatRoomRefreshUseCase.class)
         );
 
         chatRoomRepository.save(MongoChatRoom.fromDomain(room(roomId, "동시 쓰기방")));

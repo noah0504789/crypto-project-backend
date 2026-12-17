@@ -6,13 +6,9 @@ public interface ChatRoomDlqHandler {
 
     void handle(ChatRoomActiveDlqEvent event);
 
-    void handle(ChatRoomCacheSaveDlqEvent event);
-
-    void handle(ChatRoomCacheUpdateDlqEvent event);
-
     void handle(ChatRoomCacheDeleteDlqEvent event);
 
-    void handle(ChatRoomCacheActivityInvalidateDlqEvent event);
+    void handle(ChatRoomMemberActivityCacheInvalidateDlqEvent event);
 
-    void handle(ChatRoomCacheInfoInvalidateDlqEvent event);
+    void handle(ChatRoomInfoCacheInvalidateDlqEvent event);
 }

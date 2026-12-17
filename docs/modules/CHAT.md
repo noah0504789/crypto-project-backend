@@ -62,7 +62,7 @@ chat의 쓰기 경로는 **Outbox를 먼저 기록하고 Redis 캐시에 반영�
 
 | 원칙 | 정상 경로 | 실패·복구 |
 |---|---|---|
-| Outbox 우선 명령 | `ChatMessageCommandService`와 방 `activity` 는 MongoDB Outbox를 먼저 기록한다(방 수명주기 명령은 Mongo 에 바로 쓴다, §7). 방 명령은 Redis를 동기 반영하고, 메시지 `save`는 커밋 뒤 `AfterCommitExecutor`로 Redis를 반영한다 | 방 캐시 반영 실패는 캐시-복구 Outbox 이벤트로 재구성·무효화한다. 메시지 캐시 반영 실패는 조회 repair가 복구한다 |
+| Outbox 우선 명령 | `ChatMessageCommandService`와 방 `activity` 는 MongoDB Outbox를 먼저 기록한다(방 수명주기 명령은 Mongo 에 바로 쓴다, §7). 방 명령은 Redis를 동기 반영하고, 메시지 `save`는 커밋 뒤 `AfterCommitExecutor`로 Redis를 반영한다 | 방 캐시는 쓰기 뒤 지우고, 삭제 실패는 무효화 Outbox 이벤트로 재시도한다. 메시지 캐시 반영 실패는 조회 repair가 복구한다 |
 | Kafka 비동기 영속 | `outbox-poller`가 이벤트를 Kafka로 발행하고, `ChatRoomEventService`/`ChatMessageEventService`가 MongoDB에 실제 write한다 | EventService가 재시도한 뒤 `@Recover`에서 DLQ 이벤트를 발행한다 |
 | DLQ 재처리 | `chatRoomDlqEventConsumer`/`chatMessageDlqEventConsumer`가 원래 영속 처리를 다시 수행한다 | 메시지 DLQ는 정상 처리기를 재사용해 메시지 insert와 방 `msgCnt`·`lastMsgSeq` watermark 갱신을 함께 재수행하고, `DlqRecordUseCase.complete/fail`로 결과를 남긴다 |
 | 재생성 가능한 조회 projection | Mongo의 방 watermark와 membership 읽음 위치를 사실 기준으로 두고 Redis active-room을 조회용 결과로 사용한다 | 방 캐시 miss·stalled claim·active-room 인덱스 miss가 발생하면 Mongo 기준으로 다시 만든다 |
@@ -304,9 +304,9 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 
 | 명령 | Mongo 쓰기(요청 안) | 캐시 동기 반영 | 비고 |
 |---|---|---|---|
-| `create(cmd)` | `persistence.create` — 방 + 방장 멤버십(`lastMsgReadSeq` 0), 한 트랜잭션 | `cache.save` + 방장 `updateLastReadSeq`·`updateActivityScore`(0) | id는 `idGenerator.generate()`(ObjectId). 방장 읽음 위치를 같은 쓰기에서 만들어 별도 활동 이벤트를 남기지 않는다 |
-| `update(cmd)` | `updateRoomAndReturn` | `cache.updateRoom` | Mongo에서 방 로드 → `validateHost` → `oldTitle`(제목 유니크 인덱스 갱신용) |
-| `join(id, memberId)` | `joinMembership`(`$addToSet`) | `cache.joinMembership` | Mongo에서 방 로드 후 `addMember`. 이미 멤버면 false(no-op) |
+| `create(cmd)` | `persistence.create` — 방 + 방장 멤버십(`lastMsgReadSeq` 0), 한 트랜잭션 | 커밋 뒤 `cache.addToPopularIndex`(인기방 목록에 바로 추가) + 방장 `updateLastReadSeq`·`updateActivityScore`(0) | id는 `idGenerator.generate()`(ObjectId). 방장 읽음 위치를 같은 쓰기에서 만들어 별도 활동 이벤트를 남기지 않는다 |
+| `update(cmd)` | `updateRoomAndReturn` | `cache.invalidateRoom`(방 정보 삭제). 카테고리 변경이면 옛 목록에서 빼고 새 목록에 `addToPopularIndex` | Mongo에서 방 로드 → `validateHost` |
+| `join(id, memberId)` | `joinMembership`(`$addToSet`) | `cache.invalidateRoom`(방 정보 삭제) | Mongo에서 방 로드 후 `addMember`. 이미 멤버면 false(no-op) |
 | `leave(id, memberId)` | `leaveMembership`(멤버십 삭제 → 멤버 제거) 또는 `deleteById` | Redis Lua 로 멤버 제거·남은 수 반환이 **먼저** | 남은 수 0 이면 방 삭제 흐름을 탄다(#337 원자 판단) |
 | `activity(cmd)` | 없음 — Outbox `ChatRoomActiveEvent` | `updateLastReadSeq` + `updateActivityScore` | 요청이 잦아 비동기 유지 |
 | `delete(id)` | `deleteById`(메시지 soft delete → 멤버십 삭제 → 방 soft delete) | `cache.deleteRoom` | 방 로드 후 `validateHost`, category/title/memberIds 확보 |
@@ -318,13 +318,19 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 - **퇴장·삭제는 멱등 순서로**: 트랜잭션 없이 각 쓰기를 따로 하되, 중간에 실패해도 다시 하면 끝까지 반영되는 순서로 쓴다. 퇴장은 멤버십 문서 삭제 → 방 멤버에서 제거, 삭제는 메시지 soft delete → 멤버십 삭제 → 방 soft delete(방이 마지막이라 실패해도 방이 남아 다시 지울 수 있다). 퇴장은 Redis 를 먼저 바꾸므로 Mongo 쓰기가 실패하면 방 정보 캐시를 무효화하고(`try/catch`) 실패를 올린다 — 무효화된 캐시는 Mongo 기준으로 다시 채워져 같은 사용자가 다시 퇴장할 수 있다. Redis 판단 뒤라 메서드 전체 재시도는 하지 않는다.
 - **일시 장애 분류**: 트랜잭션 안 쓰기 충돌처럼 드라이버가 `TransientTransactionError` 라벨을 붙인 실패도 일시 장애다. Spring 은 WriteConflict(112)를 `DataIntegrityViolationException` 으로 번역해 라벨 없이는 영구 실패로 보였다.
 - **제목 충돌**: 요청 검증(`@UniqueChatRoomTitle`)을 통과한 동시 요청이 같은 제목으로 생성·수정하면 Mongo 제목 unique 인덱스가 막고, 어댑터가 `DuplicateChatRoomTitleException`(→ 409)으로 바꾼다. 생성은 트랜잭션 안이라 겹치는 두 번째 요청이 먼저 WriteConflict(일시 장애)를 받으므로, `create` 는 트랜잭션 바깥에서 `@Retryable`(`chat.retry.*`, 3회·100ms×2)로 다시 시도해 409 로 떨어지게 한다. 재시도 advice 는 트랜잭션 advice 바깥이다(`@EnableRetry` 기본 순서, `ChatRoomCreateRetryIntegrationTest` 로 확인).
-- **이중 쓰기**: 캐시 반영이 실패할 때만 캐시-복구 Outbox 이벤트를 별도로 기록한다. Mongo 쓰기와 원자적이지 않지만, 보정 이벤트가 유실돼도 캐시는 조회 repair·TTL 로 회복되므로 허용한다.
-- **캐시 폴백**: `cache*Safely(...)`가 `RuntimeException`을 잡아 로그 후 캐시-복구 Outbox 이벤트를 발행한다.
-  - save 실패 → `ChatRoomCacheSaveEvent`(Mongo에서 최신 반영해 warmUp)
-  - update 실패 → `ChatRoomCacheUpdateEvent`(oldTitle 포함, `recoverRoomUpdate`)
-  - join 실패 → `ChatRoomCacheInfoInvalidateEvent`(방 정보 무효화)
-  - activity 실패 → `ChatRoomCacheActivityInvalidateEvent`(멤버 활동 무효화)
-  - delete 실패 → `ChatRoomCacheDeleteEvent`
+- **이중 쓰기**: 캐시 삭제가 실패할 때만 무효화 Outbox 이벤트를 별도로 기록한다. Mongo 쓰기와 원자적이지 않지만, 보정 이벤트가 유실돼도 캐시는 조회 repair·TTL 로 회복되므로 허용한다.
+- **캐시는 최신이거나 없거나**: 수정·참여는 Mongo 쓰기 뒤 방 정보 캐시를 갱신하지 않고 **지운다**(`cache.invalidateRoom`). 다음 조회가 2단 repair(§8)로 Mongo 에서 다시 채운다. 갱신 방식은 쓰기가 실패하면 보정 전까지 옛 값이 조회되고, Redis 가 AOF + 클러스터라 재시작·장애 조치 뒤에도 옛 값이 살아남아 바꿨다.
+- **인기방 목록은 순위 스냅샷이다**: `PopularChatRoomRefreshService`가 주기마다 카테고리별 상위 N개로 통째로 다시 만든다. 쓰기는 목록을 지우지 않는다 — 생성은 바로 넣고(`addToPopularIndex`), 카테고리 변경은 옛 목록에서 빼고 새 목록에 넣는다. 목록이 없으면(빈 카테고리는 Redis 가 빈 zset 을 저장하지 못해 키가 사라진다, 또는 유실) 방 하나만 넣지 않고 `PopularChatRoomRefreshUseCase.rebuildIndex`로 MongoDB 에 저장된 인기도 순 상위 N개로 목록을 통째로 만든다. `warmUp`·`warmUpList`는 목록이 있을 때만 방을 넣는다.
+- **캐시 폴백**: Redis 반영이 실패하면 같은 작업을 하는 보정 이벤트를 Outbox 에 기록해 재시도한다(재시도 소진은 각 `…DlqEvent`). 이벤트는 지우는 범위로 나뉜다.
+
+  | 이벤트 | 범위 | 지우는 것 | 발행 시점 |
+  |---|---|---|---|
+  | `ChatRoomInfoCacheInvalidateEvent` | 방 하나(모두가 보는 정보) | 방 정보 hash, 카테고리를 옮겼으면 옛 카테고리 인기방 목록에서 그 방 | 생성·수정·참여 뒤 삭제 실패(`invalidateSafely`) |
+  | `ChatRoomMemberActivityCacheInvalidateEvent` | 멤버 한 명 | 그 멤버의 읽음 위치와 그 멤버 내 방 목록의 그 방 | 읽음 위치·활동 반영 실패 |
+  | `ChatRoomCacheDeleteEvent` | 방 전체 | 메시지·방 정보·모든 멤버 읽음 위치·인기방·모든 멤버 내 방 목록 | 방 삭제 뒤 정리 실패 |
+
+  - 인기방 목록 추가(`addToPopularIndex`) 실패는 보정 이벤트 없이 로그만 남긴다. 다음 재계산까지 목록에 없을 뿐 틀린 값이 남지 않는다.
+  - 옛 "다시 채워라" 보정 이벤트(`chat.room.cache.save/update/info-invalidate` + DLQ)는 제거했고, `chat.room.cache.activity-invalidate`(+ DLQ)는 `chat.room.member-activity-cache.invalidate` 로 이름을 바꿨다. 배포 전에 `chat-room` 토픽과 Outbox·DLQ 에 남은 옛 타입을 비워야 한다(매핑이 없어 소비하지 못한다).
 - 이벤트 발행 실패는 `TemporaryOutboxPersistenceException`은 그대로 전파, 그 외는 `ChatRoomEventPublishException`으로 감싼다.
 - 퇴장은 Redis에서 멤버 제거와 남은 수 확인을 먼저 원자적으로 수행한다(#337). 멤버가 이미 없으면 건너뛰고, 방 멤버십 캐시를 사용할 수 없으면 이전 스냅샷으로 삭제 여부를 판단하지 않는다. 뒤이은 Mongo 퇴장·삭제가 실패하면 방 정보 캐시를 무효화하고 실패를 전파한다. Redis 변경과 Mongo 쓰기는 별도 작업이다.
 - 방을 찾지 못하면 `ChatRoomNotFoundException`(`update`/`join`/`leave`/`delete`).
@@ -335,10 +341,10 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 |---|---|---|
 | 방 상세 `getRoom` | `cache.findById(roomId)` | `repairRoom`(2단 repair) — Mongo `findByIdWithLatestMessage` + 워밍업. Mongo 에도 없으면 `ChatRoomNotFoundException` |
 | 내 방 상세 `getMyRoom` | 방 + `lastReadSeq` | 방 미스면 `repairRoom` 후 영속 lastRead 로 조립. lastRead 만 미스면 `refreshActiveCacheSafely` 로 재적재(unread 여부로 스코어 계산) |
-| 인기방 목록 `listPopularRooms` | 카테고리별 zset 인덱스(커서 유무로 first/next 분기) | 인덱스 자체 없음 → `repairPopularRooms`/`repairPopularRoomsAfter`. 부분 미스 → `repairRoomsByIds` 후 원래 순서로 merge |
+| 인기방 목록 `listPopularRooms` | 카테고리별 zset 인덱스(커서 유무로 first/next 분기) | 인덱스 자체 없음 → 첫 페이지는 `repairPopularRooms`가 `rebuildIndex`로 상위 N개 목록을 통째로 만든 뒤 그 페이지를 돌려준다(요청 크기가 N 보다 크면 Mongo 에서 바로 읽는다). 다음 페이지는 `repairPopularRoomsAfter`. 부분 미스 → `repairRoomsByIds` 후 원래 순서로 merge |
 | 내 방 목록 `listMyRooms` | 내 활성 방 zset(커서 유무로 분기, 커서 스코어 계산) | 인덱스 자체 없음 → Mongo 재생성(아래). 부분 미스 → `repairRoomsByIds` 후 merge |
 | 메시지 목록 `listMessages` | 방별 메시지 zset(커서 유무로 latest/prev) | `repairLatest`/`repairPrev` — 2단 repair → 캐시 재확인 → Mongo range + 워밍업 (아래 절) |
-| 제목 중복 `existsByTitle` | `cache.existsByTitle` | `persistence.existsByTitle` 로 폴백 |
+| 제목 중복 `existsByTitle` | 캐시 없음 | `persistence.existsByTitle`(Mongo 제목 unique 인덱스). 옛 Redis 제목 인덱스는 재생성 경로가 없어 키가 비면 모든 제목을 "없음"으로 답해 없앴다 |
 
 **내 방 정렬 인덱스가 통째로 비면 Mongo 로 다시 만든다.** 정렬 키 `(unread, lastMsgCreatedAt, roomId)` 는 방 쪽 사실과 사용자 읽음 위치가 섞여 있어 Mongo 인덱스 하나로 정렬할 수 없다. 그래서 `ChatRoomQueryRepairService` 가 사용자의 membership 전체와 해당 방·최신 메시지를 primary에서 batch 조회하고, `MyChatRoomScoreCalculator` 로 계산·정렬한 **뒤** `chat.my-room.rebuild-limit`(기본 300)을 적용한다. 그 결과로 ZSET 을 통째로 심은 뒤 요청한 페이지만 잘라 돌려준다. 상한 밖의 낮은 점수 방은 cold miss 복구 인덱스에서 제외한다.
 
@@ -462,8 +468,7 @@ proto: `protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto`. 서�
 | 컨슈머 이벤트 | 하는 일 | 사용한 전략 |
 |---|---|---|
 | `ChatRoomActiveEvent` | 멤버의 `lastMsgReadSeq` 갱신 | 동일 멤버십 ID에 `$max`로 upsert해 늦게 도착한 과거 이벤트가 값을 되돌리지 못한다 |
-| `ChatRoomCacheSave/UpdateEvent` | 방 캐시 저장·복구 | 동일 Redis key 덮어쓰기 |
-| `ChatRoomCacheDelete/InvalidateEvent` | 방 캐시 삭제·무효화 | 반복 삭제 허용 |
+| `ChatRoomCacheDelete/InvalidateEvent`·`ChatRoomMemberActivityCacheInvalidateEvent` | 방 캐시 삭제·무효화 | 반복 삭제 허용 |
 | `ChatMessagePersistEvent` | 신규 메시지 batch 저장 후 방별 `msgCnt`·`lastMsgSeq`·`lastMsgCreatedAt` 갱신 | batch 안을 `messageId`로 중복 제거하고 이미 저장된 ID를 제외한 신규 메시지만 방 상태에 반영 |
 | ChatRoom DLQ 이벤트 | 원본 방 활동·캐시 처리를 재수행한 뒤 DLQ 완료 상태 반영 | 원본 도메인 자연 키 + 안정적인 `dlq_id`/`event_id` |
 | `ChatMessagePersistDlqEvent` | `ChatMessageDlqService`가 정상 메시지 영속 흐름을 재수행 | 메시지 insert·신규 메시지 기준 방 watermark 증가를 동일하게 재수행 |
@@ -532,7 +537,6 @@ DB `chat`(authSource `chat`). `MongoConfig`가 커넥션 풀(min 20/max 200), `W
 |---|---|---|---|
 | `CHAT_ROOM_INFO` | `{chat}:room:%s` | hash | 방 정보 캐시. `msg_cnt`와 단조 증가 `last_msg_seq`를 함께 보관 |
 | `CHAT_ROOM_LAST_READ_SEQ` | `{chat}:room:%s:last_read` | hash/value | 멤버별 마지막 읽음 seq |
-| `CHAT_ROOM_TITLE_UNIQUE_INDEX` | `{chat}:room:title:idx` | set | 제목 유니크 인덱스(`existsByTitle`) |
 | `CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX` | `{chat}:popular-room:%s` | zset | 카테고리별 인기방(score=popularity) |
 | `CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX` | `{chat}:active-room:%s` | zset | 멤버별 내 방(score=활동 스코어, unread 가중치) |
 | `CHAT_ROOM_ACTIVITY_RECENT_INDEX` | `{chat}:room:activity:recent` | zset | projector 가 처리할 방(score=활동 시각). 내구성 큐가 아닌 작업 목록 |

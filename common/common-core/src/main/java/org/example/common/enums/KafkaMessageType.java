@@ -18,19 +18,15 @@ public enum KafkaMessageType {
     CHAT_ROOM_BADGE_BROADCAST("chat.room.badge.broadcast.v1"),
 
     CHAT_ROOM_ACTIVE("chat.room.active.v1"),
-    CHAT_ROOM_CACHE_SAVE("chat.room.cache.save.v1"),
-    CHAT_ROOM_CACHE_UPDATE("chat.room.cache.update.v1"),
     CHAT_ROOM_CACHE_DELETE("chat.room.cache.delete.v1"),
-    CHAT_ROOM_CACHE_INFO_INVALIDATE("chat.room.cache.info-invalidate.v1"),
-    CHAT_ROOM_CACHE_ACTIVITY_INVALIDATE("chat.room.cache.activity-invalidate.v1"),
+    CHAT_ROOM_INFO_CACHE_INVALIDATE("chat.room.info-cache.invalidate.v1"),
+    CHAT_ROOM_MEMBER_ACTIVITY_CACHE_INVALIDATE("chat.room.member-activity-cache.invalidate.v1"),
 
     CHAT_MESSAGE_PERSIST_DLQ("chat.message.persist.dlq.v1"),
     CHAT_ROOM_ACTIVE_DLQ("chat.room.active.dlq.v1"),
-    CHAT_ROOM_CACHE_SAVE_DLQ("chat.room.cache.save.dlq.v1"),
-    CHAT_ROOM_CACHE_UPDATE_DLQ("chat.room.cache.update.dlq.v1"),
     CHAT_ROOM_CACHE_DELETE_DLQ("chat.room.cache.delete.dlq.v1"),
-    CHAT_ROOM_CACHE_INFO_INVALIDATE_DLQ("chat.room.cache.info-invalidate.dlq.v1"),
-    CHAT_ROOM_CACHE_ACTIVITY_INVALIDATE_DLQ("chat.room.cache.activity-invalidate.dlq.v1"),
+    CHAT_ROOM_INFO_CACHE_INVALIDATE_DLQ("chat.room.info-cache.invalidate.dlq.v1"),
+    CHAT_ROOM_MEMBER_ACTIVITY_CACHE_INVALIDATE_DLQ("chat.room.member-activity-cache.invalidate.dlq.v1"),
 
     MARKET_CATALOG_CHANGED_BROADCAST("market.catalog.changed.broadcast.v1"),
 

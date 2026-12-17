@@ -1,13 +1,12 @@
 package org.example.chat.chatroom.application.service;
 
+import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
+import org.example.chat.chatroom.application.event.ChatRoomInfoCacheInvalidateEvent;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.example.chat.chatroom.application.event.ChatRoomActiveEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheActivityInvalidateEvent;
+import org.example.chat.chatroom.application.event.ChatRoomMemberActivityCacheInvalidateEvent;
 import org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheInfoInvalidateEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheSaveEvent;
-import org.example.chat.chatroom.application.event.ChatRoomCacheUpdateEvent;
 import org.example.chat.chatroom.application.event.ChatRoomEventList;
 import org.example.chat.chatroom.application.exception.ChatRoomEventPublishException;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
@@ -44,10 +43,12 @@ import java.util.List;
 import java.util.OptionalLong;
 import java.util.Set;
 
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.BDDMockito.given;
@@ -77,6 +78,9 @@ class ChatRoomCommandServiceUnitTest {
     @Mock
     private Clock clock;
 
+    @Mock
+    private PopularChatRoomRefreshUseCase popularChatRoomRefresh;
+
     private ChatRoomCommandService sut;
 
     private final ChatRoomCategory category = ChatRoomCategory.FREE;
@@ -92,7 +96,8 @@ class ChatRoomCommandServiceUnitTest {
     @BeforeEach
     void setUp() {
         sut = new ChatRoomCommandService(cache, persistence, chatRoomQueryUseCase, idGenerator, outboxEventListPublishPort, clock,
-                new TransactionTemplate(mock(PlatformTransactionManager.class)));
+                new TransactionTemplate(mock(PlatformTransactionManager.class)), popularChatRoomRefresh);
+        lenient().when(cache.addToPopularIndex(anyString(), any(), anyDouble())).thenReturn(true);
     }
 
     @Nested
@@ -100,7 +105,7 @@ class ChatRoomCommandServiceUnitTest {
     class CreateTest {
 
         @Test
-        @DisplayName("방과 방장 멤버십을 Mongo 에 바로 저장한 뒤 캐시에 방과 방장 활동을 반영하고, Outbox 는 쓰지 않는다")
+        @DisplayName("방과 방장 멤버십을 Mongo 에 바로 저장한 뒤 그 카테고리 인기방 목록에 넣고 방장 활동을 반영하며, Outbox 는 쓰지 않는다")
         void create_shouldPersistThenCache() {
             given(idGenerator.generate()).willReturn(id);
             given(clock.nowLocalDateTime()).willReturn(createdAt);
@@ -110,7 +115,7 @@ class ChatRoomCommandServiceUnitTest {
             ArgumentCaptor<ChatRoom> room = ArgumentCaptor.forClass(ChatRoom.class);
             InOrder order = inOrder(persistence, cache);
             order.verify(persistence).create(room.capture());
-            order.verify(cache).save(room.getValue());
+            order.verify(cache).addToPopularIndex(id, category, 0.0);
             order.verify(cache).updateLastReadSeq(id, hostId, 0L);
             order.verify(cache).updateActivityScore(id, hostId, 0L);
 
@@ -135,7 +140,7 @@ class ChatRoomCommandServiceUnitTest {
 
             complete(TransactionSynchronization.STATUS_COMMITTED);
 
-            then(cache).should().save(any());
+            then(cache).should().addToPopularIndex(id, category, 0.0);
         }
 
         @Test
@@ -167,15 +172,27 @@ class ChatRoomCommandServiceUnitTest {
         }
 
         @Test
-        @DisplayName("캐시 저장이 실패하면 캐시 보정 이벤트만 Outbox 에 남기고 요청은 성공한다")
-        void create_shouldPublishCacheSaveFallback_whenCacheSaveFails() {
+        @DisplayName("카테고리 인기방 목록이 없으면(빈 카테고리·유실) Mongo 기준으로 목록을 통째로 만든다")
+        void create_shouldRebuildPopularIndex_whenIndexMissing() {
             given(idGenerator.generate()).willReturn(id);
             given(clock.nowLocalDateTime()).willReturn(createdAt);
-            doThrow(new RuntimeException("redis down")).when(cache).save(any());
+            given(cache.addToPopularIndex(id, category, 0.0)).willReturn(false);
 
             sut.create(new ChatRoomCreateCommand(hostId, "title", "description", category));
 
-            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheSaveEvent.class)));
+            then(popularChatRoomRefresh).should().rebuildIndex(category);
+        }
+
+        @Test
+        @DisplayName("인기방 목록에 넣지 못해도 요청은 성공하고, 다음 재계산에 맡겨 Outbox 에 쓰지 않는다")
+        void create_shouldNotPublish_whenPopularIndexAddFails() {
+            given(idGenerator.generate()).willReturn(id);
+            given(clock.nowLocalDateTime()).willReturn(createdAt);
+            doThrow(new RuntimeException("redis down")).when(cache).addToPopularIndex(any(), any(), anyDouble());
+
+            sut.create(new ChatRoomCreateCommand(hostId, "title", "description", category));
+
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
             then(cache).should().updateLastReadSeq(id, hostId, 0L);
         }
     }
@@ -185,8 +202,8 @@ class ChatRoomCommandServiceUnitTest {
     class UpdateTest {
 
         @Test
-        @DisplayName("방장이면 Mongo 를 바로 수정한 뒤 캐시를 수정한다")
-        void update_shouldPersistThenCache() {
+        @DisplayName("방장이면 Mongo 를 바로 수정한 뒤 방 정보 캐시를 갱신하지 않고 지운다")
+        void update_shouldPersistThenInvalidate() {
             given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
             ChatRoomUpdateCommand command = new ChatRoomUpdateCommand(id, hostId, newTitle, "new-description", category);
 
@@ -194,8 +211,21 @@ class ChatRoomCommandServiceUnitTest {
 
             InOrder order = inOrder(persistence, cache);
             order.verify(persistence).updateRoomAndReturn(id, command.toPayload().toUpdateMap());
-            order.verify(cache).updateRoom(id, command.toPayload().toUpdateMap(), oldTitle);
+            order.verify(cache).invalidateRoom(id, Set.of());
+            then(cache).should(never()).addToPopularIndex(anyString(), any(), anyDouble());
             then(outboxEventListPublishPort).shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("카테고리를 바꾸면 옛 카테고리 인기방 목록에서 빼고 새 카테고리 목록에 바로 넣는다")
+        void update_shouldMovePopularIndex_whenCategoryChanges() {
+            given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
+
+            sut.update(new ChatRoomUpdateCommand(id, hostId, newTitle, "d", ChatRoomCategory.STUDY));
+
+            InOrder order = inOrder(cache);
+            order.verify(cache).invalidateRoom(id, Set.of(category));
+            order.verify(cache).addToPopularIndex(id, ChatRoomCategory.STUDY, 0.0);
         }
 
         @Test
@@ -223,14 +253,14 @@ class ChatRoomCommandServiceUnitTest {
         }
 
         @Test
-        @DisplayName("캐시 수정이 실패하면 캐시 보정 이벤트를 남기고 요청은 성공한다")
-        void update_shouldPublishCacheUpdateFallback_whenCacheUpdateFails() {
+        @DisplayName("캐시 삭제가 실패하면 같은 삭제를 하는 무효화 이벤트를 남기고 요청은 성공한다")
+        void update_shouldPublishCacheInvalidate_whenCacheInvalidateFails() {
             given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
-            doThrow(new RuntimeException("redis down")).when(cache).updateRoom(any(), any(), any());
+            doThrow(new RuntimeException("redis down")).when(cache).invalidateRoom(any(), any());
 
             sut.update(new ChatRoomUpdateCommand(id, hostId, newTitle, "d", category));
 
-            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheUpdateEvent.class)));
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyInvalidate(list, Set.of())));
         }
     }
 
@@ -239,7 +269,7 @@ class ChatRoomCommandServiceUnitTest {
     class JoinTest {
 
         @Test
-        @DisplayName("새 멤버면 Mongo 에 바로 추가한 뒤 캐시에 반영하고 true 를 돌려준다")
+        @DisplayName("새 멤버면 Mongo 에 바로 추가한 뒤 방 정보 캐시를 지우고 true 를 돌려준다")
         void join_shouldPersistThenCache() {
             given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
 
@@ -247,7 +277,7 @@ class ChatRoomCommandServiceUnitTest {
 
             InOrder order = inOrder(persistence, cache);
             order.verify(persistence).joinMembership(id, memberId);
-            order.verify(cache).joinMembership(id, memberId);
+            order.verify(cache).invalidateRoom(id, Set.of());
             then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
@@ -274,14 +304,14 @@ class ChatRoomCommandServiceUnitTest {
         }
 
         @Test
-        @DisplayName("캐시 반영이 실패하면 방 정보 캐시 무효화 이벤트를 남기고 true 를 돌려준다")
-        void join_shouldPublishInfoInvalidate_whenCacheJoinFails() {
+        @DisplayName("캐시 삭제가 실패하면 방 정보 무효화 이벤트를 남기고 true 를 돌려준다")
+        void join_shouldPublishCacheInvalidate_whenCacheInvalidateFails() {
             given(persistence.findById(id)).willReturn(Optional.of(room(Set.of(hostId))));
-            doThrow(new RuntimeException("redis down")).when(cache).joinMembership(id, memberId);
+            doThrow(new RuntimeException("redis down")).when(cache).invalidateRoom(id, Set.of());
 
             assertThat(sut.join(id, memberId)).isTrue();
 
-            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheInfoInvalidateEvent.class)));
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyInvalidate(list, Set.of())));
         }
     }
 
@@ -433,7 +463,7 @@ class ChatRoomCommandServiceUnitTest {
 
             sut.activity(new ChatRoomActivityCommand(id, memberId, lastMsgSeq, lastMsgMs));
 
-            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomCacheActivityInvalidateEvent.class)));
+            then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomMemberActivityCacheInvalidateEvent.class)));
             then(cache).should(never()).updateActivityScore(any(), any(), any());
         }
 
@@ -469,6 +499,13 @@ class ChatRoomCommandServiceUnitTest {
 
     private ChatRoom room(Set<String> memberIds) {
         return ChatRoom.rehydrate(id, hostId, oldTitle, "description", category, memberIds, 0L, createdAt);
+    }
+
+    private boolean onlyInvalidate(AbstractOutboxEventList list, Set<ChatRoomCategory> categories) {
+        return onlyEvent(list, ChatRoomInfoCacheInvalidateEvent.class)
+                && list.getEventList().get(0).getBody() instanceof ChatRoomInfoCacheInvalidateEvent event
+                && event.getId().equals(id)
+                && event.getCategories().equals(categories);
     }
 
     private static boolean onlyEvent(AbstractOutboxEventList list, Class<?> type) {

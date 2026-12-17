@@ -39,16 +39,13 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     private final RedisHashCodec<RedisChatRoom> redisChatRoomCodec;
     private final RedisValueCodec<ChatMessage> redisChatMessageCodec;
     private final RedisCollectionRegistry registry;
-    private final RedisScript<Boolean> storeChatRoom_lua;
     private final RedisScript<Boolean> warmUpChatRoom_lua;
     private final RedisScript<Boolean> warmUpChatRoomList_lua;
-    private final RedisScript<Boolean> updateChatRoom_lua;
-    private final RedisScript<Boolean> joinChatRoom_lua;
     private final RedisScript<Long> leaveChatRoom_lua;
     private final RedisScript<Boolean> deleteChatRoom_lua;
-    private final RedisScript<Boolean> recoverUpdateChatRoom_lua;
     private final RedisScript<Boolean> invalidateChatRoomActivity_lua;
-    private final RedisScript<Boolean> invalidateChatRoomInfo_lua;
+    private final RedisScript<Boolean> invalidateChatRoom_lua;
+    private final RedisScript<Long> addPopularChatRoom_lua;
     private final RedisScript<Boolean> rebuildPopularRoomIndex_lua;
     private final RedisScript<Boolean> updateChatRoomLastReadSeq_lua;
     private final RedisScript<Boolean> rebuildMyActiveRoomIndex_lua;
@@ -60,16 +57,13 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
             @Qualifier("redisChatRoomCodec") RedisHashCodec<RedisChatRoom> redisChatRoomCodec,
             @Qualifier("redisChatMessageCodec") RedisValueCodec<ChatMessage> redisChatMessageCodec,
             RedisCollectionRegistry registry,
-            @Qualifier("storeChatRoom_lua") RedisScript<Boolean> storeChatRoom_lua,
             @Qualifier("warmUpChatRoom_lua") RedisScript<Boolean> warmUpChatRoom_lua,
             @Qualifier("warmUpChatRoomList_lua") RedisScript<Boolean> warmUpChatRoomList_lua,
-            @Qualifier("updateChatRoom_lua") RedisScript<Boolean> updateChatRoom_lua,
-            @Qualifier("joinChatRoom_lua") RedisScript<Boolean> joinChatRoom_lua,
             @Qualifier("leaveChatRoom_lua") RedisScript<Long> leaveChatRoom_lua,
             @Qualifier("deleteChatRoom_lua") RedisScript<Boolean> deleteChatRoom_lua,
-            @Qualifier("recoverUpdateChatRoom_lua") RedisScript<Boolean> recoverUpdateChatRoom_lua,
             @Qualifier("invalidateChatRoomActivity_lua") RedisScript<Boolean> invalidateChatRoomActivity_lua,
-            @Qualifier("invalidateChatRoomInfo_lua") RedisScript<Boolean> invalidateChatRoomInfo_lua,
+            @Qualifier("invalidateChatRoom_lua") RedisScript<Boolean> invalidateChatRoom_lua,
+            @Qualifier("addPopularChatRoom_lua") RedisScript<Long> addPopularChatRoom_lua,
             @Qualifier("rebuildPopularRoomIndex_lua") RedisScript<Boolean> rebuildPopularRoomIndex_lua,
             @Qualifier("updateChatRoomLastReadSeq_lua") RedisScript<Boolean> updateChatRoomLastReadSeq_lua,
             @Qualifier("rebuildMyActiveRoomIndex_lua") RedisScript<Boolean> rebuildMyActiveRoomIndex_lua,
@@ -82,16 +76,13 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         this.redisChatRoomCodec = redisChatRoomCodec;
         this.redisChatMessageCodec = redisChatMessageCodec;
         this.registry = registry;
-        this.storeChatRoom_lua = storeChatRoom_lua;
         this.warmUpChatRoom_lua = warmUpChatRoom_lua;
         this.warmUpChatRoomList_lua = warmUpChatRoomList_lua;
-        this.updateChatRoom_lua = updateChatRoom_lua;
-        this.joinChatRoom_lua = joinChatRoom_lua;
         this.leaveChatRoom_lua = leaveChatRoom_lua;
         this.deleteChatRoom_lua = deleteChatRoom_lua;
-        this.recoverUpdateChatRoom_lua = recoverUpdateChatRoom_lua;
         this.invalidateChatRoomActivity_lua = invalidateChatRoomActivity_lua;
-        this.invalidateChatRoomInfo_lua = invalidateChatRoomInfo_lua;
+        this.invalidateChatRoom_lua = invalidateChatRoom_lua;
+        this.addPopularChatRoom_lua = addPopularChatRoom_lua;
         this.rebuildPopularRoomIndex_lua = rebuildPopularRoomIndex_lua;
         this.updateChatRoomLastReadSeq_lua = updateChatRoomLastReadSeq_lua;
         this.rebuildMyActiveRoomIndex_lua = rebuildMyActiveRoomIndex_lua;
@@ -181,14 +172,6 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
 
     @Override
     @CacheFailOpen
-    public Optional<Boolean> existsByTitle(String title) {
-        String titleKey = CHAT_ROOM_TITLE_UNIQUE_INDEX.keyFor();
-        return Optional.ofNullable(registry.getMasterSet(titleKey))
-                .map(set -> set.contains(title));
-    }
-
-    @Override
-    @CacheFailOpen
     public Optional<Long> getLastReadSeq(String roomId, String memberId) {
         String lastReadKey = CHAT_ROOM_LAST_READ_SEQ.keyFor(roomId);
         String lastReadSeq = hash.findField(lastReadKey, memberId);
@@ -197,48 +180,16 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     }
 
     @Override
-    public void save(ChatRoom domain) {
-        String id = domain.getId();
-        ChatRoomCategory category = domain.getCategory();
-
-        String infoKey = CHAT_ROOM_INFO.keyFor(id);
-        String titleKey = CHAT_ROOM_TITLE_UNIQUE_INDEX.keyFor();
-        String topKey = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
-        String lastReadKey = CHAT_ROOM_LAST_READ_SEQ.keyFor(id);
-        List<String> keys = List.of(infoKey, titleKey, topKey, lastReadKey);
-
-        List<String> args = new ArrayList<>();
-        args.add(id);
-        args.add(domain.getTitle());
-        args.add("0.0");
-
-        List<String> infoArgs = toRoomInfoArgs(domain);
-        args.add(String.valueOf(infoArgs.size() / 2));
-        args.addAll(infoArgs);
-
-        args.add("0");
-        args.add(String.valueOf(domain.memberCount()));
-        args.addAll(domain.getMemberIds());
-        args.add(chatRoomCacheTtlSeconds);
-
-        if (!masterHashRedisTemplate.execute(storeChatRoom_lua, keys, args.toArray())) {
-            throw new ChatCacheException("[redis] chatroom save() failed!");
-        }
-    }
-
-    @Override
     public void warmUp(ChatRoom domain) {
         String id = domain.getId();
         ChatRoomCategory category = domain.getCategory();
 
         String infoKey = CHAT_ROOM_INFO.keyFor(id);
-        String titleKey = CHAT_ROOM_TITLE_UNIQUE_INDEX.keyFor();
         String topKey = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
-        List<String> keys = List.of(infoKey, titleKey, topKey);
+        List<String> keys = List.of(infoKey, topKey);
 
         List<String> args = new ArrayList<>();
         args.add(id);
-        args.add(domain.getTitle());
         args.add(String.valueOf(domain.popularity()));
 
         List<String> infoArgs = toRoomInfoArgs(domain);
@@ -263,12 +214,10 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
             ChatRoomCategory category = domain.getCategory();
 
             String infoKey = CHAT_ROOM_INFO.keyFor(id);
-            String titleKey = CHAT_ROOM_TITLE_UNIQUE_INDEX.keyFor();
             String topKey = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
-            Collections.addAll(keys, infoKey, titleKey, topKey);
+            Collections.addAll(keys, infoKey, topKey);
 
             args.add(id);
-            args.add(domain.getTitle());
             args.add(String.valueOf(domain.popularity()));
 
             List<String> infoArgs = toRoomInfoArgs(domain);
@@ -321,50 +270,6 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     }
 
     @Override
-    public void updateRoom(String id, Map<String, Object> updates, String oldTitle) {
-        String infoKey = CHAT_ROOM_INFO.keyFor(id);
-
-        Map<String, String> encoded = redisChatRoomCodec.writePartial(updates);
-
-        if (!updates.containsKey("title")) {
-            hash.update(infoKey, encoded);
-            return;
-        }
-
-        String titleKey = CHAT_ROOM_TITLE_UNIQUE_INDEX.keyFor();
-        String newTitle = encoded.get("title");
-
-        List<String> keys = List.of(infoKey, titleKey);
-        List<String> args = new ArrayList<>();
-        args.add(oldTitle == null ? "" : oldTitle);
-        args.add(newTitle == null ? "" : newTitle);
-
-        List<String> updatedArgs = new ArrayList<>();
-        encoded.forEach((k, v) -> {
-            updatedArgs.add(k);
-            updatedArgs.add(v == null ? "" : v);
-        });
-
-        args.add(String.valueOf(updatedArgs.size() / 2));
-        args.addAll(updatedArgs);
-        args.add(chatRoomCacheTtlSeconds);
-
-        if (!masterHashRedisTemplate.execute(updateChatRoom_lua, keys, args.toArray())) throw new ChatCacheException("[redis] chatroom update() failed!");
-    }
-
-    @Override
-    public void joinMembership(String id, String memberId) {
-        String infoKey = CHAT_ROOM_INFO.keyFor(id);
-
-        List<String> keys = List.of(infoKey);
-        List<String> args = List.of(memberId);
-
-        if (!masterHashRedisTemplate.execute(joinChatRoom_lua, keys, args.toArray())) {
-            throw new ChatCacheException("[redis] chatroom join() failed!");
-        }
-    }
-
-    @Override
     public OptionalLong leaveMembership(String id, String memberId) {
         String infoKey = CHAT_ROOM_INFO.keyFor(id);
         String lastReadKey = CHAT_ROOM_LAST_READ_SEQ.keyFor(id);
@@ -390,14 +295,13 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         String roomInfoKey = CHAT_ROOM_INFO.keyFor(id);
         String roomLastReadKey = CHAT_ROOM_LAST_READ_SEQ.keyFor(id);
         String roomTopKey = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
-        String roomTitleKey = CHAT_ROOM_TITLE_UNIQUE_INDEX.keyFor();
-        Collections.addAll(keys, messageKey, messageAccessKey, roomInfoKey, roomLastReadKey, roomTopKey, roomTitleKey);
+        Collections.addAll(keys, messageKey, messageAccessKey, roomInfoKey, roomLastReadKey, roomTopKey);
 
         memberIds.stream()
                 .map(CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX::keyFor)
                 .forEach(keys::add);
 
-        if (!masterHashRedisTemplate.execute(deleteChatRoom_lua, keys, id, title)) {
+        if (!masterHashRedisTemplate.execute(deleteChatRoom_lua, keys, id)) {
             throw new ChatCacheException("[redis] chatroom delete() failed!");
         }
     }
@@ -421,32 +325,6 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     }
 
     @Override
-    public void recoverRoomUpdate(ChatRoom chatRoom, String oldTitle) {
-        String id = chatRoom.getId();
-        ChatRoomCategory category = chatRoom.getCategory();
-
-        String infoKey = CHAT_ROOM_INFO.keyFor(id);
-        String titleKey = CHAT_ROOM_TITLE_UNIQUE_INDEX.keyFor();
-        String topKey = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
-        List<String> keys = List.of(infoKey, titleKey, topKey);
-
-        List<String> args = new ArrayList<>();
-        args.add(id);
-        args.add(oldTitle == null ? "" : oldTitle);
-        args.add(chatRoom.getTitle());
-        args.add(String.valueOf(chatRoom.popularity()));
-
-        List<String> infoArgs = toRoomInfoArgs(chatRoom);
-        args.add(String.valueOf(infoArgs.size() / 2));
-        args.addAll(infoArgs);
-        args.add(chatRoomCacheTtlSeconds);
-
-        if (!masterHashRedisTemplate.execute(recoverUpdateChatRoom_lua, keys, args.toArray())) {
-            throw new ChatCacheException("[redis] chatroom recoverUpdate() failed!");
-        }
-    }
-
-    @Override
     public void invalidateMembershipActivity(String id, String memberId) {
         String lastReadKey = CHAT_ROOM_LAST_READ_SEQ.keyFor(id);
         String recentRoomKey = CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(memberId);
@@ -465,9 +343,33 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
         List<String> keys = List.of(infoKey);
         List<String> args = List.of(id);
 
-        if (!masterHashRedisTemplate.execute(invalidateChatRoomInfo_lua, keys, args.toArray())) {
+        if (!masterHashRedisTemplate.execute(invalidateChatRoom_lua, keys, args.toArray())) {
             throw new ChatCacheException("[redis] chatroom invalidateInfo() failed!");
         }
+    }
+
+    @Override
+    public void invalidateRoom(String id, Set<ChatRoomCategory> removeFromCategories) {
+        List<String> keys = new ArrayList<>();
+        keys.add(CHAT_ROOM_INFO.keyFor(id));
+        removeFromCategories.stream()
+                .map(category -> CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name()))
+                .forEach(keys::add);
+
+        if (!masterHashRedisTemplate.execute(invalidateChatRoom_lua, keys, id)) {
+            throw new ChatCacheException("[redis] chatroom invalidate() failed!");
+        }
+    }
+
+    @Override
+    public boolean addToPopularIndex(String id, ChatRoomCategory category, double popularity) {
+        List<String> keys = List.of(CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name()));
+
+        Long result = masterHashRedisTemplate.execute(addPopularChatRoom_lua, keys, id, String.valueOf(popularity));
+        if (result == null || result < 0) {
+            throw new ChatCacheException("[redis] chatroom addToPopularIndex() failed!");
+        }
+        return result == 1;
     }
 
     private Optional<ChatMessage> findLastMessage(String roomId) {

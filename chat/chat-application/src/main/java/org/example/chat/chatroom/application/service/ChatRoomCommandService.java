@@ -7,6 +7,7 @@ import org.example.chat.chatroom.application.service.command.ChatRoomActivityCom
 import org.example.chat.chatroom.application.service.command.ChatRoomUpdateCommand;
 import org.example.chat.chatroom.application.port.in.ChatRoomCommandUseCase;
 import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
+import org.example.chat.chatroom.application.port.in.PopularChatRoomRefreshUseCase;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
 import org.example.chat.chatroom.application.port.out.ChatRoomIdGeneratorPort;
 import org.example.chat.chatroom.application.port.out.ChatRoomPersistencePort;
@@ -41,6 +42,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
     private final OutboxEventListPublishPort outboxEventListPublishPort;
     private final Clock clock;
     private final TransactionTemplate newTransaction;
+    private final PopularChatRoomRefreshUseCase popularChatRoomRefresh;
 
     public ChatRoomCommandService(
             ChatRoomCachePort cache,
@@ -49,7 +51,8 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
             ChatRoomIdGeneratorPort idGenerator,
             OutboxEventListPublishPort outboxEventListPublishPort,
             Clock clock,
-            @Qualifier("chatMongoRequiresNewTransactionTemplate") TransactionTemplate newTransaction
+            @Qualifier("chatMongoRequiresNewTransactionTemplate") TransactionTemplate newTransaction,
+            PopularChatRoomRefreshUseCase popularChatRoomRefresh
     ) {
         this.cache = cache;
         this.persistence = persistence;
@@ -58,6 +61,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
         this.outboxEventListPublishPort = outboxEventListPublishPort;
         this.clock = clock;
         this.newTransaction = newTransaction;
+        this.popularChatRoomRefresh = popularChatRoomRefresh;
     }
 
     @Override
@@ -82,7 +86,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
         persistence.create(domain);
 
         AfterCommitExecutor.run(() -> {
-            cacheSaveSafely(domain);
+            addToPopularIndexSafely(domain.getId(), domain.getCategory(), domain.popularity());
             cacheActivitySafely(domain.getId(), domain.getHostId(), 0L, 0L);
         });
     }
@@ -98,9 +102,14 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
         ChatRoomUpdatedPayload updatedPayload = command.toPayload();
         persistence.updateRoomAndReturn(id, updatedPayload.toUpdateMap());
 
-        String oldTitle = domain.getTitle();
+        ChatRoomCategory oldCategory = domain.getCategory();
+        ChatRoomCategory newCategory = updatedPayload.category();
+        boolean categoryChanged = newCategory != null && newCategory != oldCategory;
 
-        cacheUpdateSafely(id, updatedPayload, oldTitle);
+        invalidateSafely(id, categoryChanged ? Set.of(oldCategory) : Set.of(), "chatroom update");
+        if (categoryChanged) {
+            addToPopularIndexSafely(id, newCategory, domain.popularity());
+        }
     }
 
     @Override
@@ -116,7 +125,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
 
         persistence.joinMembership(id, memberId);
 
-        cacheJoinSafely(id, memberId);
+        invalidateSafely(id, Set.of(), "chatroom join");
 
         return true;
     }
@@ -216,67 +225,41 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
         }
     }
 
-    private void cacheSaveSafely(ChatRoom domain) {
+    // 쓰기 뒤 방 정보 캐시를 갱신하지 않고 지운다. 캐시는 최신이거나 없어야 하므로, 삭제가 실패하면 같은 삭제를 Outbox 로 재시도한다.
+    private void invalidateSafely(String roomId, Set<ChatRoomCategory> categories, String context) {
         try {
-            cache.save(domain);
+            cache.invalidateRoom(roomId, categories);
         } catch (RuntimeException e) {
             log.warn(
-                    "[cache] chatroom save failed. roomId={}",
-                    domain.getId(),
+                    "[cache] chatroom invalidate failed. roomId={}, context={}",
+                    roomId,
+                    context,
                     e
             );
 
             publishCacheRepairEvents(
-                    domain.getId(),
+                    roomId,
                     ChatRoomEventList.of(
-                            new ChatRoomCacheSaveEvent(domain.getId())
+                            new ChatRoomInfoCacheInvalidateEvent(roomId, categories)
                     ),
-                    "chatroom cache save fallback"
+                    context + " cache invalidate"
             );
         }
     }
 
-    private void cacheUpdateSafely(
-            String roomId,
-            ChatRoomUpdatedPayload payload,
-            String oldTitle
-    ) {
+    // 인기방 목록은 재계산이 통째로 만드는 순위 스냅샷이다. 목록이 없으면(빈 카테고리·유실) MongoDB 기준으로 통째로 만든다.
+    // 실패해도 다음 재계산까지 목록에 없을 뿐 틀린 값이 남지 않으므로 로그만 남긴다.
+    private void addToPopularIndexSafely(String roomId, ChatRoomCategory category, double popularity) {
         try {
-            cache.updateRoom(roomId, payload.toUpdateMap(), oldTitle);
+            if (!cache.addToPopularIndex(roomId, category, popularity)) {
+                popularChatRoomRefresh.rebuildIndex(category);
+            }
         } catch (RuntimeException e) {
             log.warn(
-                    "[cache] chatroom update failed. roomId={}",
+                    "[cache] chatroom popular index add failed. roomId={}, category={}",
                     roomId,
+                    category,
                     e
-            );
-
-            publishCacheRepairEvents(
-                    roomId,
-                    ChatRoomEventList.of(
-                            new ChatRoomCacheUpdateEvent(roomId, oldTitle)
-                    ),
-                    "chatroom cache update fallback"
-            );
-        }
-    }
-
-    private void cacheJoinSafely(String roomId, String memberId) {
-        try {
-            cache.joinMembership(roomId, memberId);
-        } catch (RuntimeException e) {
-            log.warn(
-                    "[cache] chatroom join failed. roomId={}, memberId={}",
-                    roomId,
-                    memberId,
-                    e
-            );
-
-            publishCacheRepairEvents(
-                    roomId,
-                    ChatRoomEventList.of(
-                            new ChatRoomCacheInfoInvalidateEvent(roomId)
-                    ),
-                    "chatroom cache info invalidate"
             );
         }
     }
@@ -303,7 +286,7 @@ public class ChatRoomCommandService implements ChatRoomCommandUseCase {
             publishCacheRepairEvents(
                     roomId,
                     ChatRoomEventList.of(
-                            new ChatRoomCacheActivityInvalidateEvent(roomId, memberId)
+                            new ChatRoomMemberActivityCacheInvalidateEvent(roomId, memberId)
                     ),
                     "chatroom cache activity invalidate"
             );
