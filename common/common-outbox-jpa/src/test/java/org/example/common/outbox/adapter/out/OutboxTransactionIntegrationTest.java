@@ -1,7 +1,12 @@
 package org.example.common.outbox.adapter.out;
 
+import org.example.common.dlq.adapter.out.JpaDlqRepository;
+
+import org.example.common.dlq.adapter.out.JpaDlq;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.common.outbox.adapter.in.OutboxEventListListener;
+import org.example.common.outbox.application.service.OutboxSaveService;
 import org.example.common.outbox.application.port.out.OutboxEventListPublishPort;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
@@ -50,7 +55,7 @@ class OutboxTransactionIntegrationTest {
     @Autowired
     private JpaOutboxRepository outboxRepository;
     @Autowired
-    private OutboxService outboxService;
+    private JpaOutboxRelayAdapter relay;
     @Autowired
     private PlatformTransactionManager transactionManager;
     @Autowired
@@ -103,7 +108,7 @@ class OutboxTransactionIntegrationTest {
         jdbcTemplate.update("UPDATE outbox SET created_at = ? WHERE id = ?",
                 LocalDateTime.of(2025, 12, 1, 0, 0), oldest.getId());
 
-        assertThat(outboxService.requeueFailed(1)).isEqualTo(1);
+        assertThat(relay.requeueFailed(1)).isEqualTo(1);
 
         JpaOutbox requeued = outboxRepository.findById(oldest.getId()).orElseThrow();
         assertThat(requeued.getStatus()).isEqualTo(OutboxStatus.PENDING);
@@ -115,8 +120,8 @@ class OutboxTransactionIntegrationTest {
         assertThat(outboxRepository.findById(pending.getId()).orElseThrow().getStatus()).isEqualTo(OutboxStatus.PENDING);
         assertThat(outboxRepository.findById(published.getId()).orElseThrow().getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
 
-        assertThat(outboxService.requeueFailed(1)).isEqualTo(1);
-        assertThat(outboxService.requeueFailed(1)).isZero();
+        assertThat(relay.requeueFailed(1)).isEqualTo(1);
+        assertThat(relay.requeueFailed(1)).isZero();
     }
 
     private JpaOutbox failed(String id, OutboxDispatchType dispatchType) {
@@ -161,14 +166,19 @@ class OutboxTransactionIntegrationTest {
 
     @SpringBootConfiguration
     @EnableAutoConfiguration
-    @EntityScan(basePackageClasses = JpaOutbox.class)
-    @EnableJpaRepositories(basePackageClasses = JpaOutboxRepository.class)
-    @Import({OutboxService.class, OutboxEventListListener.class, SpringOutboxEventListPublishAdapter.class, ClockService.class})
+    @EntityScan(basePackageClasses = {JpaOutbox.class, JpaDlq.class})
+    @EnableJpaRepositories(basePackageClasses = {JpaOutboxRepository.class, JpaDlqRepository.class})
+    @Import({JpaOutboxAdapter.class, OutboxSaveService.class, OutboxEventListListener.class, SpringOutboxEventListPublishAdapter.class, ClockService.class})
     static class Config {
 
         @Bean
         public ObjectMapper objectMapper() {
             return new ObjectMapper();
+        }
+
+        @Bean
+        public JpaOutboxRelayAdapter jpaOutboxRelayAdapter(JpaOutboxRepository jpaOutboxRepository) {
+            return new JpaOutboxRelayAdapter(jpaOutboxRepository);
         }
     }
 }

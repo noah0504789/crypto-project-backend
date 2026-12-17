@@ -47,7 +47,7 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
                     delayExpression = "${chat.retry.backoff-delay-ms}",
                     multiplierExpression = "${chat.retry.backoff-multiplier}")
     )
-    @Transactional("transactionManager")
+    @Transactional("chatMongoTransactionManager")
     public ChatMessageSaveResult save(ChatMessageSaveCommand command) {
         ChatRoom chatRoom = chatRoomPersistencePort.findById(command.roomId())
                 .orElseThrow(() -> new ChatRoomNotFoundException(command.roomId()));

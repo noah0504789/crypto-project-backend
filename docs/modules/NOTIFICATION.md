@@ -32,10 +32,10 @@
 |---|---|
 | Gradle·실행 | `:notification:*` 헥사고날 멀티모듈, `:notification:notification-bootstrap`(`crypto-notification-service`) |
 | 진입점·네트워크 | `org.example.notification.Main`, REST `8300`, gRPC 서버 없음, 컨텍스트 `/api/v1` |
-| 저장소 | MongoDB(`notification` DB, `notification`·`notification_recipient`), MySQL event DB(Inbox·Outbox) |
-| 메시징 | Kafka 직접 발행 없음; MySQL Outbox 저장 후 `outbox-poller`가 발행, binder 트랜잭션 비활성 |
+| 저장소 | MongoDB(`notification` DB, `notification`·`notification_recipient`·`inbox`·`outbox`·`outbox_sequence`) |
+| 메시징 | Kafka 직접 발행 없음; MongoDB Outbox 저장 후 `outbox-poller`가 발행, binder 트랜잭션 비활성 |
 | 공통·플랫폼 | `common-actuator-webmvc`, Config Client, Eureka Client, `spring-cloud-starter-bus-kafka`, Micrometer/Prometheus |
-| 원격 설정 | `notification-service,eureka-client,mysql,mongo,kafka,monitoring`; 공유 `api-contract.*`는 Config Repository 루트에서 병합 |
+| 원격 설정 | `notification-service,eureka-client,mongo,kafka,monitoring`; 공유 `api-contract.*`는 Config Repository 루트에서 병합 |
 
 의존성 전체 그래프는 [`docs/dependencies.md`](../dependencies.md)에서 확인할 수 있다.
 
@@ -72,7 +72,7 @@ graph TB
   end
 
   MARKET["market-service"]
-  OB[("MySQL Outbox")]
+  OB[("MongoDB Outbox")]
   POLL["outbox-poller"]
   KSAVE[["Kafka<br/>notification-event"]]
   KWEB[["Kafka<br/>web-notification-broadcast-event<br/>OutboxDispatchType.BROADCAST"]]
@@ -193,10 +193,10 @@ DB `notification`(authSource `notification`). `MongoConfig`가 커넥션 풀(min
 
 | 컨슈머 이벤트 | 하는 일 | 사용한 전략 |
 |---|---|---|
-| `PriceAlertDetectedEvent` | 알림·수신자 ID 를 정하고 묶음별 `NotificationSaveEvent`·수신자별 `WebNotificationBroadcastEvent`를 Outbox에 기록 | `(consumer_name,event_id)` unique Inbox를 Outbox 저장과 같은 event DB 트랜잭션에서 선점; 중복이면 알림 생성 전에 성공 종료 |
+| `PriceAlertDetectedEvent` | 알림·수신자 ID 를 정하고 묶음별 `NotificationSaveEvent`·수신자별 `WebNotificationBroadcastEvent`를 Outbox에 기록 | `consumer_name:event_id` Inbox 를 Outbox 저장과 같은 MongoDB 트랜잭션에서 선점; 중복이면 알림 생성 전에 성공 종료 |
 | `NotificationSaveEvent` | 알림 본문과 그 묶음의 수신자 레코드를 MongoDB에 저장 | `notificationId` 문서 저장 + `(notificationId,receiverId)` 자연 키 bulk upsert. Mongo 트랜잭션 없이 반복 저장을 동일 결과로 수렴(묶음마다 본문을 다시 upsert 해도 내용이 같다) |
 
-market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급해 Kafka `event_id` 헤더에 기록하고, notification Binder는 payload가 아니라 이 헤더를 Command에 전달한다. Inbox INSERT가 성공한 consumer만 알림 ID 생성과 Outbox fan-out을 수행하며(알림 ID 는 원본 `event_id`, 수신자 ID 는 알림 ID + 수신자 ID 에서 `ObjectIdGenerator.generateFrom` 으로 결정), 처리 중 실패하면 Inbox row와 Outbox row가 함께 롤백된다. `NotificationSaveEvent`는 event DB와 MongoDB를 하나의 트랜잭션으로 묶지 않고 도메인 자연 키로 재전달을 흡수한다. 기존 수신자 레코드는 `$setOnInsert` upsert로 보존하므로 이미 읽은 알림의 상태를 중복 이벤트가 되돌리지 않는다.
+market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급해 Kafka `event_id` 헤더에 기록하고, notification Binder는 payload가 아니라 이 헤더를 Command에 전달한다. Inbox INSERT가 성공한 consumer만 알림 ID 생성과 Outbox fan-out을 수행하며(알림 ID 는 원본 `event_id`, 수신자 ID 는 알림 ID + 수신자 ID 에서 `ObjectIdGenerator.generateFrom` 으로 결정), 처리 중 실패하면 Inbox row와 Outbox row가 함께 롤백된다. `NotificationSaveEvent`는 트랜잭션 없이 도메인 자연 키로 재전달을 흡수한다. 시세 알림 하나의 Outbox 기록(묶음별 저장 이벤트 + 수신자별 방송)은 한 MongoDB 트랜잭션이므로, 수신자별 순번은 키마다 왕복하지 않고 한 번에 올린다(`MongoOutboxAdapter`). 기존 수신자 레코드는 `$setOnInsert` upsert로 보존하므로 이미 읽은 알림의 상태를 중복 이벤트가 되돌리지 않는다.
 
 ## 10. Kafka 계약
 
@@ -246,7 +246,7 @@ market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급�
 | `common-core/PriceAlertChangeRateThreshold` | 임계값 enum. market `FindReceiverIds` 정확 일치와 맞물림 |
 | `MongoNotification`/`MongoNotificationRecipient` 인덱스 | 인박스 커서·unique·읽음 필터 |
 | `RedisNotificationAdapter`·`warmUpNotification.lua`·`common-core/RedisKey`(`NOTIFICATION_MASTER`)·`NotificationEventService`(생성 시 선적재) | master 1차 캐시·선적재. key pattern/hash tag `{noti}`·TTL·LFU 축출 전제는 계약 |
-| `git-config-repo/dynamic/notification-service.yml` · `notification-service` config name(`redis` 포함) | 포트·Kafka 바인딩·Mongo/MySQL·Redis. 게이트웨이 route와 함께 |
+| `git-config-repo/dynamic/notification-service.yml` · `notification-service` config name(`redis` 포함) | 포트·Kafka 바인딩·Mongo·Redis. 게이트웨이 route와 함께 |
 
 ## 15. 관련 문서와 rules
 

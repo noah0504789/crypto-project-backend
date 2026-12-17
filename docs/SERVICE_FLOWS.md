@@ -234,7 +234,7 @@ graph TB
 >
 > 실패해도 된다. 다만 **보낸 사람이 실패했다는 사실과 어느 메시지가 실패했는지**(`clientMessageId`)를 알아야 한다. 모르면 성공으로 오인하거나, 재전송해서 중복을 만든다. 아래 표에서 **발신자가 모르는 칸이 곧 남은 일**이다.
 
-부하 결과를 읽으려면 "무엇이 어디서 사라지는가"가 한곳에 있어야 한다. 실패 처리는 `StompChatMessageExceptionHandler`·`ChatMessageSendService`·`ChatMessageCommandService`·`ChatMessageEventService`·`OutboxService`·`ExecutorConfig`에 흩어져 있다.
+부하 결과를 읽으려면 "무엇이 어디서 사라지는가"가 한곳에 있어야 한다. 실패 처리는 `StompChatMessageExceptionHandler`·`ChatMessageSendService`·`ChatMessageCommandService`·`ChatMessageEventService`·`JpaOutboxAdapter`·`ExecutorConfig`에 흩어져 있다.
 
 경계는 **chat gRPC `save` 성공 지점**이고, 그 전후로 성질이 완전히 다르다.
 
@@ -376,7 +376,7 @@ graph TB
   PROJ -.->|"cache miss · stalled claim 복구"| MONGO
 ```
 
-메시지 저장은 기존 Outbox→Kafka→Mongo 비동기 영속 흐름을 유지한다. MySQL Outbox 커밋 뒤
+메시지 저장은 기존 Outbox→Kafka→Mongo 비동기 영속 흐름을 유지한다. MongoDB에 저장 요청·방송·배지 Outbox 세 건을 커밋한 뒤
 `storeChatMessage.lua`가 Redis 메시지 상태와 dirty 방 표시를 한 원자 단위로 반영한다.
 
 projector는 다음 패턴을 연결한다.
@@ -456,7 +456,7 @@ graph TB
   subgraph OP["outbox-poller"]
     SCH1["OutboxEventScheduler<br/>@Scheduled general · broadcast"]
     SCH2["DlqEventScheduler<br/>@Scheduled dlq"]
-    PUB["OutboxService / DlqService.publishPending"]
+    PUB["DlqSaveService / OutboxRelayService.publishDlq"]
     KP["KafkaEventPublisher<br/>StreamBridge.send(destination, message)"]
     CTL["DlqPollerController<br/>POST /dlq-poller/start · /stop"]
   end

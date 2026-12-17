@@ -1,0 +1,13 @@
+plugins {
+    id 'crypto-common-library'
+}
+
+dependencies {
+    api project(':common:common-inbox-core')
+    api(libs.spring.boot.starter.data.mongodb)
+
+    testImplementation project(':common:common-test')
+    testImplementation project(':common:common-outbox-mongo')
+    testImplementation project(':common:common-time')
+    testImplementation(libs.jackson.databind)
+}

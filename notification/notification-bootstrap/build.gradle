@@ -17,4 +17,6 @@ dependencies {
     implementation(libs.micrometer.registry.prometheus)
 
     testImplementation project(':common:common-test')
+    testImplementation project(':common:common-inbox-mongo')
+    testImplementation project(':common:common-outbox-mongo')
 }

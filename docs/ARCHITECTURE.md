@@ -182,7 +182,7 @@ graph TB
 | common-web | REST 예외 처리 | `GlobalExceptionHandler`(`@RestControllerAdvice`) |
 | common-grpc-server | gRPC 서버 예외 처리 | `AbstractGrpcExceptionAdvice` |
 | common-grpc-client | gRPC client 비동기 연결·오류 처리 | `GrpcFutures`, `GrpcExceptionTranslator`, `GrpcClientException`, `GrpcFailureCode` |
-| common-outbox-core / common-outbox-jpa | Outbox/DLQ 도메인·서비스 | `Outbox`, `Dlq`, `OutboxService`, `OutboxEventListListener` |
+| common-outbox-core / common-outbox-jpa | Outbox/DLQ 도메인·서비스 | `Outbox`, `Dlq`, `JpaOutboxAdapter`, `OutboxEventListListener` |
 | common-redis | Redis 코덱·Fail-open | `RedisValueCodec`, `RedisHashCodec`, `CacheFailOpen(Aspect)` |
 | common-redisson | 분산락 | `DistributedLockExecutor`, `RedissonConfig` |
 | common-id | Snowflake ID 생성 | (직접 열람 안 함, `idgen.yml`/user에서 사용) |
@@ -281,10 +281,12 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 `*CommandService`/`*QueryService`(+ `*CommandUseCase`/`*QueryUseCase`)로 분리. user/chat/market/notification 전 서비스 적용.
 
 ### 8.3 트랜잭션 경계
-애플리케이션 서비스는 저장소 경계에 맞는 named 트랜잭션 매니저를 사용한다. chat의 Mongo write는 `@Transactional("chatMongoTransactionManager")`, `ChatMessageCommandService.save`의 MySQL Outbox 기록은 `@Transactional("transactionManager")`를 사용한다.
+애플리케이션 서비스는 저장소 경계에 맞는 named 트랜잭션 매니저를 사용한다. chat의 Mongo write는 `@Transactional("chatMongoTransactionManager")`를 사용한다. 발행 기록의 트랜잭션은 서비스가 연다(발행 포트·어댑터는 열지 않는다). `ChatMessageCommandService.save`는 `@Transactional("chatMongoTransactionManager")`로 순번과 이벤트 목록을 한 트랜잭션에 커밋하고(트랜잭셔널 아웃박스), `ChatRoomCommandService`는 방 쓰기가 이미 커밋됐거나(create 의 afterCommit) 트랜잭션 밖이라 활동 이벤트·캐시 보정 이벤트를 REQUIRES_NEW `TransactionTemplate` 빈(`chatMongoRequiresNewTransactionTemplate`, `MongoConfig`)으로 새로 커밋한다 — 끝난 트랜잭션에 합류하면 기록이 커밋되지 않기 때문이다. `MongoOutboxAdapter`는 세션 트랜잭션이 진행 중이 아니면 기록을 거부한다.
 
 ### 8.4 Domain Event → Outbox
-서비스는 Spring `ApplicationEventPublisher`를 직접 쓰지 않고 `OutboxEventListPublishPort.publish(list)` → `SpringOutboxEventListPublishAdapter`(주입된 publisher) → `@EventListener OutboxEventListListener` → `OutboxService.saveAll`로 Outbox 테이블에 기록(`common-outbox`). 이벤트는 `AbstractOutboxEvent`/`AbstractOutboxEventList` 상속.
+chat은 `OutboxEventListPublishPort`를 통해 MongoDB에 이벤트를 기록하고, 메시지와 방 집계는 Kafka 이벤트를 받아 나중에 저장한다. DLQ는 같은 컬렉션에서 `dispatch=DLQ`로 구분한다.
+
+JPA 서비스는 Spring `ApplicationEventPublisher`를 직접 쓰지 않고 `OutboxEventListPublishPort.publish(list)` → `SpringOutboxEventListPublishAdapter`(주입된 publisher) → `@EventListener OutboxEventListListener` → `JpaOutboxAdapter.saveAll`로 Outbox 테이블에 기록(`common-outbox`). 이벤트는 `AbstractOutboxEvent`/`AbstractOutboxEventList` 상속.
 
 ### 8.5 Outbox / DLQ
 - `Outbox`(`Outbox`): 도메인 메서드 `markPublished()`, `markFailed()`, `increaseRetryCnt()`, `isRetryExhausted(int)`. `getDestination()`이 `aggregateType`(=Kafka topic) 반환.
@@ -336,7 +338,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 | convention plugin | `build-logic/src/main/groovy/*.gradle` |
 | CI task | 루트 `build.gradle` |
 | 계약 enum | `RedisKey` · `KafkaTopic` · `KafkaHeaderKey` · `StompDestination` · `JwtClaimKey` (`common-core`) |
-| Outbox/DLQ | `Outbox` · `Dlq` · `OutboxService` · `DlqService` (`common-outbox`), `OutboxEventScheduler` · `DlqEventScheduler` · `KafkaEventPublisher` (`outbox-poller`) |
+| Outbox/DLQ | `Outbox` · `Dlq` · `JpaOutboxAdapter` · `JpaDlqAdapter` (`common-outbox`), `OutboxEventScheduler` · `DlqEventScheduler` · `KafkaEventPublisher` (`outbox-poller`) |
 | Read Replica | `ReadReplica` · `ReadReplicaAspect` · `DataSourceContextHolder` · `ReplicationRoutingDataSource` (`common-jpa`) |
 | gRPC proto | `protobuf/src/main/proto/{market,chatmessage,user,auth}/v1/*.proto` |
 | Gateway | `ReactiveRouteConfig` · `ReactiveSecurityConfig` · `ReactiveJwtDecoderConfig` · `CorsConfig` · `RateLimitConfig` |

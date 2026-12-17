@@ -1,5 +1,7 @@
 package org.example.chat.chatroom.application.service;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.example.chat.chatroom.application.event.ChatRoomActiveEvent;
 import org.example.chat.chatroom.application.event.ChatRoomCacheActivityInvalidateEvent;
 import org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent;
@@ -42,6 +44,7 @@ import java.util.List;
 import java.util.OptionalLong;
 import java.util.Set;
 
+import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -88,7 +91,8 @@ class ChatRoomCommandServiceUnitTest {
 
     @BeforeEach
     void setUp() {
-        sut = new ChatRoomCommandService(cache, persistence, chatRoomQueryUseCase, idGenerator, outboxEventListPublishPort, clock);
+        sut = new ChatRoomCommandService(cache, persistence, chatRoomQueryUseCase, idGenerator, outboxEventListPublishPort, clock,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
     }
 
     @Nested

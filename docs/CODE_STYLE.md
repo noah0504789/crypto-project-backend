@@ -82,7 +82,7 @@
 | `CommandService` | 상태 변경 use case |
 | `QueryService` | 조회 use case |
 | `EventService` | domain/application event 처리 |
-| `DlqService` | DLQ 복구/재처리 |
+| `JpaDlqAdapter` | DLQ 복구/재처리 |
 | `QueryRepairService` | 캐시 미스 복구(재조회 + warm-up) |
 | `*UseCase` | inbound port |
 | `*Port` | outbound port 또는 추상화 |

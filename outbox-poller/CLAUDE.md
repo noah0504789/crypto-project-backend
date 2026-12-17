@@ -8,7 +8,7 @@
 
 Transactional Outbox 패턴의 **공용 릴레이**(단일 모듈, `crypto-bootstrap`). MySQL `event` DB의 `outbox`/`dlq`를 폴링해 Kafka로 발행한다.
 
-- `EventPublisherPort` 빈(`KafkaEventPublisher`)을 가진 **유일한** 서비스다. common-outbox의 `OutboxService`/`DlqService`가 이 포트를 `ObjectProvider`로 지연 주입한다.
+- `EventPublisherPort` 빈(`KafkaEventPublisher`)을 가진 **유일한** 서비스다. 릴레이는 폴러의 `OutboxRelayService`(`@Service`, `OutboxRelayUseCase`) 하나이고, `OutboxRelayConfig`는 저장소 목록(`OutboxRelayStores`: MySQL `JpaOutboxRelayAdapter`·`JpaDlqRelayAdapter`, DB 마다 `MongoOutboxRelayAdapter`·`MongoDlqRelayAdapter`)만 만든다. 생산 서비스 쪽 기록은 core 의 `OutboxSaveService`·`DlqSaveService` 가 영속 포트 어댑터(`JpaOutboxAdapter`·`JpaDlqAdapter` / `MongoOutboxAdapter`·`MongoDlqAdapter`)를 불러 맡고, 폴러는 MongoDB 어댑터를 띄우지 않는다.
 - 도메인 로직 없음. 상태 전이는 common-outbox 도메인 메서드(`markPublished`/`markFailed`/`increaseRetryCnt`/`markPublishFailed`)로만.
 
 `outbox-poller/`에 코드 변경이 없는 작업엔 이 파일을 적용하지 않는다.
@@ -16,11 +16,11 @@ Transactional Outbox 패턴의 **공용 릴레이**(단일 모듈, `crypto-boots
 ## 주요 변경 규칙
 
 - **발행 헤더·목적지 계약 보존**: `KafkaEventFactory`가 생성하는 헤더(`KafkaHeaders.KEY`, `event_id`, `transaction_id`, `dlq_id`, `__TypeId__`)와 `KafkaEventPublisher`가 선택하는 목적지(`Outbox.getDestination()`=`aggregateType`=토픽)는 모든 소비자가 의존하는 계약이다. `event_id`는 Outbox/DLQ 레코드 ID를 사용해 재발행에도 동일하게 유지한다. 임의 변경 금지(→ `../.claude/rules/external-contracts.md`).
-- **폴링 정책은 Config**: 주기/배치/재시도는 `../git-config-repo/dynamic/outbox-poller.yml`의 `poller.*`. `BROADCAST`(300ms)와 `GENERAL`(5000ms) 분리, DLQ(10000ms)와 FAILED 복구(10000ms)를 각각 설정한다. 스케줄러 풀은 네 작업이 서로 기다리지 않도록 4개 스레드를 사용한다. 스케줄 상수를 코드에 하드코딩하지 않는다.
-- **상태 전이는 도메인 메서드로**: 폴링 성공/실패 처리는 common-outbox의 `OutboxService.publishPending`/`DlqService.publishPending`가 담당한다. 여기서 직접 SQL로 상태를 바꾸지 않는다. Outbox 행은 Kafka ACK 이후 `PUBLISHED`로 전이한다. 실패하면 재시도 간격을 적용하고, 같은 토픽·키의 뒤 행은 다음 폴링으로 넘긴다.
+- **폴링 정책은 Config**: 주기/배치/재시도는 `../git-config-repo/dynamic/outbox-poller.yml`의 `poller.*`. `BROADCAST`(300ms)와 `GENERAL`(5000ms) 분리, DLQ(10000ms)와 FAILED 복구(10000ms)를 각각 설정한다. 스케줄러 풀은 네 작업이 서로 기다리지 않도록 4개 스레드를 사용하고, 저장소는 한 작업 안에서 차례로 돈다. 스케줄 상수를 코드에 하드코딩하지 않는다.
+- **상태 전이는 도메인 메서드로**: 폴링 성공/실패 처리는 `OutboxRelayService.publishPending`/`publishDlq`가 포트를 통해 저장소 어댑터에 맡긴다(MySQL 은 도메인 메서드 후 저장). 여기서 직접 SQL로 상태를 바꾸지 않는다. Outbox 행은 Kafka ACK 이후 `PUBLISHED`로 전이한다. 실패하면 재시도 간격을 적용하고, 같은 토픽·키의 뒤 행은 다음 폴링으로 넘긴다.
 - **at-least-once 전제 유지**: Kafka 트랜잭션이 비활성(주석)이라 Kafka ACK 후 `markPublished` 반영 전 크래시 시 중복 발행이 가능하다. 소비자 멱등성 전제를 깨는 변경(트랜잭션 on/off, 발행 순서)은 전 소비자 영향을 함께 본다.
 - **DLQ 제어 상태**: `DlqPollerState`(AtomicBoolean)는 `DlqEventScheduler`의 게이트이며 fail-safe 초기값은 `false`다. `DlqPollerController`(`PUT /dlq-poller/start|stop`)로 토글하고, 기동 시 `DlqPollerStateInitializer`가 `poller.dlq.enabled`(운영 기본 `false`)로 설정한다. 이 제어 엔드포인트는 인증이 확인되지 않으니(§확인 필요) 노출/통제 변경은 게이트웨이·네트워크 격리와 함께 본다(→ `../.claude/rules/security.md`).
-- **FAILED Outbox 복구**: `PUT /failed-outbox-poller/start|stop`으로 토글하며 기본은 비활성이다. 복구 폴러는 `OutboxService.requeueFailed`로 오래된 행부터 `PENDING`으로 돌려놓고 재시도 횟수를 초기화한다. Kafka 발행과 ACK 판정은 GENERAL·BROADCAST 폴러를 경유한다.
+- **FAILED Outbox 복구**: `PUT /failed-outbox-poller/start|stop`으로 토글하며 기본은 비활성이다. 복구 폴러는 `OutboxRelayService.requeueFailed`로 오래된 행부터 `PENDING`으로 돌려놓고 재시도 횟수를 초기화한다. Kafka 발행과 ACK 판정은 GENERAL·BROADCAST 폴러를 경유한다.
 - **event 스키마는 공유 계약**: `outbox-poller/src/main/resources/sql/schema.sql`의 `outbox`/`dlq` 테이블·인덱스는 **모든 서비스가 기록하는 대상**이다. 컬럼/인덱스 변경은 common-outbox 엔티티(`Outbox`/`Dlq`)·생산 서비스 전체와 함께 본다.
 
 ## 주요 파일 안내

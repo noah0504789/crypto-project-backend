@@ -6,4 +6,6 @@ dependencies {
     api project(':common:common-exception')
     api project(':common:common-util')
     api(libs.jackson.annotations)
+    implementation(libs.spring.boot.core)
+    implementation(libs.slf4j.api)
 }

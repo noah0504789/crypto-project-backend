@@ -3,5 +3,5 @@ spring:
   config.import: configserver:http://crypto-spring-cloud-config:8888
   cloud:
     config:
-      name: chat-service,eureka-client,mysql,mongo,redis,kafka,monitoring
+      name: chat-service,eureka-client,mongo,redis,kafka,monitoring
       label: main

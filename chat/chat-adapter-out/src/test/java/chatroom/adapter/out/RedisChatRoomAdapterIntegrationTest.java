@@ -1,5 +1,7 @@
 package chatroom.adapter.out;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import config.TestRedisConfig;
 import org.example.chat.chatroom.adapter.out.cache.RedisChatRoomAdapter;
 import org.example.chat.chatroom.application.port.in.ChatRoomQueryUseCase;
@@ -88,7 +90,8 @@ class RedisChatRoomAdapterIntegrationTest {
         OutboxEventListPublishPort outbox = mock(OutboxEventListPublishPort.class);
         ChatRoomPersistencePort persistence = mock(ChatRoomPersistencePort.class);
         ChatRoomCommandService commands = new ChatRoomCommandService(
-                sut, persistence, query, mock(ChatRoomIdGeneratorPort.class), outbox, mock(Clock.class)
+                sut, persistence, query, mock(ChatRoomIdGeneratorPort.class), outbox, mock(Clock.class),
+                new TransactionTemplate(mock(PlatformTransactionManager.class))
         );
 
         ExecutorService executor = Executors.newFixedThreadPool(2);

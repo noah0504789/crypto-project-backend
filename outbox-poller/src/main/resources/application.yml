@@ -3,5 +3,5 @@ spring:
   config.import: configserver:http://crypto-spring-cloud-config:8888
   cloud:
     config:
-      name: outbox-poller,mysql,kafka,monitoring
+      name: outbox-poller,mysql,mongo,kafka,monitoring
       label: main

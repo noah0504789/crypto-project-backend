@@ -1,6 +1,6 @@
 package outbox;
 
-import org.example.common.outbox.adapter.out.OutboxService;
+import org.example.common.outbox.application.port.in.OutboxRelayUseCase;
 import org.example.outboxpoller.outbox.failed.FailedOutboxPollerProperties;
 import org.example.outboxpoller.outbox.failed.FailedOutboxPollerState;
 import org.example.outboxpoller.outbox.failed.FailedOutboxPollerStateInitializer;
@@ -25,9 +25,10 @@ class FailedOutboxRequeueSchedulerUnitTest {
     @Test
     @DisplayName("FAILED 복구 폴러는 활성 상태에서만 설정한 배치 크기로 재등록한다")
     void poll_requeuesOnlyWhileEnabled(CapturedOutput output) {
-        OutboxService outboxService = mock(OutboxService.class);
+        OutboxRelayUseCase outboxService = mock(OutboxRelayUseCase.class);
         FailedOutboxPollerState state = new FailedOutboxPollerState();
-        var scheduler = new FailedOutboxRequeueScheduler(outboxService, state, properties(false));
+        FailedOutboxRequeueScheduler scheduler =
+                new FailedOutboxRequeueScheduler(outboxService, state, properties(false));
 
         scheduler.poll();
         verifyNoInteractions(outboxService);

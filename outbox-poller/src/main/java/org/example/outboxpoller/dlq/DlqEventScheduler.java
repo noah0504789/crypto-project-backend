@@ -1,7 +1,7 @@
 package org.example.outboxpoller.dlq;
 
 import lombok.RequiredArgsConstructor;
-import org.example.common.dlq.adapter.out.DlqService;
+import org.example.common.outbox.application.port.in.OutboxRelayUseCase;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class DlqEventScheduler {
 
-    private final DlqService dlqService;
+    private final OutboxRelayUseCase outboxRelay;
     private final DlqPollerState dlqPollerState;
     private final DlqPollerProperties dlqPollerProperties;
 
@@ -17,6 +17,6 @@ public class DlqEventScheduler {
     public void poll() {
         if (!dlqPollerState.isEnabled()) return;
 
-        dlqService.publishPending(dlqPollerProperties.batchSize());
+        outboxRelay.publishDlq(dlqPollerProperties.batchSize());
     }
 }
