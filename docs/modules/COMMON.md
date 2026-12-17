@@ -42,7 +42,8 @@
 | `common-redis` | Redis 코덱·Fail-open·연산 | `RedisValueCodec`, `RedisHashCodec`, `RedisCodecSupport`/`RedisCodecException`(codec 공통 헬퍼: str/parse/toJson/fromJson), `CacheFailOpen`(+`Aspect`), `StringRedisHashOperations`, `RedisConnectionFactorySupport` | common-core, data-redis, aop, jackson |
 | `common-redisson` | 분산락 | `DistributedLockExecutor`(`tryExecute`: 획득·경합·오류를 결과로 반환), `DistributedLockPolicy`, `RedissonConfig` | common-core, redisson starter |
 | `common-id` | ID 생성 | `SnowflakeIdGenerator`/`SnowflakeIdProvider`, `@SnowflakeId`, `ObjectIdGenerator`(Mongo `ObjectId` — `generate` 무작위, `generateFrom(seed)` 같은 seed 면 같은 값), `IdGenProperties` | common-core, mongodb-bson, data-jpa |
-| `common-mongo` | Mongo 매핑 설정 | `SnakeCaseFieldNamingStrategy`, `Date↔LocalDateTime` 컨버터 | common-core, data-mongodb |
+| `common-mongo` | Mongo 매핑 설정·일시 장애 판정 | `SnakeCaseFieldNamingStrategy`, `Date↔LocalDateTime` 컨버터, `MongoTransientFailures`(쓰기 충돌 라벨·트랜잭션·연결·시간 초과 → 재시도 대상) | common-core, common-tx, data-mongodb |
+| `common-retry` | 재시도·소비 에러 처리 | `RetryConfig`(`@EnableRetry`), `KafkaConsumerErrorHandlerConfig`(`nonSkippingConsumerErrorHandler` — 소비자까지 올라온 실패를 3초마다 끝없이 재시도해 기록 안 된 이벤트를 건너뛰지 않는다. 바인딩의 `common-error-handler-bean-name` 으로 붙인다) | spring-retry, spring-kafka |
 | `common-util` | 기술 무관 유틸리티 | `EventIdUtils`(단조 ULID·무작위 UUID), `SingleFlight`(in-process 중복 로드 합치기, 빈 등록은 사용 서비스가 한다) | ulid-creator, slf4j-api, JDK UUID |
 | `common-test` | 테스트 인프라 | Testcontainers(Kafka·Mongo·MySQL RW·Redis) + Initializer/Extension, `TestBootApplication` | boot-test, testcontainers* |
 | `common-arch-test` | ArchUnit 아키텍처 게이트 | `ModuleArchitectureTest`, `PackageArchitectureTest` (전 서비스 `testRuntimeOnly` 참조) | archunit-junit5 |

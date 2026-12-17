@@ -6,7 +6,7 @@
 
 ## 모듈군 역할과 적용 범위
 
-`common`(부모)은 16개 모듈(`common-core`·`-exception`·`-validation`·`-time`·`-jpa`·`-event`·`-web`·`-grpc`·`-id`·`-inbox`·`-outbox`·`-redis`·`-redisson`·`-util`·`-tx`·`-mongo`)을 `api`로 재수출하는 파사드다. 실제 소비는 `common-arch-test`의 `testRuntimeOnly` 하나뿐이라, 재수출 목록은 편의가 아니라 **ArchUnit 커버리지 통로**다. `common-test`·`common-arch-test`·`common-actuator-*`는 파사드에서 제외되어 필요한 곳만 개별 의존한다. 각 모듈 역할은 [`../docs/modules/COMMON.md §3`](../docs/modules/COMMON.md)의 표를 본다. `common/`에 코드 변경이 없는 작업엔 이 파일을 적용하지 않는다.
+`common`(부모)은 17개 모듈(`common-core`·`-exception`·`-validation`·`-time`·`-jpa`·`-event`·`-web`·`-grpc`·`-id`·`-inbox`·`-outbox`·`-redis`·`-redisson`·`-util`·`-tx`·`-mongo`·`-retry`)을 `api`로 재수출하는 파사드다. 실제 소비는 `common-arch-test`의 `testRuntimeOnly` 하나뿐이라, 재수출 목록은 편의가 아니라 **ArchUnit 커버리지 통로**다. `common-test`·`common-arch-test`·`common-actuator-*`는 파사드에서 제외되어 필요한 곳만 개별 의존한다. 각 모듈 역할은 [`../docs/modules/COMMON.md §3`](../docs/modules/COMMON.md)의 표를 본다. `common/`에 코드 변경이 없는 작업엔 이 파일을 적용하지 않는다.
 
 ## 주요 변경 규칙
 

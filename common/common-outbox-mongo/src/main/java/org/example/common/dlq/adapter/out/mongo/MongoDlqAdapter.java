@@ -1,8 +1,8 @@
 package org.example.common.dlq.adapter.out.mongo;
 
+import org.example.common.mongo.exception.MongoTransientFailures;
 import org.example.common.dlq.application.port.out.DlqPersistencePort;
 import org.example.common.dlq.exception.TemporaryDlqPersistenceException;
-import org.example.common.outbox.adapter.out.mongo.MongoTransientFailures;
 import java.util.List;
 import java.util.ArrayList;
 import java.time.Instant;

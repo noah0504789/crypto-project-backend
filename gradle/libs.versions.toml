@@ -38,6 +38,8 @@ spotless-gradle-plugin = { group = "com.diffplug.spotless", name = "spotless-plu
 
 spring-boot-starter-actuator = { group = "org.springframework.boot", name = "spring-boot-starter-actuator", version.ref = "spring-boot" }
 spring-boot-starter-aop      = { group = "org.springframework.boot",  name = "spring-boot-starter-aop" }
+spring-retry = { group = "org.springframework.retry", name = "spring-retry" }
+spring-kafka = { group = "org.springframework.kafka", name = "spring-kafka" }
 spring-boot-starter-validation      = { group = "org.springframework.boot",  name = "spring-boot-starter-validation" }
 spring-boot-starter-web      = { group = "org.springframework.boot",  name = "spring-boot-starter-web" }
 spring-boot-starter-webflux  = { group = "org.springframework.boot", name = "spring-boot-starter-webflux", version.ref = "spring-boot" }

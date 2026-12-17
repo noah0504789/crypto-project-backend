@@ -7,4 +7,7 @@ dependencies {
 
     implementation project(':common:common-time')
     implementation project(':common:common-core')
+    api project(':common:common-tx')
+
+    testImplementation project(':common:common-test')
 }
