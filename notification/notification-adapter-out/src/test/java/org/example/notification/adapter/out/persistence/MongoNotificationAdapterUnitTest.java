@@ -1,5 +1,8 @@
 package org.example.notification.adapter.out.persistence;
 
+import org.example.notification.application.exception.TemporaryNotificationPersistenceException;
+import org.example.notification.application.exception.NotificationPersistException;
+import com.mongodb.MongoTimeoutException;
 import org.bson.types.ObjectId;
 import org.example.common.time.Clock;
 import org.example.common.time.ServiceTimeConverter;
@@ -88,6 +91,25 @@ class MongoNotificationAdapterUnitTest {
     @Nested
     @DisplayName("saveRecipients")
     class SaveRecipientsTest {
+
+        @Test
+        @DisplayName("MongoDB 일시 장애는 재시도 대상(TemporaryNotificationPersistenceException)으로 번역한다")
+        void translatesTransientFailure() {
+            doThrow(new MongoTimeoutException("timeout")).when(notificationRecipientRepository).saveAllBulk(any());
+
+            assertThrows(TemporaryNotificationPersistenceException.class,
+                    () -> sut.saveRecipients(List.of(mongoRecipient(recipientId1, notificationId1, false, deliveredAt1).toDomain())));
+        }
+
+        @Test
+        @DisplayName("일시 장애가 아닌 실패는 재시도 대상이 아닌 NotificationPersistException 으로 번역한다")
+        void translatesPermanentFailure() {
+            doThrow(new IllegalStateException("bad document")).when(notificationRecipientRepository).saveAllBulk(any());
+
+            NotificationPersistException thrown = assertThrows(NotificationPersistException.class,
+                    () -> sut.saveRecipients(List.of(mongoRecipient(recipientId1, notificationId1, false, deliveredAt1).toDomain())));
+            assertFalse(thrown instanceof TemporaryNotificationPersistenceException);
+        }
 
         @Test
         @DisplayName("수신자 알림 목록을 벌크 저장한다")

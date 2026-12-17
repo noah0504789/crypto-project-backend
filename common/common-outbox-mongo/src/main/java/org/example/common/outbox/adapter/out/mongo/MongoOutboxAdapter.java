@@ -1,5 +1,6 @@
 package org.example.common.outbox.adapter.out.mongo;
 
+import org.example.common.mongo.exception.MongoTransientFailures;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;

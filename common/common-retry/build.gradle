@@ -1,0 +1,9 @@
+plugins {
+    id 'crypto-common-library'
+}
+
+dependencies {
+    api(libs.spring.retry)
+    api(libs.spring.kafka)
+    implementation(libs.spring.boot.starter.aop)
+}

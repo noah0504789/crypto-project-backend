@@ -22,4 +22,5 @@ dependencies {
     api project(':common:common-util')
     api project(':common:common-tx')
     api project(':common:common-mongo')
+    api project(':common:common-retry')
 }

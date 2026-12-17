@@ -9,6 +9,7 @@ dependencies {
     implementation project(':common:common-web')
     implementation project(':common:common-outbox-core')
     implementation project(':common:common-grpc-server')
+    implementation project(':common:common-retry')
     implementation project(':protobuf')
     implementation project(':chat:chat-application')
     implementation(libs.grpc.server.spring.boot.starter)

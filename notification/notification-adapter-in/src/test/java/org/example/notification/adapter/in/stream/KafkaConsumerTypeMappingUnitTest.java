@@ -1,5 +1,6 @@
 package org.example.notification.adapter.in.stream;
 
+import org.example.notification.application.event.dlq.NotificationSaveDlqEvent;
 import org.example.notification.application.event.NotificationSaveEvent;
 import org.apache.kafka.common.header.internals.RecordHeaders;
 import org.example.common.enums.KafkaMessageType;
@@ -26,7 +27,8 @@ class KafkaConsumerTypeMappingUnitTest {
 
     private static final Map<KafkaMessageType, Class<?>> CONSUMED_EVENTS = Map.ofEntries(
             entry(KafkaMessageType.PRICE_ALERT_DETECTED, org.example.marketdetection.contract.event.PriceAlertDetectedEvent.class),
-            entry(KafkaMessageType.NOTIFICATION_SAVE, NotificationSaveEvent.class)
+            entry(KafkaMessageType.NOTIFICATION_SAVE, NotificationSaveEvent.class),
+            entry(KafkaMessageType.NOTIFICATION_SAVE_DLQ, NotificationSaveDlqEvent.class)
     );
 
     private JsonDeserializer<Object> deserializer;
@@ -70,6 +72,9 @@ class KafkaConsumerTypeMappingUnitTest {
     void producerMessageTypeMatchesMapping() {
         NotificationSaveEvent event = mock(NotificationSaveEvent.class, CALLS_REAL_METHODS);
         assertThat(event.getMessageType()).isEqualTo(KafkaMessageType.NOTIFICATION_SAVE.getValue());
+
+        NotificationSaveDlqEvent dlqEvent = mock(NotificationSaveDlqEvent.class, CALLS_REAL_METHODS);
+        assertThat(dlqEvent.getMessageType()).isEqualTo(KafkaMessageType.NOTIFICATION_SAVE_DLQ.getValue());
     }
 
     private Class<?> resolve(String typeId) {

@@ -186,7 +186,8 @@ graph TB
 | common-redis | Redis 코덱·Fail-open | `RedisValueCodec`, `RedisHashCodec`, `CacheFailOpen(Aspect)` |
 | common-redisson | 분산락 | `DistributedLockExecutor`, `RedissonConfig` |
 | common-id | Snowflake ID 생성 | (직접 열람 안 함, `idgen.yml`/user에서 사용) |
-| common-mongo | Mongo 설정 | (직접 열람 안 함, chat/notification 사용) |
+| common-mongo | Mongo 설정·일시 장애 판정 | `MongoTransientFailures` (chat/notification/outbox-mongo 사용) |
+| common-retry | 재시도·소비 에러 처리 | `RetryConfig`, `nonSkippingConsumerErrorHandler` (chat 사용) |
 | common-test | 테스트 픽스처 | testcontainers/embedded mysql·redis·mongo (직접 열람 안 함) |
 | common-arch-test | ArchUnit 규칙 | 모든 서비스 CI 게이트 (규칙 내용 직접 열람 안 함) |
 | common-actuator-core/webmvc/webflux | 모니터링 공통 | (직접 열람 안 함) |
@@ -243,6 +244,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 | `chat.room.info-cache.invalidate.dlq.v1` | `ChatRoomInfoCacheInvalidateDlqEvent` |
 | `chat.room.info-cache.invalidate.v1` | `ChatRoomInfoCacheInvalidateEvent` |
 | `market.catalog.changed.broadcast.v1` | `MarketCatalogChangedBroadcastEvent` |
+| `notification.save.dlq.v1` | `NotificationSaveDlqEvent` |
 | `notification.save.v1` | `NotificationSaveEvent` |
 | `notification.web.broadcast.v1` | `WebNotificationBroadcastEvent` |
 | `price.alert.detected.v1` | `PriceAlertDetectedEvent` |

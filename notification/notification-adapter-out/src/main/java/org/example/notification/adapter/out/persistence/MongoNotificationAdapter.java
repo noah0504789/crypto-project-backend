@@ -2,7 +2,10 @@ package org.example.notification.adapter.out.persistence;
 
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
+import org.example.common.mongo.exception.MongoTransientFailures;
 import org.example.common.time.Clock;
+import org.example.notification.application.exception.NotificationPersistException;
+import org.example.notification.application.exception.TemporaryNotificationPersistenceException;
 import org.example.notification.application.port.out.NotificationPersistencePort;
 import org.example.notification.domain.model.Notification;
 import org.example.notification.domain.model.NotificationRecipient;
@@ -22,11 +25,11 @@ public class MongoNotificationAdapter implements NotificationPersistencePort {
 
     @Override
     public Notification save(Notification notification) {
-        MongoNotification saved = notificationRepository.save(
-                MongoNotification.fromDomain(notification)
-        );
-
-        return saved.toDomain();
+        try {
+            return notificationRepository.save(MongoNotification.fromDomain(notification)).toDomain();
+        } catch (RuntimeException e) {
+            throw translate("failed to save notification. id=" + notification.getId(), e);
+        }
     }
 
     @Override
@@ -39,7 +42,17 @@ public class MongoNotificationAdapter implements NotificationPersistencePort {
                 .map(MongoNotificationRecipient::fromDomain)
                 .toList();
 
-        notificationRecipientRepository.saveAllBulk(documents);
+        try {
+            notificationRecipientRepository.saveAllBulk(documents);
+        } catch (RuntimeException e) {
+            throw translate("failed to save notification recipients. size=" + documents.size(), e);
+        }
+    }
+
+    private static NotificationPersistException translate(String message, RuntimeException e) {
+        return MongoTransientFailures.isTransient(e)
+                ? new TemporaryNotificationPersistenceException(message, e)
+                : new NotificationPersistException(message, e);
     }
 
     @Override

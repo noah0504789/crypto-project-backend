@@ -1,5 +1,9 @@
 package org.example.notification.adapter.in.stream;
 
+import org.example.notification.application.port.in.NotificationDlqHandler;
+import org.example.common.event.RecoverableEvent;
+import org.example.common.enums.KafkaHeaderKey;
+import org.example.common.dlq.application.port.in.DlqRecordUseCase;
 import org.example.common.inbox.exception.DuplicateInboxException;
 import org.example.marketdetection.contract.event.PriceAlertDetectedEvent;
 import org.example.notification.application.port.in.PriceAlertNotificationCommandUseCase;
@@ -13,6 +17,7 @@ import org.springframework.messaging.support.MessageBuilder;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
+import static org.mockito.Mockito.never;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -69,5 +74,40 @@ class KafkaNotificationBinderUnitTest {
                         entry("avgPrice", 100.0),
                         entry("changeRate", 0.1),
                         entry("threshold", "PERCENT_3"));
+    }
+
+    @Test
+    @DisplayName("DLQ 이벤트 재처리에 성공하면 DLQ 기록을 완료로 남긴다")
+    void notificationDlqEventConsumerCompletes() {
+        NotificationDlqHandler handler = mock(NotificationDlqHandler.class);
+        DlqRecordUseCase dlqRecord = mock(DlqRecordUseCase.class);
+        RecoverableEvent<NotificationDlqHandler> event = mock(RecoverableEvent.class);
+
+        new KafkaNotificationBinder().notificationDlqEventConsumer(handler, dlqRecord).accept(dlqMessage(event));
+
+        verify(event).handle(handler);
+        verify(dlqRecord).complete("dlq-1");
+    }
+
+    @Test
+    @DisplayName("DLQ 이벤트 재처리가 실패하면 실패로 기록하고 소비는 끝낸다")
+    void notificationDlqEventConsumerRecordsFailure() {
+        NotificationDlqHandler handler = mock(NotificationDlqHandler.class);
+        DlqRecordUseCase dlqRecord = mock(DlqRecordUseCase.class);
+        RecoverableEvent<NotificationDlqHandler> event = mock(RecoverableEvent.class);
+        doThrow(new RuntimeException("mongo down")).when(event).handle(handler);
+
+        assertThatCode(() -> new KafkaNotificationBinder().notificationDlqEventConsumer(handler, dlqRecord).accept(dlqMessage(event)))
+                .doesNotThrowAnyException();
+
+        verify(dlqRecord).fail("dlq-1", "mongo down");
+        verify(dlqRecord, never()).complete(any());
+    }
+
+    private static Message<RecoverableEvent<NotificationDlqHandler>> dlqMessage(RecoverableEvent<NotificationDlqHandler> event) {
+        return MessageBuilder.withPayload(event)
+                .setHeader(KafkaHeaderKey.DLQ_ID.value(), "dlq-1")
+                .setHeader(KafkaHeaderKey.TRANSACTION_ID.value(), "tx-1")
+                .build();
     }
 }
