@@ -296,7 +296,7 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 | `RedisChatMessageAdapter` / `RedisChatRoomAdapter` | `*CachePort` 구현(Redis Cluster) |
 | `RedisCollectionRegistry`(adapter-out) | master/replica `RedisSet`/`RedisZSet` 캐싱 획득 |
 | `ChatMessageScheduler` | 매일 03:00 캐시에서 7일 초과 메시지 제거(§13) |
-| `ChatRoomCleanupScheduler` | 닫힌 방(`cleanupPending=true`)의 메시지 soft delete·멤버십 삭제(§7, 기본 1분마다 100개) |
+| `ChatRoomCleanupScheduler` | 닫힌 방(`cleanupPending=true`)의 메시지 soft delete·멤버십 삭제(§7, 매일 03:00 — 100개씩 남은 방이 없을 때까지) |
 | `ObjectIdChatRoomIdGeneratorAdapter` | 방 id = Mongo `ObjectId`(hex) 생성 |
 
 ## 7. 방 명령 흐름 (ChatRoomCommandService)
@@ -316,7 +316,7 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 - **실패하면 요청이 실패한다**: 어댑터가 쓰기 실패를 `MongoChatPersistenceExceptionTranslator` 로 번역한다(일시 장애 = `TemporaryChatPersistenceException`). 방이 없으면 `ChatRoomNotFoundException` 그대로다.
 - **트랜잭션은 생성만**: `create` 만 `@Transactional("chatMongoTransactionManager")` 로 방과 방장 멤버십을 함께 쓰고, 캐시는 `AfterCommitExecutor` 로 커밋 뒤에 반영한다(새 문서라 다른 요청과 경합하지 않는다).
 - **수정·참여는 트랜잭션 없이**: 둘 다 방 문서 하나에 대한 원자 연산이다. 트랜잭션으로 묶으면 같은 방에 동시에 참여할 때 한 요청만 성공하고 나머지는 WriteConflict(112)로 실패한다(10명 동시 참여 시 9명 실패를 실제 Mongo 로 재현).
-- **퇴장·삭제는 MongoDB 먼저, 정리는 스케줄러로**: 트랜잭션 없이 방 문서 하나에 대한 원자 연산으로 확정한다. 마지막 두 명이 동시에 나가도 방은 한 번만 닫히고, 폐쇄와 참여가 겹치면 먼저 반영된 쪽이 이긴다. 퇴장자 멤버십은 원자 연산 **전에** 지워, 원자 연산이 실패해도 다시 퇴장하면 처음부터 반복되고 늦게 도는 삭제가 재참여자의 새 멤버십을 지우지 않는다. 방을 닫는 연산이 `cleanupPending=true` 를 함께 남기고, `ChatRoomCleanupScheduler`(기본 1분, 한 번에 100개)가 메시지 soft delete → 멤버십 삭제 → 표시 해제 순서로 정리한다. 정리는 여러 번 해도 결과가 같고, 닫힌 방은 조회에서 걸러지며 다시 참여할 수 없어 정리가 늦어도 사용자에게 보이지 않는다. 캐시는 MongoDB 확정 뒤에 지우며 Redis 실패는 보정 이벤트로 재시도한다 — MongoDB 가 실패하면 캐시는 건드리지 않는다.
+- **퇴장·삭제는 MongoDB 먼저, 정리는 스케줄러로**: 트랜잭션 없이 방 문서 하나에 대한 원자 연산으로 확정한다. 마지막 두 명이 동시에 나가도 방은 한 번만 닫히고, 폐쇄와 참여가 겹치면 먼저 반영된 쪽이 이긴다. 퇴장자 멤버십은 원자 연산 **전에** 지워, 원자 연산이 실패해도 다시 퇴장하면 처음부터 반복되고 늦게 도는 삭제가 재참여자의 새 멤버십을 지우지 않는다. 방을 닫는 연산이 `cleanupPending=true` 를 함께 남기고, `ChatRoomCleanupScheduler`(매일 03:00, 100개씩 남은 방이 없을 때까지)가 메시지 soft delete → 멤버십 삭제 → 표시 해제 순서로 정리한다. 정리는 여러 번 해도 결과가 같고, 닫힌 방은 조회에서 걸러지며 다시 참여할 수 없어 정리가 늦어도 사용자에게 보이지 않는다. 캐시는 MongoDB 확정 뒤에 지우며 Redis 실패는 보정 이벤트로 재시도한다 — MongoDB 가 실패하면 캐시는 건드리지 않는다.
 - **일시 장애 분류**: 트랜잭션 안 쓰기 충돌처럼 드라이버가 `TransientTransactionError` 라벨을 붙인 실패도 일시 장애다. Spring 은 WriteConflict(112)를 `DataIntegrityViolationException` 으로 번역해 라벨 없이는 영구 실패로 보였다.
 - **제목 충돌**: 요청 검증(`@UniqueChatRoomTitle`)을 통과한 동시 요청이 같은 제목으로 생성·수정하면 Mongo 제목 unique 인덱스가 막고, 어댑터가 `DuplicateChatRoomTitleException`(→ 409)으로 바꾼다. 생성은 트랜잭션 안이라 겹치는 두 번째 요청이 먼저 WriteConflict(일시 장애)를 받으므로, `create` 는 트랜잭션 바깥에서 `@Retryable`(`chat.retry.*`, 3회·100ms×2)로 다시 시도해 409 로 떨어지게 한다. 재시도 advice 는 트랜잭션 advice 바깥이다(`@EnableRetry` 기본 순서, `ChatRoomCreateRetryIntegrationTest` 로 확인).
 - **이중 쓰기**: 캐시 삭제가 실패할 때만 무효화 Outbox 이벤트를 별도로 기록한다. Mongo 쓰기와 원자적이지 않지만, 보정 이벤트가 유실돼도 캐시는 조회 repair·TTL 로 회복되므로 허용한다.
@@ -467,7 +467,7 @@ proto: `protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto`. 서�
 
 | 컨슈머 이벤트 | 하는 일 | 사용한 전략 |
 |---|---|---|
-| `ChatRoomActiveEvent` | 멤버의 `lastMsgReadSeq` 갱신 | 동일 멤버십 ID에 `$max`로 upsert해 늦게 도착한 과거 이벤트가 값을 되돌리지 못한다 |
+| `ChatRoomActiveEvent` | 멤버의 `lastMsgReadSeq` 갱신 | 동일 멤버십 ID에 `$max`로 upsert해 늦게 도착한 과거 이벤트가 값을 되돌리지 못한다. 방이 닫혔으면 반영하지 않고 정상 처리로 끝낸다(정리 끝난 방에 멤버십이 다시 생기지 않게) |
 | `ChatRoomCacheDelete/InvalidateEvent`·`ChatRoomMemberActivityCacheInvalidateEvent` | 방 캐시 삭제·무효화 | 반복 삭제 허용 |
 | `ChatMessagePersistEvent` | 신규 메시지 batch 저장 후 방별 `msgCnt`·`lastMsgSeq`·`lastMsgCreatedAt` 갱신 | batch 안을 `messageId`로 중복 제거하고 이미 저장된 ID를 제외한 신규 메시지만 방 상태에 반영 |
 | ChatRoom DLQ 이벤트 | 원본 방 활동·캐시 처리를 재수행한 뒤 DLQ 완료 상태 반영 | 원본 도메인 자연 키 + 안정적인 `dlq_id`/`event_id` |

@@ -1,5 +1,8 @@
 package org.example.chat.chatroom.application.service;
 
+import org.example.chat.chatroom.domain.model.ChatRoom;
+import java.time.LocalDateTime;
+import java.util.Optional;
 import org.example.chat.chatroom.application.event.dlq.ChatRoomInfoCacheInvalidateDlqEvent;
 import org.example.chat.chatroom.application.event.dlq.*;
 import org.example.chat.chatroom.application.port.out.ChatRoomCachePort;
@@ -15,6 +18,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Set;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.*;
 
@@ -58,6 +63,8 @@ class ChatRoomDlqServiceUnitTest {
                             ERROR_MESSAGE
                     );
 
+            given(persistence.findById(ROOM_ID)).willReturn(Optional.of(openRoom()));
+
             // when
             sut.handle(event);
 
@@ -68,6 +75,19 @@ class ChatRoomDlqServiceUnitTest {
 
             then(cache)
                     .shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("방이 닫혔으면 멤버십을 반영하지 않는다")
+        void handle_shouldSkip_whenRoomClosed() {
+            // given
+            given(persistence.findById(ROOM_ID)).willReturn(Optional.empty());
+
+            // when
+            sut.handle(new ChatRoomActiveDlqEvent(ROOM_ID, MEMBER_ID, 10L, 100L, ERROR_MESSAGE));
+
+            // then
+            then(persistence).should(never()).activateMembership(any(), any(), any());
         }
     }
 
@@ -153,4 +173,7 @@ class ChatRoomDlqServiceUnitTest {
         }
     }
 
+    private ChatRoom openRoom() {
+        return ChatRoom.create(ROOM_ID, HOST_ID, TITLE, "description", category, LocalDateTime.of(2026, 1, 1, 12, 0));
+    }
 }

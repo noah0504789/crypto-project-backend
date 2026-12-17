@@ -1,5 +1,6 @@
 package org.example.chat.chatroom.application.service;
 
+import java.util.Optional;
 import org.example.chat.chatroom.application.event.ChatRoomInfoCacheInvalidateEvent;
 import org.example.chat.chatroom.application.event.*;
 import org.example.chat.chatroom.application.event.dlq.ChatRoomDlqEventList;
@@ -68,6 +69,8 @@ class ChatRoomEventServiceUnitTest {
                     lastMsgMs
             );
 
+            given(persistence.findById(ROOM_ID)).willReturn(Optional.of(openRoom()));
+
             // when
             sut.handle(event, TX_ID);
 
@@ -81,6 +84,20 @@ class ChatRoomEventServiceUnitTest {
 
             then(dlqEventListPublishPort)
                     .shouldHaveNoInteractions();
+        }
+
+        @Test
+        @DisplayName("방이 닫혔으면 멤버십을 반영하지 않고 정상 처리로 끝낸다")
+        void handle_shouldSkip_whenRoomClosed() {
+            // given
+            given(persistence.findById(ROOM_ID)).willReturn(Optional.empty());
+
+            // when
+            sut.handle(new ChatRoomActiveEvent(ROOM_ID, MEMBER_ID, 10L, 100L), TX_ID);
+
+            // then
+            then(persistence).should(never()).activateMembership(any(), any(), any());
+            then(dlqEventListPublishPort).shouldHaveNoInteractions();
         }
     }
 
@@ -336,5 +353,9 @@ class ChatRoomEventServiceUnitTest {
         given(exception.getMessage()).willReturn(ERROR_MESSAGE);
 
         return exception;
+    }
+
+    private ChatRoom openRoom() {
+        return ChatRoom.create(ROOM_ID, HOST_ID, TITLE, "description", category, LocalDateTime.of(2026, 1, 1, 12, 0));
     }
 }

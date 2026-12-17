@@ -15,7 +15,7 @@ public class ChatRoomCleanupScheduler {
     private final ChatRoomCleanupUseCase chatRoomCleanupUseCase;
     private final ChatRoomCleanupProperties properties;
 
-    @Scheduled(fixedDelayString = "${chat.scheduler.room-cleanup.fixed-delay-ms}")
+    @Scheduled(cron = "${chat.scheduler.room-cleanup.cron}")
     public void cleanupClosedRooms() {
         int cleaned = chatRoomCleanupUseCase.cleanupClosedRooms(properties.batchSize());
         if (cleaned > 0) {

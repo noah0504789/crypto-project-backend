@@ -15,6 +15,8 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 
 @ExtendWith(MockitoExtension.class)
 class ChatRoomCleanupServiceUnitTest {
@@ -45,5 +47,30 @@ class ChatRoomCleanupServiceUnitTest {
         assertThat(cleaned).isEqualTo(2);
         then(persistence).should().cleanupClosedRoom("room-1");
         then(persistence).should().cleanupClosedRoom("room-3");
+    }
+
+    @Test
+    @DisplayName("한 묶음이 가득 차면 남은 방이 없을 때까지 다음 묶음을 이어서 정리한다")
+    void cleanupClosedRooms_repeatsUntilDrained() {
+        given(persistence.findRoomIdsPendingCleanup(2))
+                .willReturn(List.of("room-1", "room-2"))
+                .willReturn(List.of("room-3"));
+
+        int cleaned = sut.cleanupClosedRooms(2);
+
+        assertThat(cleaned).isEqualTo(3);
+        then(persistence).should(times(2)).findRoomIdsPendingCleanup(2);
+    }
+
+    @Test
+    @DisplayName("한 묶음에서 하나도 정리하지 못하면 같은 방을 반복하지 않고 다음 실행으로 넘긴다")
+    void cleanupClosedRooms_stopsWhenNoProgress() {
+        given(persistence.findRoomIdsPendingCleanup(2)).willReturn(List.of("room-1", "room-2"));
+        doThrow(new RuntimeException("mongo down")).when(persistence).cleanupClosedRoom(anyString());
+
+        int cleaned = sut.cleanupClosedRooms(2);
+
+        assertThat(cleaned).isZero();
+        then(persistence).should(times(1)).findRoomIdsPendingCleanup(2);
     }
 }
