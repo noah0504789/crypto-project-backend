@@ -37,7 +37,7 @@ public class PriceAlertNotificationCommandService implements PriceAlertNotificat
 
     @Override
     @Transactional(
-            transactionManager = "transactionManager",
+            transactionManager = "notificationMongoTransactionManager",
             rollbackFor = DuplicateInboxException.class
     )
     public void create(PriceAlertNotificationCreateCommand command) {

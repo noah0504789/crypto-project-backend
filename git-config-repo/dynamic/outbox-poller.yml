@@ -82,3 +82,4 @@ mongo:
   authSource: admin
   databases:
     chat: chat
+    notification: notification

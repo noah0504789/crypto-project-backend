@@ -14,6 +14,7 @@ dependencies {
     api project(':common:common-grpc-server')
     api project(':common:common-id')
     api project(':common:common-inbox-jpa')
+    api project(':common:common-inbox-mongo')
     api project(':common:common-outbox-jpa')
     api project(':common:common-outbox-mongo')
     api project(':common:common-redis')
