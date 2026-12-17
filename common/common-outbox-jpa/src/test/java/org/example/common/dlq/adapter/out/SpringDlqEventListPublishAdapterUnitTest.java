@@ -95,29 +95,24 @@ class SpringDlqEventListPublishAdapterUnitTest {
         }
 
         @Test
-        @DisplayName("발행 중 일시적 DataAccessException이 발생하면 TemporaryDlqPersistenceException으로 변환한다")
-        void publishThrowsTemporaryDlqPersistenceExceptionWhenTemporaryFailureOccurs() {
+        @DisplayName("저장 어댑터가 일시 장애로 번역한 TemporaryDlqPersistenceException은 감싸지 않고 그대로 전파한다")
+        void publishPropagatesTemporaryDlqPersistenceException() {
             // given
             AbstractDlqEventList eventList = mock(AbstractDlqEventList.class);
             AbstractDlqEvent event = mock(AbstractDlqEvent.class);
 
-            RuntimeException exception =
-                    new TransientDataAccessResourceException("temporary dlq failure");
+            TemporaryDlqPersistenceException exception = new TemporaryDlqPersistenceException(
+                    "temporary dlq failure", new TransientDataAccessResourceException("write conflict"));
 
             when(eventList.getEventList())
                     .thenReturn(List.of(event));
-            when(eventList.getTxId())
-                    .thenReturn("tx-1");
             doThrow(exception)
                     .when(publisher)
                     .publishEvent(eventList);
 
             // when & then
             assertThatThrownBy(() -> sut.publish(eventList))
-                    .isInstanceOf(TemporaryDlqPersistenceException.class)
-                    .hasMessageContaining("failed to publish dlq event list")
-                    .hasMessageContaining("txId=tx-1")
-                    .hasCause(exception);
+                    .isSameAs(exception);
         }
 
         @Test
