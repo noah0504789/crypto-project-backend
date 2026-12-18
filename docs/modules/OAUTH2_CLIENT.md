@@ -45,8 +45,8 @@
 
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
-| `-application` | application | OIDC 프로필 추출, 로그인/로그아웃 핸들러, AuthorizedClient(Redis/gRPC), token/user 서비스·포트 | `common-core`, `spring-boot-starter-oauth2-client` |
-| `-adapter-in` | adapter-in | 시큐리티/OAuth2 설정, `AuthController`(`/auth/refresh`) | `common-web`, application |
+| `-application` | application | 회원 find-or-create(`UserSignInUseCase`), 로그인/로그아웃 핸들러, AuthorizedClient(Redis/gRPC), token/user 서비스·포트 | `common-core`, `spring-boot-starter-oauth2-client` |
+| `-adapter-in` | adapter-in | 시큐리티/OAuth2 설정, `AuthController`(`/auth/refresh`), OIDC 로드·provider claim 해석(`adapter/in/oidc/`) | `common-web`, application |
 | `-adapter-out` | adapter-out | `GrpcAuthServerTokenAdapter`(→auth server client), `GrpcUserAdapter`(→user client) | `oauth2-authorization-server-client`, `user-client` |
 | `-bootstrap` | 실행 | `Main`, `application.yml` | 위 3개 + config/eureka/bus |
 
@@ -58,8 +58,9 @@
 |---|---|---|
 | `SecurityFilterChainConfig` | adapter-in | `oauth2Login`(stateless), 커스텀 resolver/service/handler 연결, `/auth/logout` |
 | `OAuth2Config` | adapter-in | authorization request resolver(google `access_type=offline`), token-exchange/refresh 응답 클라이언트 |
-| `CustomOidcUserService` | application | OIDC 로드 → 프로필 추출 → user find-or-create → `CustomOidcUser` 생성 |
-| `OidcProviderProfileResolver` + `*Extractor` | application | provider별 sub/email/nickname 추출(google/kakao) |
+| `CustomOidcUserService` | adapter-in | OIDC 로드 → claim을 `UserSignInCommand`로 변환 → `UserSignInUseCase.findOrSignUp` → `CustomOidcUser` 생성 |
+| `OidcProviderProfileResolver` + `*Extractor` | adapter-in | provider별 sub/email/nickname 추출(google/kakao). 공급자 claim 이름은 이 클래스들만 안다 |
+| `UserCommandService` | application | `UserSignInUseCase` 구현. 이메일로 회원 조회, 없으면 OAuth2 가입 |
 | `CustomOAuth2LoginSuccessHandler` | application | provider 토큰 → 내부 AS token-exchange → refresh 쿠키 + SPA redirect(`?accessToken=`) |
 | `CustomLogoutSuccessHandler` | application | access 블랙리스트 등록 + refresh 쿠키 삭제 + AuthorizedClient 삭제 |
 | `CustomOAuth2LoginFailureHandler` | application | 실패 시 프론트 실패 URL로 redirect |
@@ -68,7 +69,7 @@
 | `RefreshTokenService` | application | RefreshTokenUseCase 구현, refresh grant와 토큰 값 조회 |
 | `GrpcAuthServerTokenAdapter` | adapter-out | `AuthServerTokenPort` 구현 → `Oauth2AuthorizationServerClient` |
 | `GrpcUserAdapter` | adapter-out | `UserPort` 구현 → `UserClient`(find/signUp). 회원 gRPC 응답을 `UserAccountResult`로 바꾼다 |
-| `UserRoleAuthorityMapper` | application | 역할 문자열 → `ROLE_*` GrantedAuthority(기본 `ROLE_USER`) |
+| `UserRoleAuthorityMapper` | adapter-in | 역할 문자열 → `ROLE_*` GrantedAuthority(기본 `ROLE_USER`) |
 
 ## 6. 주요 흐름
 
@@ -146,8 +147,8 @@ graph TB
 
 | 계층 | 테스트 | 검증 범위 |
 |---|---|---|
-| adapter-in | `AuthControllerTest`, E2E `AuthLogoutE2ETest`, `AuthRefreshE2ETest`, `OAuth2AuthorizationRedirectE2ETest` | 인증 controller·쿠키·로그인/로그아웃 핸들러·토큰 갱신·OAuth2 authorization redirect |
-| application | `CustomOidcUserServiceTest`, `CustomOAuth2AuthorizedClientTokenServiceTest`, `RefreshTokenServiceTest`, `Google/KakaoOidcProviderProfileExtractorTest` | OIDC 사용자/authorized client·refresh token·provider profile |
+| adapter-in | `AuthControllerTest`, E2E `AuthLogoutE2ETest`, `AuthRefreshE2ETest`, `OAuth2AuthorizationRedirectE2ETest`, `CustomOidcUserServiceUnitTest`, `Abstract/Google/KakaoOidcProviderProfileExtractorUnitTest` | 인증 controller·쿠키·로그인/로그아웃 핸들러·토큰 갱신·OAuth2 authorization redirect·OIDC 사용자·provider profile |
+| application | `UserCommandServiceUnitTest`, `CustomOAuth2AuthorizedClientTokenServiceTest`, `RefreshTokenServiceTest` | 회원 find-or-create·authorized client·refresh token |
 | 테스트 의존성 대체 | 다수의 `Test*DependencyConfig` | 외부 gRPC/security 의존성 대체 |
 
 ## 10. 컴파일 · 테스트 · CI 명령

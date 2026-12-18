@@ -5,16 +5,14 @@ import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
-import org.example.oauth2.client.oidc.CustomOidcUser;
-import org.example.oauth2.client.oidc.CustomOidcUserService;
-import org.example.oauth2.client.oidc.profile.OidcProviderProfile;
-import org.example.oauth2.client.oidc.profile.OidcProviderProfileResolver;
-import org.example.oauth2.client.user.application.service.UserCommandService;
-import org.example.oauth2.client.user.application.service.UserQueryService;
-import org.example.oauth2.client.user.application.service.UserRoleAuthorityMapper;
+import org.example.oauth2.client.adapter.in.oidc.CustomOidcUser;
+import org.example.oauth2.client.adapter.in.oidc.CustomOidcUserService;
+import org.example.oauth2.client.adapter.in.oidc.UserRoleAuthorityMapper;
+import org.example.oauth2.client.adapter.in.oidc.profile.OidcProviderProfileResolver;
+import org.example.oauth2.client.user.application.service.command.UserSignInCommand;
 import org.example.oauth2.client.user.application.service.result.UserAccountResult;
+import org.example.oauth2.client.user.port.in.UserSignInUseCase;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -53,10 +51,7 @@ class CustomOidcUserServiceUnitTest {
     private OidcProviderProfileResolver profileResolver;
 
     @Mock
-    private UserQueryService userQueryService;
-
-    @Mock
-    private UserCommandService userCommandService;
+    private UserSignInUseCase userSignInUseCase;
 
     private final UserRoleAuthorityMapper userRoleAuthorityMapper = new UserRoleAuthorityMapper();
 
@@ -67,15 +62,14 @@ class CustomOidcUserServiceUnitTest {
         sut = new CustomOidcUserService(
                 delegate,
                 profileResolver,
-                userQueryService,
-                userCommandService,
+                userSignInUseCase,
                 userRoleAuthorityMapper
         );
     }
 
     @Test
-    @DisplayName("기존 회원이면 회원가입하지 않고 CustomOidcUser를 반환한다")
-    void loadUser_shouldReturnCustomOidcUser_whenUserExists() {
+    @DisplayName("프로필로 회원을 찾거나 가입한 결과로 CustomOidcUser를 반환한다")
+    void loadUser_shouldReturnCustomOidcUser() {
         // given
         OidcUserRequest userRequest = oidcUserRequest(claims(
         ));
@@ -83,7 +77,7 @@ class CustomOidcUserServiceUnitTest {
         OidcUser oidcUser = oidcUser(claims(
         ));
 
-        OidcProviderProfile profile = new OidcProviderProfile(
+        UserSignInCommand command = new UserSignInCommand(
                 PROVIDER_SUB,
                 EMAIL,
                 NICKNAME
@@ -98,64 +92,9 @@ class CustomOidcUserServiceUnitTest {
                 REGISTRATION_ID,
                 userRequest.getIdToken(),
                 oidcUser
-        )).willReturn(profile);
+        )).willReturn(command);
 
-        given(userQueryService.findByEmail(EMAIL))
-                .willReturn(Optional.of(userResponse));
-
-        // when
-        OidcUser result = sut.loadUser(userRequest);
-
-        // then
-        assertThat(result).isInstanceOf(CustomOidcUser.class);
-
-        assertThat(result.getName()).isEqualTo(EMAIL);
-        assertThat(result.<String>getAttribute("id")).isEqualTo(userResponse.id());
-        assertThat(result.<String>getAttribute("userId")).isEqualTo(userResponse.id());
-        assertThat(result.<String>getAttribute("sub")).isEqualTo(userResponse.sub());
-        assertThat(result.<String>getAttribute("email")).isEqualTo(EMAIL);
-        assertThat(result.<String>getAttribute("nickname")).isEqualTo(NICKNAME);
-        assertThat(result.<String>getAttribute("clientRegistrationId")).isEqualTo(REGISTRATION_ID);
-
-        assertThat(result.getAuthorities())
-                .extracting(GrantedAuthority::getAuthority)
-                .containsExactly("ROLE_USER");
-
-        then(userCommandService)
-                .shouldHaveNoInteractions();
-    }
-
-    @Test
-    @DisplayName("신규 회원이면 OAuth2 회원가입 후 CustomOidcUser를 반환한다")
-    void loadUser_shouldSignUpAndReturnCustomOidcUser_whenUserDoesNotExist() {
-        // given
-        OidcUserRequest userRequest = oidcUserRequest(claims(
-        ));
-
-        OidcUser oidcUser = oidcUser(claims(
-        ));
-
-        OidcProviderProfile profile = new OidcProviderProfile(
-                PROVIDER_SUB,
-                EMAIL,
-                NICKNAME
-        );
-
-        UserAccountResult userResponse = userResponse();
-
-        given(delegate.loadUser(userRequest))
-                .willReturn(oidcUser);
-
-        given(profileResolver.resolve(
-                REGISTRATION_ID,
-                userRequest.getIdToken(),
-                oidcUser
-        )).willReturn(profile);
-
-        given(userQueryService.findByEmail(EMAIL))
-                .willReturn(Optional.empty());
-
-        given(userCommandService.signUpOauth2(PROVIDER_SUB, EMAIL, NICKNAME))
+        given(userSignInUseCase.findOrSignUp(command))
                 .willReturn(userResponse);
 
         // when
@@ -175,10 +114,6 @@ class CustomOidcUserServiceUnitTest {
         assertThat(result.getAuthorities())
                 .extracting(GrantedAuthority::getAuthority)
                 .containsExactly("ROLE_USER");
-
-        then(userCommandService)
-                .should()
-                .signUpOauth2(PROVIDER_SUB, EMAIL, NICKNAME);
     }
 
     @Test
@@ -191,7 +126,7 @@ class CustomOidcUserServiceUnitTest {
         OidcUser oidcUser = oidcUser(claims(
         ));
 
-        OidcProviderProfile profile = new OidcProviderProfile(
+        UserSignInCommand command = new UserSignInCommand(
                 PROVIDER_SUB,
                 EMAIL,
                 NICKNAME
@@ -206,10 +141,10 @@ class CustomOidcUserServiceUnitTest {
                 REGISTRATION_ID,
                 userRequest.getIdToken(),
                 oidcUser
-        )).willReturn(profile);
+        )).willReturn(command);
 
-        given(userQueryService.findByEmail(EMAIL))
-                .willReturn(Optional.of(userResponse));
+        given(userSignInUseCase.findOrSignUp(command))
+                .willReturn(userResponse);
 
         // when
         OidcUser result = sut.loadUser(userRequest);
@@ -230,7 +165,7 @@ class CustomOidcUserServiceUnitTest {
         OidcUser oidcUser = oidcUser(claims(
         ));
 
-        OidcProviderProfile profile = new OidcProviderProfile(
+        UserSignInCommand command = new UserSignInCommand(
                 PROVIDER_SUB,
                 EMAIL,
                 NICKNAME
@@ -245,10 +180,10 @@ class CustomOidcUserServiceUnitTest {
                 REGISTRATION_ID,
                 userRequest.getIdToken(),
                 oidcUser
-        )).willReturn(profile);
+        )).willReturn(command);
 
-        given(userQueryService.findByEmail(EMAIL))
-                .willReturn(Optional.of(userResponse));
+        given(userSignInUseCase.findOrSignUp(command))
+                .willReturn(userResponse);
 
         // when
         OidcUser result = sut.loadUser(userRequest);
@@ -260,7 +195,7 @@ class CustomOidcUserServiceUnitTest {
     }
 
     @Test
-    @DisplayName("profileResolver가 예외를 던지면 회원 조회와 회원가입을 수행하지 않는다")
+    @DisplayName("profileResolver가 예외를 던지면 회원 조회·가입을 요청하지 않는다")
     void loadUser_shouldNotQueryOrSignUp_whenProfileResolveFails() {
         // given
         OidcUserRequest userRequest = oidcUserRequest(claims(
@@ -287,10 +222,7 @@ class CustomOidcUserServiceUnitTest {
         assertThatThrownBy(() -> sut.loadUser(userRequest))
                 .isSameAs(exception);
 
-        then(userQueryService)
-                .shouldHaveNoInteractions();
-
-        then(userCommandService)
+        then(userSignInUseCase)
                 .shouldHaveNoInteractions();
     }
 

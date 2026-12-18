@@ -1,4 +1,4 @@
-package org.example.oauth2.client.user.application.service;
+package org.example.oauth2.client.adapter.in.oidc;
 
 import org.example.common.enums.RoleKey;
 import org.springframework.security.core.GrantedAuthority;

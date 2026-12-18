@@ -1,12 +1,10 @@
-package org.example.oauth2.client.oidc;
+package org.example.oauth2.client.adapter.in.oidc;
 
 import lombok.RequiredArgsConstructor;
-import org.example.oauth2.client.oidc.profile.OidcProviderProfile;
-import org.example.oauth2.client.oidc.profile.OidcProviderProfileResolver;
-import org.example.oauth2.client.user.application.service.UserCommandService;
-import org.example.oauth2.client.user.application.service.UserQueryService;
-import org.example.oauth2.client.user.application.service.UserRoleAuthorityMapper;
+import org.example.oauth2.client.adapter.in.oidc.profile.OidcProviderProfileResolver;
+import org.example.oauth2.client.user.application.service.command.UserSignInCommand;
 import org.example.oauth2.client.user.application.service.result.UserAccountResult;
+import org.example.oauth2.client.user.port.in.UserSignInUseCase;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
@@ -24,8 +22,7 @@ public class CustomOidcUserService implements OAuth2UserService<OidcUserRequest,
 
     private final OidcUserService delegate;
     private final OidcProviderProfileResolver profileResolver;
-    private final UserQueryService userQueryService;
-    private final UserCommandService userCommandService;
+    private final UserSignInUseCase userSignInUseCase;
     private final UserRoleAuthorityMapper userRoleAuthorityMapper;
 
     @Override
@@ -35,9 +32,8 @@ public class CustomOidcUserService implements OAuth2UserService<OidcUserRequest,
         ClientRegistration clientRegistration = userRequest.getClientRegistration();
         String clientRegistrationId = clientRegistration.getRegistrationId();
 
-        OidcProviderProfile profile = profileResolver.resolve(clientRegistrationId, userRequest.getIdToken(), oidcUser);
-        UserAccountResult user = userQueryService.findByEmail(profile.email())
-                .orElseGet(() -> userCommandService.signUpOauth2(profile.providerSub(), profile.email(), profile.nickname()));
+        UserSignInCommand command = profileResolver.resolve(clientRegistrationId, userRequest.getIdToken(), oidcUser);
+        UserAccountResult user = userSignInUseCase.findOrSignUp(command);
 
         Collection<? extends GrantedAuthority> authorities = userRoleAuthorityMapper.toAuthorities(user.roles());
 

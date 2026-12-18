@@ -1,7 +1,8 @@
-package org.example.oauth2.client.oidc.profile;
+package org.example.oauth2.client.adapter.in.oidc.profile;
 
 import lombok.RequiredArgsConstructor;
-import org.example.oauth2.client.oidc.profile.extractor.OidcProviderProfileExtractor;
+import org.example.oauth2.client.adapter.in.oidc.profile.extractor.OidcProviderProfileExtractor;
+import org.example.oauth2.client.user.application.service.command.UserSignInCommand;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
@@ -16,7 +17,7 @@ public class OidcProviderProfileResolver {
 
     private final List<OidcProviderProfileExtractor> extractors;
 
-    public OidcProviderProfile resolve(String clientRegistrationId, OidcIdToken idToken, OidcUser oidcUser) {
+    public UserSignInCommand resolve(String clientRegistrationId, OidcIdToken idToken, OidcUser oidcUser) {
         return extractors.stream()
                 .filter(extractor -> extractor.supports(clientRegistrationId))
                 .findFirst()

@@ -1,7 +1,7 @@
 package oauth2;
 
-import org.example.oauth2.client.oidc.profile.OidcProviderProfile;
-import org.example.oauth2.client.oidc.profile.extractor.AbstractOidcProviderProfileExtractor;
+import org.example.oauth2.client.adapter.in.oidc.profile.extractor.AbstractOidcProviderProfileExtractor;
+import org.example.oauth2.client.user.application.service.command.UserSignInCommand;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
@@ -65,10 +65,10 @@ class AbstractOidcProviderProfileExtractorUnitTest {
         given(oidcUser.getClaimAsString("name")).willReturn("공통 이름");
 
         // when
-        OidcProviderProfile result = sut.extract(idToken, oidcUser);
+        UserSignInCommand result = sut.extract(idToken, oidcUser);
 
         // then
-        assertThat(result).isEqualTo(new OidcProviderProfile(PROVIDER_SUB, TOKEN_EMAIL, "제공자 닉네임"));
+        assertThat(result).isEqualTo(new UserSignInCommand(PROVIDER_SUB, TOKEN_EMAIL, "제공자 닉네임"));
     }
 
     @Test
@@ -81,7 +81,7 @@ class AbstractOidcProviderProfileExtractorUnitTest {
         given(oidcUser.getClaimAsString("name")).willReturn("공통 이름");
 
         // when
-        OidcProviderProfile result = sut.extract(idToken, oidcUser);
+        UserSignInCommand result = sut.extract(idToken, oidcUser);
 
         // then
         assertThat(result.nickname()).isEqualTo("공통 이름");
@@ -96,9 +96,9 @@ class AbstractOidcProviderProfileExtractorUnitTest {
         given(oidcUser.getName()).willReturn("principal-name");
 
         // when
-        OidcProviderProfile result = sut.extract(idToken, oidcUser);
+        UserSignInCommand result = sut.extract(idToken, oidcUser);
 
         // then
-        assertThat(result).isEqualTo(new OidcProviderProfile(PROVIDER_SUB, USER_EMAIL, USER_EMAIL));
+        assertThat(result).isEqualTo(new UserSignInCommand(PROVIDER_SUB, USER_EMAIL, USER_EMAIL));
     }
 }

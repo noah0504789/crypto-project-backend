@@ -1,6 +1,6 @@
-package org.example.oauth2.client.oidc.profile.extractor;
+package org.example.oauth2.client.adapter.in.oidc.profile.extractor;
 
-import org.example.oauth2.client.oidc.profile.OidcProviderProfile;
+import org.example.oauth2.client.user.application.service.command.UserSignInCommand;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
@@ -15,7 +15,7 @@ public abstract class AbstractOidcProviderProfileExtractor implements OidcProvid
     }
 
     @Override
-    public final OidcProviderProfile extract(OidcIdToken idToken, OidcUser oidcUser) {
+    public final UserSignInCommand extract(OidcIdToken idToken, OidcUser oidcUser) {
         String providerSub = resolveSub(idToken);
         String email = resolveEmail(idToken, oidcUser);
         String nickname = firstText(
@@ -25,7 +25,7 @@ public abstract class AbstractOidcProviderProfileExtractor implements OidcProvid
                 oidcUser.getName()
         );
 
-        return new OidcProviderProfile(providerSub, email, nickname);
+        return new UserSignInCommand(providerSub, email, nickname);
     }
 
     protected abstract String registrationId();

@@ -1,7 +1,7 @@
 package org.example.oauth2.client.adapter.in.config;
 
 import org.example.common.properties.ApiPathProperties;
-import org.example.oauth2.client.oidc.CustomOidcUserService;
+import org.example.oauth2.client.adapter.in.oidc.CustomOidcUserService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
