@@ -9,6 +9,7 @@ import org.example.grpc.market.GrpcGetEnabledMarketsResponse;
 import org.example.grpc.market.GrpcMarket;
 import org.example.market.client.MarketClient;
 import org.example.upbitconnector.adapter.out.metrics.UpbitMetricNames;
+import org.example.upbitconnector.adapter.out.upbit.dto.UpbitTickerMessage;
 import org.example.upbitconnector.adapter.out.upbit.dto.UpbitWebsocketRequest;
 import org.example.upbitconnector.application.port.out.UpbitTickerStreamPort;
 import org.example.upbitconnector.application.properties.UpbitProperties;
@@ -112,12 +113,55 @@ public class UpbitWebsocketTickerStreamAdapter implements UpbitTickerStreamPort 
     }
 
     private UpbitTickerEvent toTickerEvent(byte[] frame) {
-        try {
-            UpbitTickerEvent event = objectMapper.readValue(frame, UpbitTickerEvent.class);
+        UpbitTickerMessage message = readTickerMessage(frame);
 
-            return TICKER_TYPE.equals(event.type()) ? event : null;
+        return TICKER_TYPE.equals(message.type()) ? toTickerEvent(message) : null;
+    }
+
+    private UpbitTickerMessage readTickerMessage(byte[] frame) {
+        try {
+            return objectMapper.readValue(frame, UpbitTickerMessage.class);
         } catch (Exception e) {
             throw new UpbitWebsocketException("Failed to deserialize upbit websocket message", e);
         }
+    }
+
+    private UpbitTickerEvent toTickerEvent(UpbitTickerMessage message) {
+        return new UpbitTickerEvent(
+                message.type(),
+                message.code(),
+                message.openingPrice(),
+                message.highPrice(),
+                message.lowPrice(),
+                message.tradePrice(),
+                message.prevClosingPrice(),
+                message.change(),
+                message.changePrice(),
+                message.signedChangePrice(),
+                message.changeRate(),
+                message.signedChangeRate(),
+                message.tradeVolume(),
+                message.accTradeVolume(),
+                message.accTradeVolume24h(),
+                message.accTradePrice(),
+                message.accTradePrice24h(),
+                message.tradeDate(),
+                message.tradeTime(),
+                message.tradeTimestamp(),
+                message.askBid(),
+                message.accAskVolume(),
+                message.accBidVolume(),
+                message.highest52WeekPrice(),
+                message.highest52WeekDate(),
+                message.lowest52WeekPrice(),
+                message.lowest52WeekDate(),
+                message.tradeStatus(),
+                message.marketState(),
+                message.marketStateForIos(),
+                message.isTradingSuspended(),
+                message.delistingDate(),
+                message.marketWarning(),
+                message.timestamp(),
+                message.streamType());
     }
 }
