@@ -2,10 +2,12 @@ local messageKey = KEYS[1]
 local messageAccessKey = KEYS[2]
 local roomInfoKey = KEYS[3]
 local activityDirtyKey = KEYS[4]
+local deletedMarkerKey = KEYS[5]
 
 local messageId = ARGV[1]
 local roomId = ARGV[2]
 local activityMs = tonumber(ARGV[3])
+local deletedMarkerTtlSeconds = tonumber(ARGV[4])
 
 if messageId == nil or messageId == "" then
     return 0
@@ -14,6 +16,9 @@ end
 if roomId == nil or roomId == "" then
     return 0
 end
+
+-- 저장 요청의 커밋 후 캐시 반영이 이 삭제보다 늦게 와도 메시지를 다시 넣지 못하게 표식을 남긴다.
+redis.call("SET", deletedMarkerKey, "1", "EX", deletedMarkerTtlSeconds)
 
 local messages = redis.call("ZREVRANGE", messageKey, 0, 199)
 

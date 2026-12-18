@@ -7,6 +7,7 @@ import net.devh.boot.grpc.server.advice.GrpcAdvice;
 import net.devh.boot.grpc.server.advice.GrpcExceptionHandler;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
+import org.example.chat.exception.TemporaryChatPersistenceException;
 import org.example.common.grpc.exception.AbstractGrpcExceptionAdvice;
 
 @Slf4j
@@ -18,6 +19,15 @@ public class GrpcChatMessageExceptionAdvice extends AbstractGrpcExceptionAdvice 
         log.warn("[grpc] NOT_FOUND (custom): {}", e.getMessage());
         return Status.NOT_FOUND
                 .withDescription(e.getMessage())
+                .asRuntimeException();
+    }
+
+    // 재시도하면 성공할 수 있는 저장 실패다. INTERNAL 로 뭉개면 게이트웨이가 보상 삭제를 다시 시도할지 판단할 수 없다.
+    @GrpcExceptionHandler(TemporaryChatPersistenceException.class)
+    public StatusRuntimeException handleTemporary(TemporaryChatPersistenceException e) {
+        log.warn("[grpc] UNAVAILABLE(temporary persistence): {}", e.getMessage(), e);
+        return Status.UNAVAILABLE
+                .withDescription("temporary chat persistence failure")
                 .asRuntimeException();
     }
 

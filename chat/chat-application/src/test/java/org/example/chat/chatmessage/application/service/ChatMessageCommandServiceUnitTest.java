@@ -1,5 +1,8 @@
 package org.example.chat.chatmessage.application.service;
 
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
 import org.example.chat.chatmessage.application.service.command.ChatMessageSaveCommand;
 import org.example.chat.chatmessage.application.service.result.ChatMessageSaveResult;
 import org.example.chat.chatmessage.application.event.ChatMessageEventList;
@@ -31,6 +34,7 @@ import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.Set;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
@@ -296,8 +300,8 @@ class ChatMessageCommandServiceUnitTest {
             // given
             ChatMessage latestMessage = latestMessage();
 
-            given(chatMessagePersistencePort.hardDeleteById(messageId))
-                    .willReturn(true);
+            given(chatMessagePersistencePort.markDeleted(messageId, roomId))
+                    .willReturn(ChatMessageDeleteOutcome.DELETED);
 
             given(chatMessagePersistencePort.findLatestMessageExcluding(roomId, messageId))
                     .willReturn(Optional.of(latestMessage));
@@ -314,7 +318,7 @@ class ChatMessageCommandServiceUnitTest {
             );
 
             inOrder.verify(chatMessagePersistencePort)
-                    .hardDeleteById(messageId);
+                    .markDeleted(messageId, roomId);
 
             inOrder.verify(chatRoomPersistencePort)
                     .decrementMessageCount(roomId);
@@ -330,41 +334,30 @@ class ChatMessageCommandServiceUnitTest {
                     .shouldHaveNoInteractions();
         }
 
-        @Test
-        @DisplayName("메시지가 존재하지 않아 삭제되지 않으면 이후 작업을 수행하지 않는다")
-        void hardDelete_shouldDoNothing_whenMessageWasNotDeleted() {
+        @ParameterizedTest(name = "{0}")
+        @EnumSource(value = ChatMessageDeleteOutcome.class, names = {"NOT_FOUND", "ALREADY_DELETED"})
+        @DisplayName("본문이 없었거나 이미 취소된 메시지면 방 메시지 수는 그대로 두고, 캐시에는 먼저 들어갔을 수 있어 항상 지운다")
+        void hardDelete_shouldKeepCountButDeleteCache_whenNothingToCancel(ChatMessageDeleteOutcome outcome) {
             // given
-            given(chatMessagePersistencePort.hardDeleteById(messageId))
-                    .willReturn(false);
+            given(chatMessagePersistencePort.markDeleted(messageId, roomId)).willReturn(outcome);
+            given(chatMessagePersistencePort.findLatestMessageExcluding(roomId, messageId)).willReturn(Optional.empty());
 
             // when
-            sut.hardDelete(messageId, roomId);
+            ChatMessageDeleteOutcome result = sut.hardDelete(messageId, roomId);
 
             // then
-            then(chatMessagePersistencePort)
-                    .should()
-                    .hardDeleteById(messageId);
-
-            then(chatRoomPersistencePort)
-                    .shouldHaveNoMoreInteractions();
-
-            then(chatMessageCachePort)
-                    .shouldHaveNoInteractions();
-
-            then(outboxEventListPublishPort)
-                    .shouldHaveNoInteractions();
-
-            then(chatMessagePersistencePort)
-                    .should(never())
-                    .findLatestMessageExcluding(any(), any());
+            assertThat(result).isEqualTo(outcome);
+            then(chatRoomPersistencePort).should(never()).decrementMessageCount(any());
+            then(chatMessageCachePort).should().hardDelete(messageId, roomId, 0L);
+            then(outboxEventListPublishPort).shouldHaveNoInteractions();
         }
 
         @Test
         @DisplayName("삭제 후 남은 최신 메시지가 없으면 fallbackMsgCreatedAt을 0으로 캐시에 넘긴다")
         void hardDelete_shouldUseZeroFallbackMsgCreatedAt_whenLatestMessageDoesNotExist() {
             // given
-            given(chatMessagePersistencePort.hardDeleteById(messageId))
-                    .willReturn(true);
+            given(chatMessagePersistencePort.markDeleted(messageId, roomId))
+                    .willReturn(ChatMessageDeleteOutcome.DELETED);
 
             given(chatMessagePersistencePort.findLatestMessageExcluding(roomId, messageId))
                     .willReturn(Optional.empty());
@@ -381,7 +374,7 @@ class ChatMessageCommandServiceUnitTest {
             );
 
             inOrder.verify(chatMessagePersistencePort)
-                    .hardDeleteById(messageId);
+                    .markDeleted(messageId, roomId);
 
             inOrder.verify(chatRoomPersistencePort)
                     .decrementMessageCount(roomId);
@@ -399,8 +392,8 @@ class ChatMessageCommandServiceUnitTest {
             // given
             ChatMessage latestMessage = latestMessage();
 
-            given(chatMessagePersistencePort.hardDeleteById(messageId))
-                    .willReturn(true);
+            given(chatMessagePersistencePort.markDeleted(messageId, roomId))
+                    .willReturn(ChatMessageDeleteOutcome.DELETED);
 
             given(chatMessagePersistencePort.findLatestMessageExcluding(roomId, messageId))
                     .willReturn(Optional.of(latestMessage));
@@ -420,13 +413,13 @@ class ChatMessageCommandServiceUnitTest {
         }
 
         @Test
-        @DisplayName("hardDeleteById에서 TemporaryChatPersistenceException이 발생하면 그대로 전파한다")
+        @DisplayName("markDeleted에서 TemporaryChatPersistenceException이 발생하면 그대로 전파한다")
         void hardDelete_shouldRethrowTemporaryChatPersistenceException_whenDeleteFailsTemporarily() {
             // given
             TemporaryChatPersistenceException exception =
                     temporaryChatPersistenceException();
 
-            given(chatMessagePersistencePort.hardDeleteById(messageId))
+            given(chatMessagePersistencePort.markDeleted(messageId, roomId))
                     .willThrow(exception);
 
             // when & then
@@ -447,8 +440,8 @@ class ChatMessageCommandServiceUnitTest {
             TemporaryChatPersistenceException exception =
                     temporaryChatPersistenceException();
 
-            given(chatMessagePersistencePort.hardDeleteById(messageId))
-                    .willReturn(true);
+            given(chatMessagePersistencePort.markDeleted(messageId, roomId))
+                    .willReturn(ChatMessageDeleteOutcome.DELETED);
 
             doThrow(exception)
                     .when(chatRoomPersistencePort)
@@ -464,7 +457,7 @@ class ChatMessageCommandServiceUnitTest {
             );
 
             inOrder.verify(chatMessagePersistencePort)
-                    .hardDeleteById(messageId);
+                    .markDeleted(messageId, roomId);
 
             inOrder.verify(chatRoomPersistencePort)
                     .decrementMessageCount(roomId);
@@ -478,15 +471,15 @@ class ChatMessageCommandServiceUnitTest {
         }
 
         @Test
-        @DisplayName("recover는 hardDelete 재시도 소진 시 예외를 밖으로 던지지 않는다")
-        void recover_shouldNotThrow() {
+        @DisplayName("recover는 hardDelete 재시도 소진을 삼키지 않고 그대로 올린다(게이트웨이가 UNAVAILABLE 을 받아 다시 시도한다)")
+        void recover_shouldRethrow() {
             // given
             TemporaryChatPersistenceException exception =
                     temporaryChatPersistenceException();
 
             // when & then
-            assertThatCode(() -> sut.recover(exception, messageId, roomId))
-                    .doesNotThrowAnyException();
+            assertThatThrownBy(() -> sut.recover(exception, messageId, roomId))
+                    .isSameAs(exception);
 
             then(chatMessagePersistencePort)
                     .shouldHaveNoInteractions();

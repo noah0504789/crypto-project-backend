@@ -7,6 +7,7 @@ import org.example.chat.chatmessage.adapter.in.grpc.exception.GrpcChatMessageExc
 import org.example.chat.chatmessage.adapter.in.grpc.exception.ChatMessageGrpcCancelledException;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.chatroom.application.exception.ChatRoomNotFoundException;
+import org.example.chat.exception.TemporaryChatPersistenceException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -35,6 +36,16 @@ class GrpcChatMessageExceptionAdviceUnitTest {
         // then
         assertThat(result.getStatus().getCode()).isEqualTo(Status.Code.NOT_FOUND);
         assertThat(result.getStatus().getDescription()).isEqualTo(exception.getMessage());
+    }
+
+    @Test
+    @DisplayName("일시적 저장 실패(TemporaryChatPersistenceException)는 UNAVAILABLE 로 변환해 게이트웨이가 재시도할 수 있게 한다")
+    void handleTemporary() {
+        // when
+        StatusRuntimeException result = sut.handleTemporary(new TemporaryChatPersistenceException("mongo timeout", null));
+
+        // then
+        assertThat(result.getStatus().getCode()).isEqualTo(Status.Code.UNAVAILABLE);
     }
 
     @Test

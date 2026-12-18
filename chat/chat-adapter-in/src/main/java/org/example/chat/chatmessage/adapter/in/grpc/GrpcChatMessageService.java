@@ -1,5 +1,6 @@
 package org.example.chat.chatmessage.adapter.in.grpc;
 
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
 import io.grpc.Context;
 import io.grpc.stub.StreamObserver;
 import lombok.RequiredArgsConstructor;
@@ -36,11 +37,11 @@ public class GrpcChatMessageService extends ChatMessageServiceGrpc.ChatMessageSe
     public void hardDelete(GrpcChatMessageHardDeleteRequest request, StreamObserver<GrpcChatMessageHardDeleteResponse> responseObserver) {
         throwIfCancelled("before hardDelete");
 
-        chatMessageCommandUseCase.hardDelete(request.getMessageId(), request.getRoomId());
+        ChatMessageDeleteOutcome outcome = chatMessageCommandUseCase.hardDelete(request.getMessageId(), request.getRoomId());
 
         throwIfCancelled("after hardDelete");
 
-        responseObserver.onNext(grpcChatMessageMapper.toHardDeleteResponse(request.getMessageId()));
+        responseObserver.onNext(grpcChatMessageMapper.toHardDeleteResponse(request.getMessageId(), outcome));
         responseObserver.onCompleted();
     }
 

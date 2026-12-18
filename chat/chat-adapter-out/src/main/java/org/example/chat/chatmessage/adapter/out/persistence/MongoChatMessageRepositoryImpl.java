@@ -1,10 +1,11 @@
 package org.example.chat.chatmessage.adapter.out.persistence;
 
-import com.mongodb.client.result.DeleteResult;
 import org.bson.types.ObjectId;
 import org.example.chat.infra.properties.ChatCacheRepairProperties;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.BulkOperations;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.Aggregation;
 import org.springframework.data.mongodb.core.aggregation.AggregationOptions;
@@ -17,6 +18,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Repository
 public class MongoChatMessageRepositoryImpl implements MongoChatMessageRepositoryCustom {
@@ -113,13 +115,26 @@ public class MongoChatMessageRepositoryImpl implements MongoChatMessageRepositor
     }
 
     @Override
-    public Set<ObjectId> findExistingIds(Set<ObjectId> ids) {
-        if (ids == null || ids.isEmpty()) {
+    public Set<ObjectId> insertIfAbsent(List<MongoChatMessage> messages) {
+        if (messages == null || messages.isEmpty()) {
             return Set.of();
         }
 
-        Query query = new Query(Criteria.where("_id").in(ids));
-        return Set.copyOf(primaryMongoTemplate.findDistinct(query, "_id", MongoChatMessage.class, ObjectId.class));
+        // 조회 후 삽입하면 그 사이 삭제 표식이 끼어들 수 있어, _id 로만 매칭하고 없을 때만 채운다.
+        BulkOperations bulk = primaryMongoTemplate.bulkOps(BulkOperations.BulkMode.UNORDERED, MongoChatMessage.class);
+        for (MongoChatMessage message : messages) {
+            Update update = new Update()
+                    .setOnInsert("roomId", message.getRoomId())
+                    .setOnInsert("writerId", message.getWriterId())
+                    .setOnInsert("content", message.getContent())
+                    .setOnInsert("deleted", false)
+                    .setOnInsert("createdAt", message.getCreatedAt());
+            bulk.upsert(new Query(Criteria.where("_id").is(message.getId())), update);
+        }
+
+        return bulk.execute().getUpserts().stream()
+                .map(upsert -> upsert.getId().asObjectId().getValue())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     @Override
@@ -165,12 +180,21 @@ public class MongoChatMessageRepositoryImpl implements MongoChatMessageRepositor
     }
 
     @Override
-    public boolean hardDeleteById(ObjectId id) {
-        Query query = new Query(Criteria.where("_id").is(id));
+    public Optional<MongoChatMessage> markDeleted(ObjectId id, ObjectId roomId, Instant now) {
+        // 방 ID 까지 조건에 넣어 다른 방의 같은 ID 는 바꾸지 않는다(upsert 가 _id 중복으로 실패한다).
+        Query query = new Query(Criteria.where("_id").is(id).and("roomId").is(roomId));
+        Update update = new Update()
+                .set("deleted", true)
+                .set("deletedAt", now)
+                .unset("content")
+                .unset("writerId");
 
-        DeleteResult result = primaryMongoTemplate.remove(query, MongoChatMessage.class);
-
-        return result.getDeletedCount() > 0;
+        return Optional.ofNullable(primaryMongoTemplate.findAndModify(
+                query,
+                update,
+                FindAndModifyOptions.options().upsert(true).returnNew(false),
+                MongoChatMessage.class
+        ));
     }
 
     private List<MongoChatMessage> listLatestMessagesByRoomIds(List<ObjectId> roomIds, MongoTemplate mongoTemplate) {

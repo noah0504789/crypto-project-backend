@@ -17,6 +17,8 @@ public enum RedisKey {
 
     CHAT_MESSAGE_INFO("{chat}:message:%s", 1),
     CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX("{chat}:room:%s:message-access", 1),
+    // 보상 삭제된 메시지 ID. 뒤늦게 도는 저장 요청의 캐시 반영이 메시지를 되살리지 못하게 짧게 남긴다.
+    CHAT_MESSAGE_DELETED("{chat}:deleted-message:%s", 1),
 
     // Notification (info only, warm-up cache)
     NOTIFICATION_INFO("{noti}:info:%s", 1),

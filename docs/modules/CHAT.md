@@ -221,8 +221,7 @@ projector가 남아 있는 최신 메시지와 watermark를 기준으로 active-
 메시지 영속 이벤트는 Kafka batch consumer로 전환했다. 여러 이벤트를 하나의 `handleBatch` 호출과
 Mongo transaction 안에서 처리한다.
 
-- 배치 내부에서 메시지 ID를 일괄 확인해 신규 메시지만 구분한다.
-- 신규 메시지를 목록 단위로 insert한다.
+- 배치를 `_id` upsert(`$setOnInsert`) 한 번으로 넣고, 실제로 upsert 된 ID 만 신규 메시지로 본다(삭제 표식·기존 메시지 제외).
 - 방별 `msgCnt`, `lastMsgSeq`, `lastMsgCreatedAt` 갱신을 묶어서 처리한다.
 - 중복 메시지는 insert와 방 상태 갱신에서 제외한다.
 
@@ -445,7 +444,7 @@ proto: `protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto`. 서�
 | RPC | 요청 | 응답 | 용도 |
 |---|---|---|---|
 | `save` | `GrpcChatMessageRequest{clientMessageId, messageId, roomId, writerId, content}` | `GrpcChatMessageResponse{success, id, ts}` | 메시지 저장(방 검증→Outbox 발행→캐시) |
-| `HardDelete` | `GrpcChatMessageHardDeleteRequest{messageId, roomId, reason}` | `GrpcChatMessageHardDeleteResponse{success, messageId, deleted, alreadyDeleted, notFound}` | 메시지 물리 삭제 + 방 카운터/스코어 보정 |
+| `HardDelete` | `GrpcChatMessageHardDeleteRequest{messageId, roomId, reason}` | `GrpcChatMessageHardDeleteResponse{success, messageId, deleted, alreadyDeleted, notFound}` | 같은 ID 로 삭제 표식(`deleted=true`, 본문 제거) + 처음 취소한 경우만 방 카운터 보정. 결과는 `deleted`(저장된 메시지 취소)·`alreadyDeleted`(이미 취소)·`notFound`(본문이 없어 표식만 남김) 중 하나 |
 
 - **`save`**(`ChatMessageCommandService.save`, `@Retryable(TemporaryOutboxPersistenceException·TransactionSystemException, 3회, 무작위 backoff)`): 같은 방 메시지는 Outbox 순번 문서에서 충돌할 수 있어 재시도 대기를 흩고, 재시도가 트랜잭션 바깥이라 커밋 실패(`TransactionSystemException`)도 새 트랜잭션으로 재시도한다. 커밋 결과가 불명확한 실패를 재시도하면 같은 메시지의 Outbox 행이 한 번 더 기록될 수 있다(영속은 메시지 ID로 중복을 거르고, 방송은 중복될 수 있다).
   1. Mongo에서 방 로드(`findById`) → 없으면 `ChatRoomNotFoundException`.
@@ -455,7 +454,7 @@ proto: `protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto`. 서�
   5. MongoDB Outbox 트랜잭션 커밋 후 `AfterCommitExecutor`가 Redis 캐시를 저장한다(`chatMessageCachePort.save`). 실패는 로그만 남기고 조회 repair에 맡긴다.
   - **발신자 ACK**는 저장 요청과 방송 두 건이 커밋됐다는 의미다. Redis 갱신을 시도한 뒤 응답하며 Kafka 발행과 본문 저장은 기다리지 않는다. 세 토픽의 도착 순서는 독립적이다.
   - **메시지 자체의 Mongo 저장은 여기서 하지 않는다.** `chatmessage-event`를 받은 `ChatMessageEventService.handleBatch`가 신규 메시지를 묶어 저장하고 방별 `msgCnt`·`lastMsgSeq`·`lastMsgCreatedAt`을 갱신한다. 중복 `messageId`는 신규 집계에서 제외한다.
-- **`HardDelete`**(`hardDelete`, `@Transactional("chatMongoTransactionManager")` + `@Retryable(TemporaryChatPersistenceException, 3회)`): Mongo `hardDeleteById` → 없으면 skip. 삭제되면 `decrementMessageCount`, `findLatestMessageExcluding`로 fallback 시각을 구한다. 커밋 뒤 캐시 메시지를 제거하고 방을 dirty로 표시해 projector가 내 방 정렬을 다시 반영한다(`hardDeleteCacheSafely`, 실패는 로그만).
+- **`HardDelete`**(`hardDelete`, `@Transactional("chatMongoTransactionManager")` + `@Retryable(TemporaryChatPersistenceException, 3회)`): 게이트웨이의 저장 시간 초과 보상이다. 같은 메시지 ID 에서는 **삭제가 저장보다 우선**한다. `markDeleted` 가 `_id`·방 ID 조건으로 원자적 upsert 해 본문을 지우고 삭제 표식(`deleted=true`, `deletedAt`)을 남긴다 — 본문이 아직 없어도(저장 소비 전) 표식을 만든다. 바뀌기 전 문서가 정상 메시지일 때만 `decrementMessageCount` 한다(재시도·중복 삭제에 메시지 수가 두 번 줄지 않는다). 다른 방의 같은 ID 는 `_id` 중복으로 거절한다. Mongo 에 본문이 없어도 캐시에는 저장 요청이 먼저 반영됐을 수 있어, 커밋 뒤 캐시 삭제는 항상 한다(`hardDeleteCacheSafely`, 실패는 로그만). 재시도 소진은 삼키지 않고 올려 gRPC `UNAVAILABLE` 로 알린다(게이트웨이가 다시 시도한다).
 - 취소/데드라인: `save`/`hardDelete` 진입·완료 시 `Context.current().isCancelled()`를 검사해 `ChatMessageGrpcCancelledException`을 던진다. gRPC 예외 변환은 `GrpcChatMessageExceptionAdvice`. 저장 뒤 취소돼도 chat 은 저장을 되돌리지 않는다(저장은 남고 클라이언트는 `CANCELLED`). 저장됐을 수 있는 메시지 정리는 게이트웨이의 `DEADLINE_EXCEEDED` → `hardDelete` 몫이다.
 - **계약 주의**: 이 proto는 외부 계약이다(→ `websocket-gateway`). field number 재사용 금지, 변경 시 server(chat)·client(websocket-gateway) 재빌드. 상세 절차는 `../../.claude/rules/external-contracts.md`.
 
@@ -473,7 +472,7 @@ proto: `protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto`. 서�
 | ChatRoom DLQ 이벤트 | 원본 방 활동·캐시 처리를 재수행한 뒤 DLQ 완료 상태 반영 | 원본 도메인 자연 키 + 안정적인 `dlq_id`/`event_id` |
 | `ChatMessagePersistDlqEvent` | `ChatMessageDlqService`가 정상 메시지 영속 흐름을 재수행 | 메시지 insert·신규 메시지 기준 방 watermark 증가를 동일하게 재수행 |
 
-Kafka `event_id`는 추적 계약으로 함께 전달하지만, chat은 서로 다른 이벤트 ID로 같은 도메인 대상이 들어오는 경우까지 막을 수 있도록 자연 키를 멱등 기준으로 삼는다. 특히 `ChatMessagePersistEvent`는 `MongoRepository.save`가 기존 `_id`를 replace할 수 있으므로 신규 삽입 전용 `insert`를 사용한다. 같은 `messageId`의 동시 소비에서는 Mongo unique `_id`가 하나만 성공시키고, 같은 Mongo 트랜잭션의 `msgCnt`·`lastMsgSeq` 증가도 중복 소비에서 실행되지 않는다.
+Kafka `event_id`는 추적 계약으로 함께 전달하지만, chat은 서로 다른 이벤트 ID로 같은 도메인 대상이 들어오는 경우까지 막을 수 있도록 자연 키를 멱등 기준으로 삼는다. 특히 `ChatMessagePersistEvent`는 `MongoRepository.save`가 기존 `_id`를 replace할 수 있으므로 `_id` 매칭 + `$setOnInsert` upsert(`insertIfAbsent`)로 없을 때만 넣는다. 삭제 표식이 있는 ID 도 넣지 않는다. 같은 `messageId`의 동시 소비에서는 하나만 upsert 되고, 같은 Mongo 트랜잭션의 `msgCnt`·`lastMsgSeq` 증가도 중복 소비에서 실행되지 않는다.
 
 | 토픽 | 방향 | 이벤트 | 처리 |
 |---|---|---|---|
@@ -526,7 +525,7 @@ DB `chat`(authSource `chat`). `MongoConfig`가 커넥션 풀(min 20/max 200), `W
 - REST `ChatRoomResponse`는 보관 메시지 수인 `msgCnt`와 읽음 위치 watermark인 `lastMsgSeq`를 별도 필드로 반환한다. 클라이언트는 activity의 `lastMsgReadSeq`에 `lastMsgSeq`를 전달한다.
 - `unreadMsgCnt`는 `lastMsgSeq - lastMsgReadSeq`인 watermark 거리다. hard delete된 메시지의 순번도 재사용하지 않으므로, 삭제가 섞인 구간에서는 현재 화면에 남은 미열람 메시지 개수와 다를 수 있다.
 - 메시지 조회: `listLatestMessages`(정렬 desc + limit), `listMessagesBefore`(커스텀 repo `listMessagesBefore`), `findLatestMessageExcluding`(하드삭제 후 방 최신 시각 보정).
-- `hardDeleteById`는 커스텀 repo가 처리하고 boolean(삭제 여부)을 반환한다. 잘못된 ObjectId 문자열은 `InvalidResourceRequestException`, 그 외 Mongo 예외는 `MongoChatPersistenceExceptionTranslator`가 chat 예외(`Temporary*`/`Duplicate*` 등)로 변환한다.
+- `markDeleted`는 커스텀 repo의 findAndModify(upsert, 바뀌기 전 문서 반환)로 처리한다. 저장(`save`·`saveAll`)은 `insertIfAbsent`가 `_id` 로만 매칭하고 `$setOnInsert` 로 없을 때만 채운다(조회 후 삽입 사이에 삭제 표식이 끼어들 수 없다). 삭제 표식도 기존 문서로 취급해 넣지 않고 집계하지 않는다. 잘못된 ObjectId 문자열은 `InvalidResourceRequestException`, 그 외 Mongo 예외는 `MongoChatPersistenceExceptionTranslator`가 chat 예외(`Temporary*`/`Duplicate*` 등)로 변환한다.
 - 방 id는 애플리케이션이 생성한 `ObjectId`(`ObjectIdChatRoomIdGeneratorAdapter` → `common-id/ObjectIdGenerator`).
 
 ## 14. 캐시 · 인덱스 (Redis Cluster)
@@ -543,6 +542,7 @@ DB `chat`(authSource `chat`). `MongoConfig`가 커넥션 풀(min 20/max 200), `W
 | `CHAT_ROOM_ACTIVITY_INFLIGHT_INDEX` | `{chat}:room:activity:inflight` | zset | claim 한 방(score=claim 시각). timeout 초과분은 Mongo 기준 재생성으로 회수 |
 | `CHAT_MESSAGE_INFO` | `{chat}:message:%s` | zset | 방별 메시지(값=직렬화 메시지) |
 | `CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX` | `{chat}:room:%s:message-access` | zset | 방별 메시지 접근시각 인덱스(TTL 제거용) |
+| `CHAT_MESSAGE_DELETED` | `{chat}:deleted-message:%s` | string(TTL 10분) | 보상 삭제된 messageId. `deleteChatMessage.lua` 가 남기고 `storeChatMessage.lua` 가 있으면 저장하지 않는다 — 저장 요청의 커밋 후 캐시 반영이 삭제보다 늦어도 메시지를 되살리지 못한다 |
 
 - `%s` 인자: room/message는 roomId, popular은 category, active는 memberId.
 - 캐시 조회 실패의 fail-open 정책·코덱은 `common-redis`(`RedisValueCodec`, `redisChatMessageCodec` 등)에 있다.

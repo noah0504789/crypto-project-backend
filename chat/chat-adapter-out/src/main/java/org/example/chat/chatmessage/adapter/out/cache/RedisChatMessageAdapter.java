@@ -14,6 +14,7 @@ import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
@@ -22,6 +23,9 @@ import static org.example.common.enums.RedisKey.*;
 @Slf4j
 @Repository
 public class RedisChatMessageAdapter implements ChatMessageCachePort {
+
+    // 저장 요청의 커밋과 그 뒤 캐시 반영 사이는 짧다. 게이트웨이 저장 deadline 과 삭제 재시도를 넉넉히 덮는 길이다.
+    private static final Duration DELETED_MARKER_TTL = Duration.ofMinutes(10);
 
     private final RedisTemplate<String, String> masterHashRedisTemplate;
     private final RedisTemplate<String, String> replicaHashRedisTemplate;
@@ -110,7 +114,8 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
                 CHAT_ROOM_INFO.keyFor(roomId),
                 CHAT_ROOM_LAST_READ_SEQ.keyFor(roomId),
                 CHAT_ROOM_ACTIVITY_RECENT_INDEX.keyFor(),
-                CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(writerId)
+                CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(writerId),
+                CHAT_MESSAGE_DELETED.keyFor(id)
         );
 
         List<String> args = new ArrayList<>();
@@ -151,11 +156,12 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
                 CHAT_MESSAGE_INFO.keyFor(roomId),
                 CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId),
                 CHAT_ROOM_INFO.keyFor(roomId),
-                CHAT_ROOM_ACTIVITY_RECENT_INDEX.keyFor()
+                CHAT_ROOM_ACTIVITY_RECENT_INDEX.keyFor(),
+                CHAT_MESSAGE_DELETED.keyFor(id)
         );
 
         // 삭제 뒤 정렬 점수 보정은 projector 에 맡긴다. 남은 최신 메시지 기준으로 다시 계산된다.
-        Object[] args = {id, roomId, String.valueOf(fallbackMsgCreatedAtMs)};
+        Object[] args = {id, roomId, String.valueOf(fallbackMsgCreatedAtMs), String.valueOf(DELETED_MARKER_TTL.toSeconds())};
 
         Long result = masterHashRedisTemplate.execute(deleteChatMessage_lua, keys, args);
 

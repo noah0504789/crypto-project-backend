@@ -4,6 +4,7 @@ local roomInfoKey = KEYS[3]
 local lastReadKey = KEYS[4]
 local activityDirtyKey = KEYS[5]
 local writerRecentKey = KEYS[6]
+local deletedMarkerKey = KEYS[7]
 
 local messageId = ARGV[1]
 local roomId = ARGV[2]
@@ -12,6 +13,11 @@ local createdAtMs = tonumber(ARGV[4])
 local content = ARGV[5]
 local writerId = ARGV[6]
 local messageJson = ARGV[7]
+
+-- 보상 삭제가 먼저 끝난 메시지는 넣지 않는다(삭제 우선).
+if redis.call("EXISTS", deletedMarkerKey) == 1 then
+    return true
+end
 
 -- 이미 처리된 메시지면 멱등적으로 성공 처리
 if redis.call("ZSCORE", messageAccessKey, messageId) then

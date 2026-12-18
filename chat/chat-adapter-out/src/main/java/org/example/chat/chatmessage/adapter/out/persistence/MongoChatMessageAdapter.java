@@ -2,10 +2,13 @@ package org.example.chat.chatmessage.adapter.out.persistence;
 
 import lombok.RequiredArgsConstructor;
 import org.bson.types.ObjectId;
+import org.example.chat.chatmessage.application.exception.DuplicateChatMessageException;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.exception.InvalidResourceRequestException;
 import org.example.chat.infra.exception.MongoChatPersistenceExceptionTranslator;
+import org.example.common.time.Clock;
 import org.springframework.stereotype.Repository;
 
 import java.time.Instant;
@@ -13,12 +16,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 @Repository
 @RequiredArgsConstructor
 public class MongoChatMessageAdapter implements ChatMessagePersistencePort {
 
     private final MongoChatMessageRepository repository;
+    private final Clock clock;
 
     @Override
     public List<ChatMessage> listLatestMessages(String roomId, int limit) {
@@ -54,9 +59,9 @@ public class MongoChatMessageAdapter implements ChatMessagePersistencePort {
 
     @Override
     public ChatMessage save(ChatMessage domain) {
+        Set<ObjectId> inserted;
         try {
-            repository.insert(MongoChatMessage.fromDomain(domain));
-            return domain;
+            inserted = repository.insertIfAbsent(List.of(MongoChatMessage.fromDomain(domain)));
         } catch (Exception e) {
             throw MongoChatPersistenceExceptionTranslator.translateChatMessageSave(
                     domain,
@@ -64,6 +69,14 @@ public class MongoChatMessageAdapter implements ChatMessagePersistencePort {
                     e
             );
         }
+
+        if (inserted.isEmpty()) {
+            throw new DuplicateChatMessageException(
+                    "chat message already exists or was cancelled. messageId=" + domain.getId(),
+                    null
+            );
+        }
+        return domain;
     }
 
     @Override
@@ -73,22 +86,14 @@ public class MongoChatMessageAdapter implements ChatMessagePersistencePort {
         }
 
         try {
-            Set<ObjectId> ids = Set.copyOf(domains.stream()
-                    .map(domain -> objectId(domain.getId(), "messageId"))
-                    .toList());
-            Set<ObjectId> existingIds = repository.findExistingIds(ids);
-            List<MongoChatMessage> newMessages = domains.stream()
+            domains.forEach(domain -> objectId(domain.getId(), "messageId"));
+            List<MongoChatMessage> messages = domains.stream()
                     .map(MongoChatMessage::fromDomain)
-                    .filter(message -> !existingIds.contains(message.getId()))
                     .toList();
 
-            if (!newMessages.isEmpty()) {
-                repository.insert(newMessages);
-            }
-
-            return Set.copyOf(newMessages.stream()
-                    .map(message -> message.getId().toHexString())
-                    .toList());
+            return repository.insertIfAbsent(messages).stream()
+                    .map(ObjectId::toHexString)
+                    .collect(Collectors.toUnmodifiableSet());
         } catch (InvalidResourceRequestException e) {
             throw e;
         } catch (Exception e) {
@@ -100,11 +105,19 @@ public class MongoChatMessageAdapter implements ChatMessagePersistencePort {
     }
 
     @Override
-    public boolean hardDeleteById(String id) {
-        return execute(
-                "failed to hard delete chat message. messageId=" + id,
-                () -> repository.hardDeleteById(objectId(id, "messageId"))
-        );
+    public ChatMessageDeleteOutcome markDeleted(String id, String roomId) {
+        ObjectId messageId = objectId(id, "messageId");
+        ObjectId room = objectId(roomId, "roomId");
+        try {
+            return repository.markDeleted(messageId, room, clock.now())
+                    .map(before -> before.isDeleted() ? ChatMessageDeleteOutcome.ALREADY_DELETED : ChatMessageDeleteOutcome.DELETED)
+                    .orElse(ChatMessageDeleteOutcome.NOT_FOUND);
+        } catch (Exception e) {
+            if (MongoChatPersistenceExceptionTranslator.isDuplicateKey(e)) {
+                throw new InvalidResourceRequestException("chat message belongs to another room. messageId=" + id + ", roomId=" + roomId);
+            }
+            throw MongoChatPersistenceExceptionTranslator.translate("failed to mark chat message deleted. messageId=" + id, e);
+        }
     }
 
     @Override
