@@ -2,7 +2,6 @@ package org.example.chat.chatmessage.adapter.out.persistence;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
-import org.example.chat.chatmessage.application.service.result.ChatMessageDeletion;
 import org.example.common.time.Clock;
 import org.bson.types.ObjectId;
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
@@ -384,7 +383,7 @@ class MongoChatMessageAdapterUnitTest {
     class MarkDeletedTest {
 
         @Test
-        @DisplayName("바뀌기 전 문서로 결과를 판정한다 — 정상 메시지는 DELETED(생성 시각 포함), 이미 표식이면 ALREADY_DELETED, 없었으면 NOT_FOUND")
+        @DisplayName("바뀌기 전 문서로 결과를 판정한다 — 정상 메시지는 DELETED, 이미 표식이면 ALREADY_DELETED, 없었으면 NOT_FOUND")
         void markDeletedOutcomes() {
             // given
             Instant now = Instant.parse("2026-01-01T05:00:00Z");
@@ -396,9 +395,9 @@ class MongoChatMessageAdapterUnitTest {
             given(repository.markDeleted(messageId3, roomId, now)).willReturn(Optional.empty());
 
             // when & then
-            assertThat(sut.markDeleted(MESSAGE_ID_1, ROOM_ID)).isEqualTo(new ChatMessageDeletion(ChatMessageDeleteOutcome.DELETED, time1.toEpochMilli()));
-            assertThat(sut.markDeleted(MESSAGE_ID_2, ROOM_ID)).isEqualTo(ChatMessageDeletion.of(ChatMessageDeleteOutcome.ALREADY_DELETED));
-            assertThat(sut.markDeleted(MESSAGE_ID_3, ROOM_ID)).isEqualTo(ChatMessageDeletion.of(ChatMessageDeleteOutcome.NOT_FOUND));
+            assertThat(sut.markDeleted(MESSAGE_ID_1, ROOM_ID)).isEqualTo(ChatMessageDeleteOutcome.DELETED);
+            assertThat(sut.markDeleted(MESSAGE_ID_2, ROOM_ID)).isEqualTo(ChatMessageDeleteOutcome.ALREADY_DELETED);
+            assertThat(sut.markDeleted(MESSAGE_ID_3, ROOM_ID)).isEqualTo(ChatMessageDeleteOutcome.NOT_FOUND);
         }
 
         @Test

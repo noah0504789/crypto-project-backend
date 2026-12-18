@@ -16,7 +16,7 @@ import org.springframework.stereotype.Repository;
 import java.util.ArrayList;
 import java.util.List;
 
-import static org.example.common.enums.RedisKey.CHAT_MESSAGE_INFO;
+import static org.example.common.enums.RedisKey.CHAT_MESSAGE_ORDER;
 import static org.example.common.enums.RedisKey.CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX;
 import static org.example.common.enums.RedisKey.CHAT_ROOM_ACTIVITY_RECENT_INDEX;
 import static org.example.common.enums.RedisKey.CHAT_ROOM_ACTIVITY_INFLIGHT_INDEX;
@@ -88,7 +88,7 @@ public class RedisChatRoomActivityProjectionAdapter implements ChatRoomActivityP
         List<String> keys = List.of(
                 CHAT_ROOM_INFO.keyFor(roomId),
                 CHAT_ROOM_LAST_READ_SEQ.keyFor(roomId),
-                CHAT_MESSAGE_INFO.keyFor(roomId),
+                CHAT_MESSAGE_ORDER.keyFor(roomId),
                 inflightKey()
         );
 

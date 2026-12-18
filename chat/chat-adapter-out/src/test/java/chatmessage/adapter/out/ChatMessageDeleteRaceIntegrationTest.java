@@ -122,6 +122,27 @@ class ChatMessageDeleteRaceIntegrationTest {
     }
 
     @Test
+    @DisplayName("같은 방의 A 는 전송 실패, B 는 저장 대기 중: A 만 취소되고 B 는 늦은 저장 전후 모두 보이며, A 는 늦은 저장·캐시 복구·중복 삭제 뒤에도 보이지 않는다")
+    void cancelOneWhileAnotherPending() {
+        ChatMessage a = message("A", 1);
+        ChatMessage b = message("B", 2);
+        messageCache.save(a);
+        messageCache.save(b);
+
+        commands.hardDelete(a.getId(), a.getRoomId());
+        assertThat(messageCache.listLatestMessages(roomId.toHexString(), 10)).extracting(ChatMessage::getId).containsExactly(b.getId());
+
+        persist(a);
+        persist(b);
+        messageCache.warmUpList(List.of(a, b), roomId.toHexString());
+        commands.hardDelete(a.getId(), a.getRoomId());
+
+        assertThat(messageCache.listLatestMessages(roomId.toHexString(), 10)).extracting(ChatMessage::getId).containsExactly(b.getId());
+        assertCancelled(a, 1L);
+        assertThat(messageRepository.findById(new ObjectId(b.getId())).orElseThrow().getContent()).isEqualTo("B");
+    }
+
+    @Test
     @DisplayName("삭제 뒤에 늦게 도는 저장 요청의 커밋 후 캐시 반영도 메시지를 되살리지 못한다")
     void deleteThenLateCacheSave() {
         ChatMessage message = message("안녕", 1);

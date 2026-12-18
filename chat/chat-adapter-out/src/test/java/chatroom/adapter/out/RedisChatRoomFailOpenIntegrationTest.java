@@ -36,7 +36,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.example.common.enums.RedisKey.CHAT_MESSAGE_INFO;
+import static org.example.common.enums.RedisKey.CHAT_MESSAGE_ORDER;
 import static org.example.common.enums.RedisKey.CHAT_ROOM_INFO;
 import static org.example.common.enums.RedisKey.CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX;
 import static org.example.common.enums.RedisKey.CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX;
@@ -80,7 +80,7 @@ class RedisChatRoomFailOpenIntegrationTest {
     @DisplayName("최근 메시지 조회만 실패하면 방 정보는 조회된다")
     void findById_shouldKeepRoomWhenLatestMessageLookupFails() {
         saveRoom(FIRST_ROOM);
-        replaceWithString(CHAT_MESSAGE_INFO.keyFor(FIRST_ROOM));
+        replaceWithString(CHAT_MESSAGE_ORDER.keyFor(FIRST_ROOM));
 
         Optional<ChatRoom> found = adapter.findById(FIRST_ROOM);
 

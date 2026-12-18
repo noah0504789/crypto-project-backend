@@ -207,6 +207,21 @@ public class TestRedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/touchChatMessageAccess.lua"), Long.class);
     }
 
+    @Bean("listLatestChatMessages_lua")
+    public RedisScript<List> listLatestChatMessages() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/listLatestChatMessages.lua"), List.class);
+    }
+
+    @Bean("listChatMessagesBefore_lua")
+    public RedisScript<List> listChatMessagesBefore() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/listChatMessagesBefore.lua"), List.class);
+    }
+
+    @Bean("migrateChatMessageCache_lua")
+    public RedisScript<Long> migrateChatMessageCache() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/migrateChatMessageCache.lua"), Long.class);
+    }
+
     @Bean("updateChatRoomLastReadSeq_lua")
     public RedisScript<Boolean> updateChatRoomLastReadSeq() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/updateChatRoomLastReadSeq.lua"), Boolean.class);
@@ -280,7 +295,8 @@ public class TestRedisConfig {
             @Qualifier("addPopularChatRoom_lua") RedisScript<Long> addPopularChatRoom_lua,
             @Qualifier("rebuildPopularRoomIndex_lua") RedisScript<Boolean> rebuildPopularRoomIndex_lua,
             @Qualifier("updateChatRoomLastReadSeq_lua") RedisScript<Boolean> updateChatRoomLastReadSeq_lua,
-            @Qualifier("rebuildMyActiveRoomIndex_lua") RedisScript<Boolean> rebuildMyActiveRoomIndex_lua
+            @Qualifier("rebuildMyActiveRoomIndex_lua") RedisScript<Boolean> rebuildMyActiveRoomIndex_lua,
+            @Qualifier("listLatestChatMessages_lua") RedisScript<List> listLatestChatMessages_lua
     ) {
         return new RedisChatRoomAdapter(
                 masterHashRedisTemplate,
@@ -298,6 +314,7 @@ public class TestRedisConfig {
                 rebuildPopularRoomIndex_lua,
                 updateChatRoomLastReadSeq_lua,
                 rebuildMyActiveRoomIndex_lua,
+                listLatestChatMessages_lua,
                 new ChatCacheProperties(Duration.ofDays(7), Duration.ofDays(7))
         );
     }
@@ -305,24 +322,24 @@ public class TestRedisConfig {
     @Bean
     public RedisChatMessageAdapter redisChatMessageAdapter(
             @Qualifier("masterHashRedisTemplate") RedisTemplate<String, String> masterHashRedisTemplate,
-            @Qualifier("replicaHashRedisTemplate") RedisTemplate<String, String> replicaHashRedisTemplate,
-            RedisCollectionRegistry registry,
             @Qualifier("redisChatMessageCodec") RedisValueCodec<ChatMessage> redisChatMessageCodec,
             @Qualifier("storeChatMessage_lua") RedisScript<Boolean> storeChatMessage_lua,
             @Qualifier("warmUpChatMessageList_lua") RedisScript<Boolean> warmUpChatMessageList_lua,
             @Qualifier("deleteChatMessage_lua") RedisScript<Long> deleteChatMessage_lua,
             @Qualifier("touchChatMessageAccess_lua") RedisScript<Long> touchChatMessageAccess_lua,
+            @Qualifier("listLatestChatMessages_lua") RedisScript<List> listLatestChatMessages_lua,
+            @Qualifier("listChatMessagesBefore_lua") RedisScript<List> listChatMessagesBefore_lua,
             @Qualifier("instantClock") Clock clock
     ) {
         return new RedisChatMessageAdapter(
                 masterHashRedisTemplate,
-                replicaHashRedisTemplate,
-                registry,
                 redisChatMessageCodec,
                 storeChatMessage_lua,
                 warmUpChatMessageList_lua,
                 deleteChatMessage_lua,
                 touchChatMessageAccess_lua,
+                listLatestChatMessages_lua,
+                listChatMessagesBefore_lua,
                 clock
         );
     }

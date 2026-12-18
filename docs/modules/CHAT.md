@@ -454,7 +454,7 @@ proto: `protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto`. 서�
   5. MongoDB Outbox 트랜잭션 커밋 후 `AfterCommitExecutor`가 Redis 캐시를 저장한다(`chatMessageCachePort.save`). 실패는 로그만 남기고 조회 repair에 맡긴다.
   - **발신자 ACK**는 저장 요청과 방송 두 건이 커밋됐다는 의미다. Redis 갱신을 시도한 뒤 응답하며 Kafka 발행과 본문 저장은 기다리지 않는다. 세 토픽의 도착 순서는 독립적이다.
   - **메시지 자체의 Mongo 저장은 여기서 하지 않는다.** `chatmessage-event`를 받은 `ChatMessageEventService.handleBatch`가 신규 메시지를 묶어 저장하고 방별 `msgCnt`·`lastMsgSeq`·`lastMsgCreatedAt`을 갱신한다. 중복 `messageId`는 신규 집계에서 제외한다.
-- **`HardDelete`**(`hardDelete`, `@Transactional("chatMongoTransactionManager")` + `@Retryable(TemporaryChatPersistenceException, 3회)`): 게이트웨이의 저장 시간 초과 보상이다. 같은 메시지 ID 에서는 **삭제가 저장보다 우선**한다. `markDeleted` 가 `_id`·방 ID 조건으로 원자적 upsert 해 본문을 지우고 삭제 표식(`deleted=true`, `deletedAt`)을 남긴다 — 본문이 아직 없어도(저장 소비 전) 표식을 만든다. 바뀌기 전 문서가 정상 메시지일 때만 `decrementMessageCount` 한다(재시도·중복 삭제에 메시지 수가 두 번 줄지 않는다). 다른 방의 같은 ID 는 `_id` 중복으로 거절한다. Mongo 에 본문이 없어도 캐시에는 저장 요청이 먼저 반영됐을 수 있어, 커밋 뒤 캐시 삭제는 항상 한다(`hardDeleteCacheSafely`, 실패는 로그만). 캐시 삭제(`deleteChatMessage.lua`)는 본문 위치를 이렇게 찾는다: 저장된 메시지를 취소했으면 MongoDB 의 바뀌기 전 문서에서 얻은 생성 시각(= zset 점수)으로 그 자리만 본다(방 크기와 무관, 최신 200건 밖도 지운다). 본문이 MongoDB 에 없었으면 저장 요청이 넣은 것뿐이라 최신 200건에서 찾고, 거기 없는데 접근 기록(저장 요청만 남긴다)이 있으면 범위 밖이라 그 방 메시지 캐시를 지워 MongoDB 기준으로 다시 채우게 한다. `msg_cnt` 는 캐시에 실제로 있었고 삭제 표식을 처음 남긴 삭제에서만 한 번 줄인다(중복 삭제·재시도·캐시에 없던 메시지는 그대로). 재시도 소진은 삼키지 않고 올려 gRPC `UNAVAILABLE` 로 알린다(게이트웨이가 다시 시도한다).
+- **`HardDelete`**(`hardDelete`, `@Transactional("chatMongoTransactionManager")` + `@Retryable(TemporaryChatPersistenceException, 3회)`): 게이트웨이의 저장 시간 초과 보상이다. 같은 메시지 ID 에서는 **삭제가 저장보다 우선**한다. `markDeleted` 가 `_id`·방 ID 조건으로 원자적 upsert 해 본문을 지우고 삭제 표식(`deleted=true`, `deletedAt`)을 남긴다 — 본문이 아직 없어도(저장 소비 전) 표식을 만든다. 바뀌기 전 문서가 정상 메시지일 때만 `decrementMessageCount` 한다(재시도·중복 삭제에 메시지 수가 두 번 줄지 않는다). 다른 방의 같은 ID 는 `_id` 중복으로 거절한다. Mongo 에 본문이 없어도 캐시에는 저장 요청이 먼저 반영됐을 수 있어, 커밋 뒤 캐시 삭제는 항상 한다(`hardDeleteCacheSafely`, 실패는 로그만). 캐시 삭제(`deleteChatMessage.lua`)는 메시지 ID 로 순서·본문·접근 기록에서 그 한 건만 지운다 — 같은 방의 다른 메시지(저장 대기 중인 메시지 포함)는 건드리지 않고, 본문을 찾으려고 목록을 뒤지거나 방 캐시를 비우지 않는다. `msg_cnt` 는 순서 목록에서 실제로 지워졌고 삭제 표식을 처음 남긴 삭제에서만 한 번 줄인다(중복·재시도·캐시에 없던 메시지는 그대로). 재시도 소진은 삼키지 않고 올려 gRPC `UNAVAILABLE` 로 알린다(게이트웨이가 다시 시도한다).
 - 취소/데드라인: `save`/`hardDelete` 진입·완료 시 `Context.current().isCancelled()`를 검사해 `ChatMessageGrpcCancelledException`을 던진다. gRPC 예외 변환은 `GrpcChatMessageExceptionAdvice`. 저장 뒤 취소돼도 chat 은 저장을 되돌리지 않는다(저장은 남고 클라이언트는 `CANCELLED`). 저장됐을 수 있는 메시지 정리는 게이트웨이의 `DEADLINE_EXCEEDED` → `hardDelete` 몫이다.
 - **계약 주의**: 이 proto는 외부 계약이다(→ `websocket-gateway`). field number 재사용 금지, 변경 시 server(chat)·client(websocket-gateway) 재빌드. 상세 절차는 `../../.claude/rules/external-contracts.md`.
 
@@ -540,16 +540,29 @@ DB `chat`(authSource `chat`). `MongoConfig`가 커넥션 풀(min 20/max 200), `W
 | `CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX` | `{chat}:active-room:%s` | zset | 멤버별 내 방(score=활동 스코어, unread 가중치) |
 | `CHAT_ROOM_ACTIVITY_RECENT_INDEX` | `{chat}:room:activity:recent` | zset | projector 가 처리할 방(score=활동 시각). 내구성 큐가 아닌 작업 목록 |
 | `CHAT_ROOM_ACTIVITY_INFLIGHT_INDEX` | `{chat}:room:activity:inflight` | zset | claim 한 방(score=claim 시각). timeout 초과분은 Mongo 기준 재생성으로 회수 |
-| `CHAT_MESSAGE_INFO` | `{chat}:message:%s` | zset | 방별 메시지(값=직렬화 메시지) |
+| `CHAT_MESSAGE_ORDER` | `{chat}:message-order:%s` | zset | 방별 메시지 순서(멤버=메시지 ID, 점수=생성 시각) |
+| `CHAT_MESSAGE_BODY` | `{chat}:message-body:%s` | hash | 방별 메시지 본문(필드=메시지 ID, 값=직렬화 메시지). 목록 조회는 `listLatestChatMessages.lua`·`listChatMessagesBefore.lua` 가 순서와 본문을 한 번의 왕복으로 읽는다(본문이 빠진 ID 는 건너뜀) |
+| `CHAT_MESSAGE_INFO` | `{chat}:message:%s` | zset | **이전 구조**(본문 JSON 을 멤버로). `ChatMessageCacheMigrationRunner` 가 기동 때 순서·본문으로 옮기고 지운다 — 다음 릴리스에서 제거(TODO 5.17) |
 | `CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX` | `{chat}:room:%s:message-access` | zset | 방별 메시지 접근시각 인덱스(TTL 제거용) |
 | `CHAT_MESSAGE_DELETED` | `{chat}:deleted-message:%s` | string(TTL 10분) | 보상 삭제된 messageId. `deleteChatMessage.lua` 가 `SET NX` 로 남긴다 — 처음 남긴 삭제만 `msg_cnt` 를 줄인다(재시도·중복 삭제가 또 줄이지 않는다). 표식이 있으면 저장(`storeChatMessage.lua`)·목록 복구(`storeChatMessageList.lua`)·접근 기록 갱신(`touchChatMessageAccess.lua`)이 그 메시지를 넣지 않는다 — 삭제보다 늦게 도는 캐시 반영·조회 repair·조회가 메시지나 접근 기록을 되살리지 못한다 |
 
 - `%s` 인자: room/message는 roomId, popular은 category, active는 memberId.
+
+**메시지 캐시 구조 비교**(보상 삭제를 ID 한 건 삭제로 바꾸면서 잰 값, `ChatMessageCacheLayoutBenchmark`, 같은 Redis 7.2 컨테이너·2,000건·예열 후 번갈아 측정·3회): 순서·본문 분리 + Lua 1왕복 조회를 채택했다. 조회를 두 번 왕복(ZRANGE 뒤 HMGET)하면 p95 가 +56~80% 라 탈락했다.
+
+| 항목 | p95 변화(이전 대비) |
+|---|---|
+| 저장 | +3~5% |
+| 최신 50건 조회(Lua 1왕복) | +14~18% |
+| 과거 50건 페이지(Lua 1왕복) | −0.3~+0.8% |
+| 200건 밖 삭제 | +14~16% (이전은 생성 시각 점수 조회 경로) |
+| 메모리(2,000건) | +24% |
+
 - 캐시 조회 실패의 fail-open 정책·코덱은 `common-redis`(`RedisValueCodec`, `redisChatMessageCodec` 등)에 있다.
 
 ## 15. 스케줄러 · 트랜잭션 · 재시도
 
-- **스케줄러**(`ChatMessageScheduler`, `@Scheduled(cron="0 0 3 * * *")`): 매일 03:00, `CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX`를 `SCAN`하며 접근시각이 7일(`Duration.ofDays(7)`) 초과인 메시지를 방별 message zset과 access zset에서 제거한다. 실패 시 `ChatCacheException`. `@EnableScheduling`은 `ScheduleConfig`.
+- **스케줄러**(`ChatMessageScheduler`, `@Scheduled(cron="0 0 3 * * *")`): 매일 03:00, `CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX`를 `SCAN`하며 접근시각이 7일(`Duration.ofDays(7)`) 초과인 메시지 ID 를 방별 순서·본문·접근 기록에서 지운다(방 전체를 읽지 않는다). 실패 시 `ChatCacheException`. `@EnableScheduling`은 `ScheduleConfig`.
 - **projector**(`ChatRoomActivityProjectionScheduler`, `@Scheduled(fixedDelay)`): 각 chat 인스턴스가 `flush`와 `reclaimStalled`를 함께 실행한다. `flush-delay-ms`(기본 500ms)마다 dirty 방을 claim해 정렬 projection을 반영하고, `reclaim-delay-ms`(기본 10초)마다 `claim-timeout-ms`(기본 30초)를 넘긴 방을 최대 `reclaim-batch-size`(기본 200개)까지 Mongo 기준으로 회수한다(§5). 여러 인스턴스의 경쟁은 Redis Lua의 원자 claim·lease 갱신으로 조정한다. 장애 난 방의 실제 회수 시점은 약 30~40초이며, flush 간격은 정상 상태에서 **내 방 목록이 최신으로 올라오기까지 허용하는 지연**이다.
 - **이전 MySQL 경로** — #257의 커넥션 점유와 타임아웃 측정은 MySQL Outbox를 쓰던 시점의 기록이다. 현재 chat은 DataSource를 생성하지 않는다. MongoDB 순번 경합과 ACK 지연은 별도로 측정한다.
 - **트랜잭션 경계**: 발행 기록의 트랜잭션은 서비스가 연다(발행 포트·어댑터는 열지 않는다). `ChatMessageCommandService.save`는 `@Transactional("chatMongoTransactionManager")`로 순번과 이벤트 목록을 한 트랜잭션에 커밋하고(트랜잭셔널 아웃박스), `ChatRoomCommandService`는 방 쓰기가 이미 커밋됐거나(create 의 afterCommit) 트랜잭션 밖이라 활동 이벤트·캐시 보정 이벤트를 REQUIRES_NEW `TransactionTemplate` 빈(`chatMongoRequiresNewTransactionTemplate`, `MongoConfig`)으로 새로 커밋한다 — 끝난 트랜잭션에 합류하면 기록이 커밋되지 않기 때문이다. `MongoOutboxAdapter`는 세션 트랜잭션이 진행 중이 아니면 기록을 거부한다. Mongo write를 묶는 `ChatMessageCommandService.hardDelete`, `ChatMessageEventService.handle`는 `@Transactional("chatMongoTransactionManager")`를 사용한다. 방 수명주기 명령 중 `ChatRoomCommandService.create` 만 같은 매니저의 `@Transactional` 이고 캐시는 `AfterCommitExecutor` 로 커밋 뒤에 반영한다. 수정·참여·퇴장·삭제는 같은 방 동시 쓰기의 WriteConflict 를 피하려 트랜잭션 없이 쓴다(§7). cache-warm 핸들러는 같은 Mongo 매니저의 read-only 트랜잭션이다.
