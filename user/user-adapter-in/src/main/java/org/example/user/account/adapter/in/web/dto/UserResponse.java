@@ -1,6 +1,6 @@
 package org.example.user.account.adapter.in.web.dto;
 
-import org.example.user.account.domain.model.User;
+import org.example.user.account.application.service.result.UserProfileResult;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -11,12 +11,12 @@ public record UserResponse(
         String email,
         Instant createdAt
 ) {
-    public static UserResponse fromEntity(User entity) {
+    public static UserResponse from(UserProfileResult profile) {
         return new UserResponse(
-                entity.getPublicId(),
-                entity.getNickname(),
-                entity.getEmail(),
-                entity.createdAtInstant()
+                profile.publicId(),
+                profile.nickname(),
+                profile.email(),
+                profile.createdAtInstant()
         );
     }
 }

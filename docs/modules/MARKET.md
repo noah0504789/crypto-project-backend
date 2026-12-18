@@ -131,12 +131,12 @@ proto: `protobuf/src/main/proto/market/v1/market-service.proto`. 서버 구현�
 ### 도메인 모델
 - **`Market`**(`market-domain`): `id`, `marketCode`, `symbol`, `koreanName`, `englishName`, `enabled`, `createdAt`/`updatedAt`. 정적 `rehydrate(...)`만 제공(읽기 전용 복원). 생성/수정 로직은 JPA 엔티티(`JpaMarket`)가 보유한다.
 - **`PriceAlertSetting`**(`market-domain`): `id`, `userPublicId`(UUID), `marketId`, `enabled`, `targetChangeRate`(BigDecimal), timestamps. `create`·`change`에서 변화율 0~1을 검증하고, `rehydrate`로 저장 상태를 복원한다.
-- `PriceAlertSettingCommandService`는 삭제 → 갱신 → 생성 순으로 처리한다. 생성·갱신은 마켓과 기존 설정을 코드 묶음으로 조회한다. 없는·비활성 마켓, 이미 설정이 있는 마켓의 생성 요청, 설정이 없는 마켓의 갱신 요청은 건너뛴다.
+- `PriceAlertSettingCommandService`는 삭제 → 갱신 → 생성 순으로 처리한다. 생성·갱신은 활성 마켓의 코드→ID 를 먼저 조회하고, 그 ID 로 기존 설정만 조회해(`findSettingsByMarketIds`, 종목 조인 없음) 종목 ID 별로 묶는다. 활성 마켓이 없으면 기존 설정 조회를 생략한다. 삭제는 비활성 마켓의 설정도 지울 수 있게 코드 기반 조회(`findSettingsByCodes`, fetch join)를 유지한다. 없는·비활성 마켓, 이미 설정이 있는 마켓의 생성 요청, 설정이 없는 마켓의 갱신 요청은 건너뛴다.
 
 ### JPA 매핑 · 스키마 (`schema.sql`)
 - **`JpaMarket`**(`@Table("market")`, `extends BaseEntity`): `id`(IDENTITY), `market_code`(unique `uk_markets_market_code`, len 30), `symbol`, `korean_name`, `english_name`, `enabled`. `create`/`update`/`toDomain` 보유.
 - **`JpaPriceAlertSetting`**(`@Table("price_alert_setting")`): `id`(`@SnowflakeId`), `user_public_id`(BINARY(16)), `market`(`@ManyToOne(LAZY)` FK → market), `enabled`, `target_change_rate`(DECIMAL(5,4)). unique `(user_public_id, market_id)`, index `market_id`(+스키마의 `user_public_id` index), FK `fk_price_alert_setting_market`.
-- 조회 최적화: `findAllByUserPublicIdWithMarket`, `findAllByUserPublicIdAndMarketCodeIn`은 `join fetch s.market`로 N+1 회피. 수신자 조회는 `findReceiverIdsByMarketCodeAndTargetChangeRate`(join + `enabled=true`).
+- 조회 최적화: 내 설정 목록은 `findMySettingsOfEnabledMarkets`가 활성 마켓만 조인해 `MyPriceAlertSettingResult(종목 코드, 알림 활성 여부, 목표 변동률)`를 한 번에 반환한다(종목 재조회 없음). 삭제용 `findAllByUserPublicIdAndMarketCodeIn`은 `join fetch s.market`, 생성·갱신용 `findAllByUserPublicIdAndMarketIdIn`은 `s.market.id in :marketIds`로 종목을 조인하지 않는다(결과는 종목 프록시의 ID 만 읽어 추가 SELECT 없음). 수신자 조회는 `findReceiverIdsByMarketCodeAndTargetChangeRate`(join + `enabled=true`).
 - 시드: `schema.sql`이 `KRW-BTC/ETH/SOL/XRP/DOGE` 5종을 `INSERT ... ON DUPLICATE KEY UPDATE`로 심는다.
 
 ## 10. 트랜잭션 · Read Replica 현황

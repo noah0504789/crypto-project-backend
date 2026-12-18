@@ -71,11 +71,11 @@ class PriceAlertSettingCommandServiceUnitTest {
     }
 
     @Test
-    @DisplayName("없는 마켓과 비활성 마켓 및 이미 설정이 있는 마켓은 생성에서 제외한다")
+    @DisplayName("없는 마켓과 비활성 마켓 및 이미 설정이 있는 마켓은 생성에서 제외한다(기존 설정은 활성 종목 ID 로 조회)")
     void changeMySettings_shouldCreateOnlyEnabledMarketsWithoutSettings() {
         Set<String> codes = Set.of("KRW-BTC", "KRW-ETH", "KRW-XRP", "KRW-UNKNOWN");
         given(persistencePort.findEnabledMarketIdsByCodes(codes)).willReturn(Map.of("KRW-BTC", 1L, "KRW-ETH", 2L));
-        given(persistencePort.findSettingsByCodes(USER_ID, codes)).willReturn(Map.of("KRW-ETH", existingSetting(2L)));
+        given(persistencePort.findSettingsByMarketIds(USER_ID, Set.of(1L, 2L))).willReturn(Map.of(2L, existingSetting(2L)));
         List<CreatePriceAlertSettingCommand> creates = List.of(
                 new CreatePriceAlertSettingCommand("KRW-BTC", true, NEW_RATE),
                 new CreatePriceAlertSettingCommand("KRW-ETH", true, NEW_RATE),
@@ -86,7 +86,7 @@ class PriceAlertSettingCommandServiceUnitTest {
         sut.changeMySettings(USER_ID, new ChangePriceAlertSettingsCommand(creates, List.of(), List.of()));
 
         verify(persistencePort).findEnabledMarketIdsByCodes(codes);
-        verify(persistencePort).findSettingsByCodes(USER_ID, codes);
+        verify(persistencePort).findSettingsByMarketIds(USER_ID, Set.of(1L, 2L));
         verify(persistencePort).saveAll(savedSettings.capture());
         assertThat(savedSettings.getValue()).singleElement().satisfies(setting -> {
             assertThat(setting.getCreatedAt()).isEqualTo(CREATED_AT.plusDays(1));
@@ -106,7 +106,7 @@ class PriceAlertSettingCommandServiceUnitTest {
         PriceAlertSetting btc = existingSetting(1L);
         PriceAlertSetting inactive = existingSetting(3L);
         given(persistencePort.findEnabledMarketIdsByCodes(codes)).willReturn(Map.of("KRW-BTC", 1L, "KRW-ETH", 2L));
-        given(persistencePort.findSettingsByCodes(USER_ID, codes)).willReturn(Map.of("KRW-BTC", btc, "KRW-XRP", inactive));
+        given(persistencePort.findSettingsByMarketIds(USER_ID, Set.of(1L, 2L))).willReturn(Map.of(1L, btc));
         List<UpdatePriceAlertSettingCommand> updates = List.of(
                 new UpdatePriceAlertSettingCommand("KRW-BTC", true, BigDecimal.ZERO),
                 new UpdatePriceAlertSettingCommand("KRW-ETH", false, NEW_RATE),
@@ -118,7 +118,7 @@ class PriceAlertSettingCommandServiceUnitTest {
         sut.changeMySettings(USER_ID, new ChangePriceAlertSettingsCommand(List.of(), updates, List.of()));
 
         verify(persistencePort).findEnabledMarketIdsByCodes(codes);
-        verify(persistencePort).findSettingsByCodes(USER_ID, codes);
+        verify(persistencePort).findSettingsByMarketIds(USER_ID, Set.of(1L, 2L));
         verify(persistencePort).saveAll(List.of(btc));
         assertThat(btc.isEnabled()).isFalse();
         assertThat(btc.getTargetChangeRate()).isEqualByComparingTo(NEW_RATE);
@@ -137,9 +137,9 @@ class PriceAlertSettingCommandServiceUnitTest {
         PriceAlertSetting eth = existingSetting(2L);
         given(persistencePort.findSettingsByCodes(USER_ID, deleteCodes)).willReturn(Map.of("KRW-BTC", existingSetting(1L)));
         given(persistencePort.findEnabledMarketIdsByCodes(updateCodes)).willReturn(Map.of("KRW-BTC", 1L, "KRW-ETH", 2L));
-        given(persistencePort.findSettingsByCodes(USER_ID, updateCodes)).willReturn(Map.of("KRW-ETH", eth));
+        given(persistencePort.findSettingsByMarketIds(USER_ID, Set.of(1L, 2L))).willReturn(Map.of(2L, eth));
         given(persistencePort.findEnabledMarketIdsByCodes(createCodes)).willReturn(Map.of("KRW-BTC", 1L));
-        given(persistencePort.findSettingsByCodes(USER_ID, createCodes)).willReturn(Map.of());
+        given(persistencePort.findSettingsByMarketIds(USER_ID, Set.of(1L))).willReturn(Map.of());
         ChangePriceAlertSettingsCommand command = new ChangePriceAlertSettingsCommand(
                 List.of(new CreatePriceAlertSettingCommand("KRW-BTC", true, NEW_RATE)),
                 List.of(new UpdatePriceAlertSettingCommand("KRW-BTC", false, NEW_RATE),
@@ -153,10 +153,10 @@ class PriceAlertSettingCommandServiceUnitTest {
         inOrder.verify(persistencePort).findSettingsByCodes(USER_ID, deleteCodes);
         inOrder.verify(persistencePort).deleteAllByIds(List.of(11L));
         inOrder.verify(persistencePort).findEnabledMarketIdsByCodes(updateCodes);
-        inOrder.verify(persistencePort).findSettingsByCodes(USER_ID, updateCodes);
+        inOrder.verify(persistencePort).findSettingsByMarketIds(USER_ID, Set.of(1L, 2L));
         inOrder.verify(persistencePort).saveAll(List.of(eth));
         inOrder.verify(persistencePort).findEnabledMarketIdsByCodes(createCodes);
-        inOrder.verify(persistencePort).findSettingsByCodes(USER_ID, createCodes);
+        inOrder.verify(persistencePort).findSettingsByMarketIds(USER_ID, Set.of(1L));
         inOrder.verify(persistencePort).saveAll(savedSettings.capture());
         assertThat(savedSettings.getValue()).singleElement().satisfies(setting -> {
             assertThat(setting.getId()).isNull();
@@ -166,7 +166,7 @@ class PriceAlertSettingCommandServiceUnitTest {
     }
 
     @Test
-    @DisplayName("저장하거나 삭제할 설정이 없으면 쓰기 포트를 호출하지 않는다")
+    @DisplayName("저장하거나 삭제할 설정이 없으면 쓰기 포트를 호출하지 않고, 활성 종목이 없으면 기존 설정 조회도 생략한다")
     void changeMySettings_shouldAvoidWritesWhenAllItemsAreSkipped() {
         Set<String> codes = Set.of("KRW-UNKNOWN");
         given(persistencePort.findSettingsByCodes(USER_ID, codes)).willReturn(Map.of());
@@ -179,7 +179,7 @@ class PriceAlertSettingCommandServiceUnitTest {
 
         sut.changeMySettings(USER_ID, command);
 
-        verify(persistencePort, times(3)).findSettingsByCodes(USER_ID, codes);
+        verify(persistencePort).findSettingsByCodes(USER_ID, codes);
         verify(persistencePort, times(2)).findEnabledMarketIdsByCodes(codes);
         verifyNoMoreInteractions(persistencePort);
     }
@@ -212,9 +212,10 @@ class PriceAlertSettingCommandServiceUnitTest {
         Set<String> createCodes = Set.of("KRW-ETH");
         Set<String> attemptedCodes = updateRequested ? updateCodes : createCodes;
         Map<String, Long> enabled = updateRequested ? Map.of("KRW-BTC", 1L) : Map.of("KRW-ETH", 2L);
-        Map<String, PriceAlertSetting> existing = updateRequested ? Map.of("KRW-BTC", existingSetting(1L)) : Map.of();
+        Set<Long> attemptedIds = updateRequested ? Set.of(1L) : Set.of(2L);
+        Map<Long, PriceAlertSetting> existing = updateRequested ? Map.of(1L, existingSetting(1L)) : Map.of();
         given(persistencePort.findEnabledMarketIdsByCodes(attemptedCodes)).willReturn(enabled);
-        given(persistencePort.findSettingsByCodes(USER_ID, attemptedCodes)).willReturn(existing);
+        given(persistencePort.findSettingsByMarketIds(USER_ID, attemptedIds)).willReturn(existing);
         RuntimeException error = new IllegalStateException("save failed");
         doThrow(error).when(persistencePort).saveAll(anyList());
         List<UpdatePriceAlertSettingCommand> updates = updateRequested
@@ -227,7 +228,7 @@ class PriceAlertSettingCommandServiceUnitTest {
         assertThatThrownBy(() -> sut.changeMySettings(USER_ID, command)).isSameAs(error);
 
         verify(persistencePort).findEnabledMarketIdsByCodes(attemptedCodes);
-        verify(persistencePort).findSettingsByCodes(USER_ID, attemptedCodes);
+        verify(persistencePort).findSettingsByMarketIds(USER_ID, attemptedIds);
         verify(persistencePort).saveAll(anyList());
         verifyNoMoreInteractions(persistencePort);
     }

@@ -68,13 +68,21 @@ public class PriceAlertSettingCommandService implements PriceAlertSettingCommand
                 .collect(Collectors.toSet());
 
         Map<String, Long> enabledMarkets = priceAlertSettingPersistencePort.findEnabledMarketIdsByCodes(codes);
-        Map<String, PriceAlertSetting> existing = priceAlertSettingPersistencePort.findSettingsByCodes(userPublicId, codes);
+        if (enabledMarkets.isEmpty()) {
+            return;
+        }
+
+        Map<Long, PriceAlertSetting> existing = priceAlertSettingPersistencePort.findSettingsByMarketIds(
+                userPublicId,
+                Set.copyOf(enabledMarkets.values())
+        );
         Set<PriceAlertSetting> changed = new LinkedHashSet<>();
         LocalDateTime now = clock.nowLocalDateTime();
 
         for (UpdatePriceAlertSettingCommand command : commands) {
-            PriceAlertSetting setting = existing.get(command.code());
-            if (enabledMarkets.containsKey(command.code()) && setting != null) {
+            Long marketId = enabledMarkets.get(command.code());
+            PriceAlertSetting setting = marketId == null ? null : existing.get(marketId);
+            if (setting != null) {
                 setting.change(command.enabled(), command.targetChangeRate(), now);
                 changed.add(setting);
             }
@@ -91,13 +99,20 @@ public class PriceAlertSettingCommandService implements PriceAlertSettingCommand
                 .collect(Collectors.toSet());
 
         Map<String, Long> enabledMarkets = priceAlertSettingPersistencePort.findEnabledMarketIdsByCodes(codes);
-        Map<String, PriceAlertSetting> existing = priceAlertSettingPersistencePort.findSettingsByCodes(userPublicId, codes);
+        if (enabledMarkets.isEmpty()) {
+            return;
+        }
+
+        Map<Long, PriceAlertSetting> existing = priceAlertSettingPersistencePort.findSettingsByMarketIds(
+                userPublicId,
+                Set.copyOf(enabledMarkets.values())
+        );
         List<PriceAlertSetting> created = new ArrayList<>();
         LocalDateTime now = clock.nowLocalDateTime();
 
         for (CreatePriceAlertSettingCommand command : commands) {
             Long marketId = enabledMarkets.get(command.code());
-            if (marketId != null && !existing.containsKey(command.code())) {
+            if (marketId != null && !existing.containsKey(marketId)) {
                 created.add(PriceAlertSetting.create(userPublicId, marketId, command.enabled(), command.targetChangeRate(), now));
             }
         }
