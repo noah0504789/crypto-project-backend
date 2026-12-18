@@ -577,11 +577,6 @@ if (willExceedLatencyBudget()) {
 - **삭제 표식 보관 기간**: `chat_message` 의 표식은 지우지 않는다. 표식을 먼저 지우면 Kafka 재전송·DLQ 재처리로 늦은 저장이 다시 성공할 수 있어, 재처리 가능 기간을 확인한 뒤 TTL 을 정한다.
 `[출처: T27 채팅 보상 삭제 삭제 표식 전환, 2026-12-18]`
 
-#### 5.17 chat 메시지 캐시 전환 작업 제거
-메시지 캐시를 순서(`CHAT_MESSAGE_ORDER`)·본문(`CHAT_MESSAGE_BODY`)으로 나누면서, 기동 때 이전 키(`CHAT_MESSAGE_INFO`)를 옮기는 `ChatMessageCacheMigrationRunner` 를 두었다. 운영에 배포돼 이전 키가 모두 사라진 뒤 다음 릴리스에서 러너·`migrateChatMessageCache.lua`·`RedisKey.CHAT_MESSAGE_INFO` 를 지운다.
-- 롤백: 이전 버전은 이전 키만 읽는다. 롤백 전에 새 키를 남겨 둬도 되지만 이전 키는 이미 지워져 있어, 롤백 직후 각 방 첫 조회는 MongoDB repair 로 채워지고 Kafka 소비 전 메시지는 소비될 때까지 보이지 않는다.
-`[출처: 채팅 보상 삭제 ID 한 건 삭제 전환, 2026-12-18]`
-
 ---
 
 ## 6. 테스트 공백

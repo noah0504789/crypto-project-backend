@@ -15,8 +15,6 @@ public enum RedisKey {
     CHAT_ROOM_ACTIVITY_RECENT_INDEX("{chat}:room:activity:recent", 0),
     CHAT_ROOM_ACTIVITY_INFLIGHT_INDEX("{chat}:room:activity:inflight", 0),
 
-    // 이전 구조(본문 JSON 을 정렬 집합 멤버로). 배포 전환 작업만 읽고 지운다 — 다음 릴리스에서 제거.
-    CHAT_MESSAGE_INFO("{chat}:message:%s", 1),
     // 방별 메시지 순서(멤버=메시지 ID, 점수=생성 시각)와 본문(필드=메시지 ID, 값=JSON). 보상 삭제가 ID 로 한 건만 지운다.
     CHAT_MESSAGE_ORDER("{chat}:message-order:%s", 1),
     CHAT_MESSAGE_BODY("{chat}:message-body:%s", 1),

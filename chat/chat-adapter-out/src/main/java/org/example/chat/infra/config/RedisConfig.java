@@ -121,11 +121,6 @@ public class RedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/listChatMessagesBefore.lua"), List.class);
     }
 
-    @Bean("migrateChatMessageCache_lua")
-    public RedisScript<Long> migrateChatMessageCache() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/migrateChatMessageCache.lua"), Long.class);
-    }
-
     @Bean("invalidateChatRoomActivity_lua")
     public RedisScript<Boolean> invalidateChatRoomActivity() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/invalidateChatRoomActivity.lua"), Boolean.class);

@@ -542,13 +542,12 @@ DB `chat`(authSource `chat`). `MongoConfig`가 커넥션 풀(min 20/max 200), `W
 | `CHAT_ROOM_ACTIVITY_INFLIGHT_INDEX` | `{chat}:room:activity:inflight` | zset | claim 한 방(score=claim 시각). timeout 초과분은 Mongo 기준 재생성으로 회수 |
 | `CHAT_MESSAGE_ORDER` | `{chat}:message-order:%s` | zset | 방별 메시지 순서(멤버=메시지 ID, 점수=생성 시각) |
 | `CHAT_MESSAGE_BODY` | `{chat}:message-body:%s` | hash | 방별 메시지 본문(필드=메시지 ID, 값=직렬화 메시지). 목록 조회는 `listLatestChatMessages.lua`·`listChatMessagesBefore.lua` 가 순서와 본문을 한 번의 왕복으로 읽는다(본문이 빠진 ID 는 건너뜀) |
-| `CHAT_MESSAGE_INFO` | `{chat}:message:%s` | zset | **이전 구조**(본문 JSON 을 멤버로). `ChatMessageCacheMigrationRunner` 가 기동 때 순서·본문으로 옮기고 지운다 — 다음 릴리스에서 제거(TODO 5.17) |
 | `CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX` | `{chat}:room:%s:message-access` | zset | 방별 메시지 접근시각 인덱스(TTL 제거용) |
 | `CHAT_MESSAGE_DELETED` | `{chat}:deleted-message:%s` | string(TTL 10분) | 보상 삭제된 messageId. `deleteChatMessage.lua` 가 `SET NX` 로 남긴다 — 처음 남긴 삭제만 `msg_cnt` 를 줄인다(재시도·중복 삭제가 또 줄이지 않는다). 표식이 있으면 저장(`storeChatMessage.lua`)·목록 복구(`storeChatMessageList.lua`)·접근 기록 갱신(`touchChatMessageAccess.lua`)이 그 메시지를 넣지 않는다 — 삭제보다 늦게 도는 캐시 반영·조회 repair·조회가 메시지나 접근 기록을 되살리지 못한다 |
 
 - `%s` 인자: room/message는 roomId, popular은 category, active는 memberId.
 
-**메시지 캐시 구조 비교**(보상 삭제를 ID 한 건 삭제로 바꾸면서 잰 값, `ChatMessageCacheLayoutBenchmark`, 같은 Redis 7.2 컨테이너·2,000건·예열 후 번갈아 측정·3회): 순서·본문 분리 + Lua 1왕복 조회를 채택했다. 조회를 두 번 왕복(ZRANGE 뒤 HMGET)하면 p95 가 +56~80% 라 탈락했다.
+**메시지 캐시 구조 비교**(보상 삭제를 ID 한 건 삭제로 바꾸면서 일회성으로 잰 값. 같은 Redis 7.2 컨테이너·2,000건·예열 후 번갈아 측정·3회, 측정 코드는 남기지 않았다): 순서·본문 분리 + Lua 1왕복 조회를 채택했다. 조회를 두 번 왕복(ZRANGE 뒤 HMGET)하면 p95 가 +56~80% 라 탈락했다.
 
 | 항목 | p95 변화(이전 대비) |
 |---|---|
