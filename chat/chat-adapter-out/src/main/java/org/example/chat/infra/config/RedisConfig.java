@@ -106,6 +106,16 @@ public class RedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/deleteChatMessage.lua"), Long.class);
     }
 
+    @Bean("listLatestChatMessages_lua")
+    public RedisScript<List> listLatestChatMessages() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/listLatestChatMessages.lua"), List.class);
+    }
+
+    @Bean("listChatMessagesBefore_lua")
+    public RedisScript<List> listChatMessagesBefore() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/listChatMessagesBefore.lua"), List.class);
+    }
+
     @Bean("invalidateChatRoomActivity_lua")
     public RedisScript<Boolean> invalidateChatRoomActivity() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/invalidateChatRoomActivity.lua"), Boolean.class);

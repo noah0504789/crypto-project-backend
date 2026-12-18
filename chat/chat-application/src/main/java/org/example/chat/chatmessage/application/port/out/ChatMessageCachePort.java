@@ -19,6 +19,7 @@ public interface ChatMessageCachePort {
 
     void warmUpList(List<ChatMessage> messages, String roomId);
 
+    /** 캐시의 순서·본문·접근 기록에서 이 메시지만 지운다. 같은 방의 다른 메시지는 그대로 둔다. */
     void hardDelete(
             String id,
             String roomId,

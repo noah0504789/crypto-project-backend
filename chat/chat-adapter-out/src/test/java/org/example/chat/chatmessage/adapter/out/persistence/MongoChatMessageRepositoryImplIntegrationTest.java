@@ -1,5 +1,9 @@
 package org.example.chat.chatmessage.adapter.out.persistence;
 
+import java.util.List;
+import java.util.Set;
+import java.util.Optional;
+import org.springframework.dao.DuplicateKeyException;
 import org.example.common.test.config.TestBootApplication;
 import config.TestMongoConfig;
 import org.example.common.test.testcontainer.MongoDBTestContainerInitializer;
@@ -22,6 +26,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DataMongoTest
@@ -610,26 +615,80 @@ class MongoChatMessageRepositoryImplIntegrationTest {
     }
 
     @Nested
-    @DisplayName("hardDeleteById")
-    class HardDeleteByIdTest {
+    @DisplayName("markDeleted")
+    class MarkDeletedTest {
+
+        private final Instant deletedAt = Instant.parse("2026-01-01T05:00:00Z");
 
         @Test
-        @DisplayName("존재하는 메시지를 물리 삭제하고 true를 반환한다")
-        void hardDeleteById_shouldDeleteMessageAndReturnTrue() {
+        @DisplayName("정상 메시지는 본문을 지우고 삭제 표식으로 바꾸며, 바뀌기 전 문서를 돌려준다")
+        void marksExistingMessage() {
             saveMessage(messageId1, roomId1, "delete-target", time1, false);
 
-            boolean result = sut.hardDeleteById(messageId1);
+            Optional<MongoChatMessage> before = sut.markDeleted(messageId1, roomId1, deletedAt);
 
-            assertThat(result).isTrue();
-            assertThat(sut.findById(messageId1)).isEmpty();
+            assertThat(before).get().extracting(MongoChatMessage::isDeleted).isEqualTo(false);
+            MongoChatMessage after = sut.findById(messageId1).orElseThrow();
+            assertThat(after.isDeleted()).isTrue();
+            assertThat(after.getDeletedAt()).isEqualTo(deletedAt);
+            assertThat(after.getContent()).isNull();
+            assertThat(after.getWriterId()).isNull();
         }
 
         @Test
-        @DisplayName("존재하지 않는 메시지를 삭제하면 false를 반환한다")
-        void hardDeleteById_shouldReturnFalseWhenMessageNotFound() {
-            boolean result = sut.hardDeleteById(messageId1);
+        @DisplayName("본문이 없어도 같은 ID 로 삭제 표식을 만들고 empty 를 돌려준다. 다시 지우면 이미 표식인 문서를 돌려준다")
+        void createsTombstoneWhenAbsent() {
+            Optional<MongoChatMessage> first = sut.markDeleted(messageId1, roomId1, deletedAt);
+            Optional<MongoChatMessage> second = sut.markDeleted(messageId1, roomId1, deletedAt);
 
-            assertThat(result).isFalse();
+            assertThat(first).isEmpty();
+            assertThat(second).get().extracting(MongoChatMessage::isDeleted).isEqualTo(true);
+            MongoChatMessage tombstone = sut.findById(messageId1).orElseThrow();
+            assertThat(tombstone.getRoomId()).isEqualTo(roomId1);
+            assertThat(tombstone.isDeleted()).isTrue();
+        }
+
+        @Test
+        @DisplayName("다른 방의 같은 ID 는 바꾸지 않는다(_id 중복으로 실패)")
+        void rejectsOtherRoom() {
+            saveMessage(messageId1, roomId1, "other-room", time1, false);
+
+            assertThatThrownBy(() -> sut.markDeleted(messageId1, roomId2, deletedAt))
+                    .isInstanceOf(DuplicateKeyException.class);
+            assertThat(sut.findById(messageId1).orElseThrow().isDeleted()).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("insertIfAbsent")
+    class InsertIfAbsentTest {
+
+        @Test
+        @DisplayName("새 메시지만 넣고 기존 메시지·삭제 표식은 건드리지 않으며, 넣은 ID 만 돌려준다")
+        void insertsOnlyAbsent() {
+            saveMessage(messageId1, roomId1, "existing", time1, false);
+            sut.markDeleted(messageId2, roomId1, time2);
+
+            Set<ObjectId> inserted = sut.insertIfAbsent(List.of(
+                    message(messageId1, roomId1, "dup", time1),
+                    message(messageId2, roomId1, "late", time2),
+                    message(messageId3, roomId1, "new", time3)
+            ));
+
+            assertThat(inserted).containsExactly(messageId3);
+            assertThat(sut.findById(messageId1).orElseThrow().getContent()).isEqualTo("existing");
+            MongoChatMessage tombstone = sut.findById(messageId2).orElseThrow();
+            assertThat(tombstone.isDeleted()).isTrue();
+            assertThat(tombstone.getContent()).isNull();
+            MongoChatMessage created = sut.findById(messageId3).orElseThrow();
+            assertThat(created.getContent()).isEqualTo("new");
+            assertThat(created.isDeleted()).isFalse();
+            assertThat(sut.listLatestMessages(roomId1, 10)).extracting(MongoChatMessage::getId)
+                    .containsExactlyInAnyOrder(messageId1, messageId3);
+        }
+
+        private MongoChatMessage message(ObjectId id, ObjectId roomId, String content, Instant createdAt) {
+            return MongoChatMessage.builder().id(id).roomId(roomId).writerId("writer-1").content(content).createdAt(createdAt).build();
         }
     }
 

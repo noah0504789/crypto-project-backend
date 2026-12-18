@@ -27,7 +27,10 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -169,8 +172,8 @@ class ChatMessageSendServiceUnitTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = GrpcFailureCode.class, names = {"CANCELLED", "UNAVAILABLE", "INTERNAL"})
-    @DisplayName("보상 삭제 실패는 별도로 기록하고 ACK는 원래 저장 시간 초과를 알린다")
+    @EnumSource(value = GrpcFailureCode.class, names = {"CANCELLED", "INTERNAL", "INVALID_ARGUMENT"})
+    @DisplayName("재시도 대상이 아닌 보상 삭제 실패는 한 번만 호출하고 기록하며, ACK는 원래 저장 시간 초과를 알린다")
     void send_shouldRecordHardDeleteFailure_withoutReplacingSaveFailure(GrpcFailureCode deleteFailure) {
         ChatMessageSendCommand command = command();
 
@@ -184,12 +187,49 @@ class ChatMessageSendServiceUnitTest {
 
         verify(chatMessageMetricsPort).recordSaveFailure(GrpcFailureCode.DEADLINE_EXCEEDED);
         verify(chatMessageMetricsPort).recordHardDeleteFailure(deleteFailure);
+        verify(chatMessageCommandPort, times(1)).hardDelete(any());
 
         verify(chatMessageAckPort).failure(
                 "writer-id",
                 "client-body-id",
                 GrpcFailureCode.DEADLINE_EXCEEDED.name()
         );
+    }
+
+    @Test
+    @DisplayName("보상 삭제가 일시적으로 실패하면 같은 messageId·roomId 로 다시 보내고, 성공하면 실패를 기록하지 않는다. 실패 ACK 는 재시도를 기다리지 않는다")
+    void send_shouldRetryHardDelete_whenTemporaryFailureThenSuccess() {
+        ChatMessageSendCommand command = command();
+        when(chatMessageCommandPort.save(command))
+                .thenReturn(failedFuture(grpcException(GrpcFailureCode.DEADLINE_EXCEEDED)));
+        when(chatMessageCommandPort.hardDelete(any()))
+                .thenReturn(failedFuture(grpcException(GrpcFailureCode.UNAVAILABLE)))
+                .thenReturn(CompletableFuture.completedFuture(hardDeleteResult()));
+
+        sut.send(command);
+
+        verify(chatMessageAckPort).failure("writer-id", "client-body-id", GrpcFailureCode.DEADLINE_EXCEEDED.name());
+        ArgumentCaptor<ChatMessageHardDeleteCommand> captor = ArgumentCaptor.forClass(ChatMessageHardDeleteCommand.class);
+        verify(chatMessageCommandPort, timeout(2_000).times(2)).hardDelete(captor.capture());
+        assertThat(captor.getAllValues()).extracting(ChatMessageHardDeleteCommand::messageId).containsOnly("body-id");
+        assertThat(captor.getAllValues()).extracting(ChatMessageHardDeleteCommand::roomId).containsOnly("room-id");
+        verify(chatMessageMetricsPort, after(300).never()).recordHardDeleteFailure(any());
+    }
+
+    @Test
+    @DisplayName("보상 삭제가 계속 일시적으로 실패하면 최대 3번까지만 시도하고 최종 실패를 한 번 기록한다")
+    void send_shouldStopHardDeleteRetry_whenAttemptsExhausted() {
+        ChatMessageSendCommand command = command();
+        when(chatMessageCommandPort.save(command))
+                .thenReturn(failedFuture(grpcException(GrpcFailureCode.DEADLINE_EXCEEDED)));
+        when(chatMessageCommandPort.hardDelete(any()))
+                .thenReturn(failedFuture(grpcException(GrpcFailureCode.UNAVAILABLE)));
+
+        sut.send(command);
+
+        verify(chatMessageMetricsPort, timeout(3_000)).recordHardDeleteFailure(GrpcFailureCode.UNAVAILABLE);
+        verify(chatMessageCommandPort, times(3)).hardDelete(any());
+        verify(chatMessageCommandPort, after(800).times(3)).hardDelete(any());
     }
 
     @Test

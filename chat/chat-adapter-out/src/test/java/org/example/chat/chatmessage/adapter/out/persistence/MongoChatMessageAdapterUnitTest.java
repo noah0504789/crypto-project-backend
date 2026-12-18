@@ -1,5 +1,8 @@
 package org.example.chat.chatmessage.adapter.out.persistence;
 
+import org.junit.jupiter.api.BeforeEach;
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
+import org.example.common.time.Clock;
 import org.bson.types.ObjectId;
 import org.example.chat.chatmessage.application.exception.ChatMessagePersistException;
 import org.example.chat.chatmessage.application.exception.DuplicateChatMessageException;
@@ -13,7 +16,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DuplicateKeyException;
@@ -23,6 +25,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
 
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
@@ -36,8 +39,15 @@ class MongoChatMessageAdapterUnitTest {
     @Mock
     private MongoChatMessageRepository repository;
 
-    @InjectMocks
+    @Mock
+    private Clock clock;
+
     private MongoChatMessageAdapter sut;
+
+    @BeforeEach
+    void setUp() {
+        sut = new MongoChatMessageAdapter(repository, clock);
+    }
 
     private final ObjectId roomId = new ObjectId("000000000000000000000001");
 
@@ -278,10 +288,11 @@ class MongoChatMessageAdapterUnitTest {
     class SaveTest {
 
         @Test
-        @DisplayName("ChatMessage를 MongoChatMessage로 변환하여 저장하고 원본 도메인을 반환한다")
+        @DisplayName("같은 _id 가 없을 때만 넣고, 넣었으면 원본 도메인을 반환한다")
         void save() {
             // given
             ChatMessage domain = chatMessage(MESSAGE_ID_1, domainTime1);
+            given(repository.insertIfAbsent(anyList())).willReturn(Set.of(messageId1));
 
             // when
             ChatMessage result = sut.save(domain);
@@ -289,10 +300,10 @@ class MongoChatMessageAdapterUnitTest {
             // then
             assertThat(result).isSameAs(domain);
 
-            ArgumentCaptor<MongoChatMessage> captor = ArgumentCaptor.forClass(MongoChatMessage.class);
-            verify(repository).insert(captor.capture());
+            ArgumentCaptor<List<MongoChatMessage>> captor = ArgumentCaptor.forClass(List.class);
+            verify(repository).insertIfAbsent(captor.capture());
 
-            MongoChatMessage saved = captor.getValue();
+            MongoChatMessage saved = captor.getValue().get(0);
 
             assertThat(saved.getId()).isEqualTo(messageId1);
             assertThat(saved.getRoomId()).isEqualTo(roomId);
@@ -303,43 +314,30 @@ class MongoChatMessageAdapterUnitTest {
         }
 
         @Test
-        @DisplayName("batch 저장은 기존 메시지를 제외하고 신규 메시지만 insert한다")
-        void saveAll_shouldInsertOnlyNewMessages() {
+        @DisplayName("이미 있거나 삭제 표식이 있어 넣지 못하면 DuplicateChatMessageException 이다")
+        void saveThrowsDuplicateWhenNotInserted() {
+            // given
+            given(repository.insertIfAbsent(anyList())).willReturn(Set.of());
+
+            // when & then
+            assertThatThrownBy(() -> sut.save(chatMessage(MESSAGE_ID_1, domainTime1)))
+                    .isInstanceOf(DuplicateChatMessageException.class)
+                    .hasMessageContaining(MESSAGE_ID_1);
+        }
+
+        @Test
+        @DisplayName("batch 저장은 실제로 넣은 ID 만 돌려준다")
+        void saveAll_shouldReturnOnlyInsertedIds() {
             // given
             ChatMessage first = chatMessage(MESSAGE_ID_1, domainTime1);
             ChatMessage second = chatMessage(MESSAGE_ID_2, domainTime2);
-
-            given(repository.findExistingIds(Set.of(messageId1, messageId2)))
-                    .willReturn(Set.of(messageId1));
+            given(repository.insertIfAbsent(anyList())).willReturn(Set.of(messageId2));
 
             // when
             Set<String> insertedIds = sut.saveAll(Set.of(first, second));
 
             // then
             assertThat(insertedIds).containsExactly(MESSAGE_ID_2);
-            verify(repository).findExistingIds(Set.of(messageId1, messageId2));
-            verify(repository).insert(anyList());
-        }
-
-        @Test
-        @DisplayName("저장 중 DuplicateKeyException이 발생하면 DuplicateChatMessageException으로 변환한다")
-        void saveThrowsDuplicateChatMessageExceptionWhenDuplicateKeyOccurs() {
-            // given
-            ChatMessage domain = chatMessage(MESSAGE_ID_1, domainTime1);
-
-            DuplicateKeyException exception = new DuplicateKeyException("duplicate message");
-
-            given(repository.insert(any(MongoChatMessage.class)))
-                    .willThrow(exception);
-
-            // when & then
-            assertThatThrownBy(() -> sut.save(domain))
-                    .isInstanceOf(DuplicateChatMessageException.class)
-                    .hasMessageContaining("failed to save chat message")
-                    .hasMessageContaining(MESSAGE_ID_1)
-                    .hasCause(exception);
-
-            verify(repository).insert(any(MongoChatMessage.class));
         }
 
         @Test
@@ -351,8 +349,7 @@ class MongoChatMessageAdapterUnitTest {
             TransientDataAccessResourceException exception =
                     new TransientDataAccessResourceException("temporary mongo failure");
 
-            given(repository.insert(any(MongoChatMessage.class)))
-                    .willThrow(exception);
+            given(repository.insertIfAbsent(anyList())).willThrow(exception);
 
             // when & then
             assertThatThrownBy(() -> sut.save(domain))
@@ -360,8 +357,6 @@ class MongoChatMessageAdapterUnitTest {
                     .hasMessageContaining("failed to save chat message")
                     .hasMessageContaining(MESSAGE_ID_1)
                     .hasCause(exception);
-
-            verify(repository).insert(any(MongoChatMessage.class));
         }
 
         @Test
@@ -372,8 +367,7 @@ class MongoChatMessageAdapterUnitTest {
 
             RuntimeException exception = new RuntimeException("unexpected mongo failure");
 
-            given(repository.insert(any(MongoChatMessage.class)))
-                    .willThrow(exception);
+            given(repository.insertIfAbsent(anyList())).willThrow(exception);
 
             // when & then
             assertThatThrownBy(() -> sut.save(domain))
@@ -381,91 +375,66 @@ class MongoChatMessageAdapterUnitTest {
                     .hasMessageContaining("failed to save chat message")
                     .hasMessageContaining(MESSAGE_ID_1)
                     .hasCause(exception);
-
-            verify(repository).insert(any(MongoChatMessage.class));
         }
     }
 
     @Nested
-    @DisplayName("hardDelete")
-    class HardDeleteTest {
+    @DisplayName("markDeleted")
+    class MarkDeletedTest {
 
         @Test
-        @DisplayName("repository.hardDelete 결과가 true면 true를 반환한다")
-        void hardDeleteSuccess() {
+        @DisplayName("바뀌기 전 문서로 결과를 판정한다 — 정상 메시지는 DELETED, 이미 표식이면 ALREADY_DELETED, 없었으면 NOT_FOUND")
+        void markDeletedOutcomes() {
             // given
-            given(repository.hardDeleteById(messageId1)).willReturn(true);
+            Instant now = Instant.parse("2026-01-01T05:00:00Z");
+            given(clock.now()).willReturn(now);
+            MongoChatMessage alive = mongoMessage(messageId1, CONTENT_1, time1);
+            MongoChatMessage tombstone = MongoChatMessage.builder().id(messageId2).roomId(roomId).deleted(true).build();
+            given(repository.markDeleted(messageId1, roomId, now)).willReturn(Optional.of(alive));
+            given(repository.markDeleted(messageId2, roomId, now)).willReturn(Optional.of(tombstone));
+            given(repository.markDeleted(messageId3, roomId, now)).willReturn(Optional.empty());
 
-            // when
-            boolean result = sut.hardDeleteById(MESSAGE_ID_1);
-
-            // then
-            assertThat(result).isTrue();
-            verify(repository).hardDeleteById(messageId1);
+            // when & then
+            assertThat(sut.markDeleted(MESSAGE_ID_1, ROOM_ID)).isEqualTo(ChatMessageDeleteOutcome.DELETED);
+            assertThat(sut.markDeleted(MESSAGE_ID_2, ROOM_ID)).isEqualTo(ChatMessageDeleteOutcome.ALREADY_DELETED);
+            assertThat(sut.markDeleted(MESSAGE_ID_3, ROOM_ID)).isEqualTo(ChatMessageDeleteOutcome.NOT_FOUND);
         }
 
         @Test
-        @DisplayName("repository.hardDelete 결과가 false면 false를 반환한다")
-        void hardDeleteNotFound() {
+        @DisplayName("다른 방의 같은 ID 면(upsert 가 _id 중복) InvalidResourceRequestException 이다")
+        void markDeletedRejectsOtherRoom() {
             // given
-            given(repository.hardDeleteById(messageId1)).willReturn(false);
+            given(repository.markDeleted(any(), any(), any())).willThrow(new DuplicateKeyException("duplicate _id"));
 
-            // when
-            boolean result = sut.hardDeleteById(MESSAGE_ID_1);
-
-            // then
-            assertThat(result).isFalse();
-            verify(repository).hardDeleteById(messageId1);
+            // when & then
+            assertThatThrownBy(() -> sut.markDeleted(MESSAGE_ID_1, ROOM_ID))
+                    .isInstanceOf(InvalidResourceRequestException.class)
+                    .hasMessageContaining("another room");
         }
 
         @Test
         @DisplayName("잘못된 messageId이면 InvalidResourceRequestException을 던진다")
-        void hardDeleteThrowsInvalidResourceRequestExceptionWhenMessageIdIsInvalid() {
+        void markDeletedRejectsInvalidId() {
             // when & then
-            assertThatThrownBy(() -> sut.hardDeleteById("invalid-message-id"))
+            assertThatThrownBy(() -> sut.markDeleted("invalid-message-id", ROOM_ID))
                     .isInstanceOf(InvalidResourceRequestException.class)
                     .hasMessageContaining("invalid ObjectId")
                     .hasMessageContaining("messageId");
 
-            verify(repository, never()).hardDeleteById(any());
+            verify(repository, never()).markDeleted(any(), any(), any());
         }
 
         @Test
-        @DisplayName("hardDelete 중 일시적 저장소 예외가 발생하면 TemporaryChatPersistenceException으로 변환한다")
-        void hardDeleteThrowsTemporaryChatPersistenceExceptionWhenTemporaryFailureOccurs() {
+        @DisplayName("일시적 저장소 예외는 TemporaryChatPersistenceException 이다")
+        void markDeletedTranslatesTemporaryFailure() {
             // given
-            TransientDataAccessResourceException exception =
-                    new TransientDataAccessResourceException("temporary mongo failure");
-
-            given(repository.hardDeleteById(messageId1))
-                    .willThrow(exception);
+            TransientDataAccessResourceException exception = new TransientDataAccessResourceException("temporary mongo failure");
+            given(repository.markDeleted(any(), any(), any())).willThrow(exception);
 
             // when & then
-            assertThatThrownBy(() -> sut.hardDeleteById(MESSAGE_ID_1))
+            assertThatThrownBy(() -> sut.markDeleted(MESSAGE_ID_1, ROOM_ID))
                     .isInstanceOf(TemporaryChatPersistenceException.class)
-                    .hasMessageContaining("failed to hard delete chat message")
                     .hasCause(exception);
-
-            verify(repository).hardDeleteById(messageId1);
-        }
-
-        @Test
-        @DisplayName("hardDelete 중 일반 예외가 발생하면 ChatPersistenceException으로 변환한다")
-        void hardDeleteThrowsChatPersistenceExceptionWhenUnexpectedFailureOccurs() {
-            // given
-            RuntimeException exception = new RuntimeException("unexpected mongo failure");
-
-            given(repository.hardDeleteById(messageId1))
-                    .willThrow(exception);
-
-            // when & then
-            assertThatThrownBy(() -> sut.hardDeleteById(MESSAGE_ID_1))
-                    .isInstanceOf(ChatPersistenceException.class)
-                    .isNotInstanceOf(TemporaryChatPersistenceException.class)
-                    .hasMessageContaining("failed to hard delete chat message")
-                    .hasCause(exception);
-
-            verify(repository).hardDeleteById(messageId1);
         }
     }
 

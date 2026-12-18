@@ -1,5 +1,6 @@
 package org.example.chat.chatmessage.adapter.in.grpc;
 
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
 import io.grpc.Context;
 import io.grpc.stub.StreamObserver;
 import org.example.chat.chatmessage.adapter.in.grpc.exception.ChatMessageGrpcCancelledException;
@@ -100,12 +101,13 @@ class GrpcChatMessageServiceUnitTest {
                 .setNotFound(false)
                 .build();
 
-        when(grpcChatMessageMapper.toHardDeleteResponse("message-id")).thenReturn(response);
+        when(chatMessageCommandUseCase.hardDelete("message-id", "room-id")).thenReturn(ChatMessageDeleteOutcome.DELETED);
+        when(grpcChatMessageMapper.toHardDeleteResponse("message-id", ChatMessageDeleteOutcome.DELETED)).thenReturn(response);
 
         service.hardDelete(request, hardDeleteResponseObserver);
 
         verify(chatMessageCommandUseCase).hardDelete("message-id", "room-id");
-        verify(grpcChatMessageMapper).toHardDeleteResponse("message-id");
+        verify(grpcChatMessageMapper).toHardDeleteResponse("message-id", ChatMessageDeleteOutcome.DELETED);
         verify(hardDeleteResponseObserver).onNext(response);
         verify(hardDeleteResponseObserver).onCompleted();
     }
@@ -163,7 +165,7 @@ class GrpcChatMessageServiceUnitTest {
                     org.mockito.ArgumentMatchers.any(),
                     org.mockito.ArgumentMatchers.any()
             );
-            verify(grpcChatMessageMapper, never()).toHardDeleteResponse(org.mockito.ArgumentMatchers.any());
+            verify(grpcChatMessageMapper, never()).toHardDeleteResponse(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
             verify(hardDeleteResponseObserver, never()).onNext(org.mockito.ArgumentMatchers.any());
             verify(hardDeleteResponseObserver, never()).onCompleted();
         } finally {
@@ -242,7 +244,7 @@ class GrpcChatMessageServiceUnitTest {
                     .hasMessageContaining("client cancelled or deadline exceeded: after hardDelete");
 
             verify(chatMessageCommandUseCase).hardDelete("message-id", "room-id");
-            verify(grpcChatMessageMapper, never()).toHardDeleteResponse("message-id");
+            verify(grpcChatMessageMapper, never()).toHardDeleteResponse(org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
             verify(hardDeleteResponseObserver, never()).onNext(org.mockito.ArgumentMatchers.any());
             verify(hardDeleteResponseObserver, never()).onCompleted();
         } finally {

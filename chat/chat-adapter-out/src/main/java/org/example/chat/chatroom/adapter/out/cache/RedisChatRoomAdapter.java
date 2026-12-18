@@ -48,6 +48,7 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     private final RedisScript<Boolean> rebuildPopularRoomIndex_lua;
     private final RedisScript<Boolean> updateChatRoomLastReadSeq_lua;
     private final RedisScript<Boolean> rebuildMyActiveRoomIndex_lua;
+    private final RedisScript<List> listLatestChatMessages_lua;
 
     public RedisChatRoomAdapter(
             @Qualifier("masterHashRedisTemplate") RedisTemplate<String, String> masterHashRedisTemplate,
@@ -65,9 +66,11 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
             @Qualifier("rebuildPopularRoomIndex_lua") RedisScript<Boolean> rebuildPopularRoomIndex_lua,
             @Qualifier("updateChatRoomLastReadSeq_lua") RedisScript<Boolean> updateChatRoomLastReadSeq_lua,
             @Qualifier("rebuildMyActiveRoomIndex_lua") RedisScript<Boolean> rebuildMyActiveRoomIndex_lua,
+            @Qualifier("listLatestChatMessages_lua") RedisScript<List> listLatestChatMessages_lua,
             ChatCacheProperties chatCacheProperties
     ) {
         this.chatRoomCacheTtlSeconds = chatCacheProperties.roomTtlSeconds();
+        this.listLatestChatMessages_lua = listLatestChatMessages_lua;
         this.masterHashRedisTemplate = masterHashRedisTemplate;
         this.replicaHashRedisTemplate = replicaHashRedisTemplate;
         this.hash = hash;
@@ -270,12 +273,13 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     public void deleteRoom(String id, ChatRoomCategory category, String title, Set<String> memberIds) {
         List<String> keys = new ArrayList<>();
 
-        String messageKey = CHAT_MESSAGE_INFO.keyFor(id);
+        String orderKey = CHAT_MESSAGE_ORDER.keyFor(id);
+        String bodyKey = CHAT_MESSAGE_BODY.keyFor(id);
         String messageAccessKey = CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(id);
         String roomInfoKey = CHAT_ROOM_INFO.keyFor(id);
         String roomLastReadKey = CHAT_ROOM_LAST_READ_SEQ.keyFor(id);
         String roomTopKey = CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX.keyFor(category.name());
-        Collections.addAll(keys, messageKey, messageAccessKey, roomInfoKey, roomLastReadKey, roomTopKey);
+        Collections.addAll(keys, orderKey, bodyKey, messageAccessKey, roomInfoKey, roomLastReadKey, roomTopKey);
 
         memberIds.stream()
                 .map(CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX::keyFor)
@@ -353,14 +357,16 @@ public class RedisChatRoomAdapter implements ChatRoomCachePort {
     }
 
     private Optional<ChatMessage> findLastMessage(String roomId) {
-        String infoKey = CHAT_MESSAGE_INFO.keyFor(roomId);
-
         try {
-            return registry.getMasterZSet(infoKey)
-                    .reverseRange(0, 0)
-                    .stream()
-                    .findFirst()
-                    .map(redisChatMessageCodec::read);
+            // 방 조회마다 불려 순서·본문을 한 번의 왕복으로 읽는다.
+            List<Object> bodies = masterHashRedisTemplate.execute(
+                    listLatestChatMessages_lua,
+                    List.of(CHAT_MESSAGE_ORDER.keyFor(roomId), CHAT_MESSAGE_BODY.keyFor(roomId)),
+                    "1"
+            );
+            return Optional.ofNullable(bodies)
+                    .flatMap(list -> list.stream().filter(Objects::nonNull).findFirst())
+                    .map(body -> redisChatMessageCodec.read((String) body));
         } catch (RedisConnectionFailureException | RedisSystemException | QueryTimeoutException e) {
             log.warn("[cache] latest message lookup failed. roomId={}", roomId, e);
             return Optional.empty();

@@ -1,5 +1,9 @@
 package org.example.chat.chatmessage.adapter.out.cache;
 
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
+import java.util.Set;
+import java.util.ArrayList;
 import org.example.common.test.config.TestBootApplication;
 import config.TestRedisConfig;
 import org.example.common.test.testcontainer.RedisTestContainerInitializer;
@@ -36,6 +40,7 @@ class RedisChatMessageAdapterIntegrationTest {
 
     @Autowired
     private RedisTemplate<String, String> masterHashRedisTemplate;
+
 
     @MockitoBean
     private Clock clock;
@@ -277,6 +282,34 @@ class RedisChatMessageAdapterIntegrationTest {
         }
 
         @Test
+        @DisplayName("커서와 같은 밀리초에 생성된 메시지도 ID 로 경계를 갈라 빠짐없이 다음 페이지에 나온다")
+        void listPrevSameMillisecondBoundary() {
+            // given: 같은 밀리초에 세 건
+            ChatMessage low = message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time2);
+            ChatMessage mid = message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2);
+            ChatMessage high = message(MESSAGE_ID_3, CONTENT_3, WRITER_ID, time2);
+            ChatMessage older = message(MESSAGE_ID_4, CONTENT_4, WRITER_ID, time1);
+            sut.warmUpList(List.of(low, mid, high, older), ROOM_ID);
+
+            // when: high 를 커서로 다음 페이지
+            List<ChatMessage> result = sut.listMessagesBefore(ROOM_ID, MESSAGE_ID_3, high.createdAtEpochMillis(), 10);
+
+            // then
+            assertThat(result).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_2, MESSAGE_ID_1, MESSAGE_ID_4);
+        }
+
+        @Test
+        @DisplayName("조회 중 삭제로 본문만 빠진 메시지는 건너뛴다")
+        void listSkipsMissingBody() {
+            // given
+            sut.warmUpList(List.of(message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1), message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2)), ROOM_ID);
+            masterHashRedisTemplate.opsForHash().delete(CHAT_MESSAGE_BODY.keyFor(ROOM_ID), MESSAGE_ID_2);
+
+            // when & then
+            assertThat(sut.listLatestMessages(ROOM_ID, 10)).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_1);
+        }
+
+        @Test
         @DisplayName("cursor 이전 메시지가 없으면 빈 목록을 반환한다")
         void listPrevEmpty() {
             // given
@@ -302,91 +335,123 @@ class RedisChatMessageAdapterIntegrationTest {
     class HardDeleteTest {
 
         @Test
-        @DisplayName("latest 200 안에 메시지가 있으면 메시지를 삭제하고 msgCnt 를 감소시키며 방을 dirty 로 남긴다")
+        @DisplayName("ID 로 순서·본문·접근 기록에서 그 메시지만 지우고 msg_cnt 를 한 번 줄이며 방을 dirty 로 남긴다(watermark 는 그대로)")
         void hardDeleteApplied() {
             // given
-            ChatMessage message1 = message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1);
-            ChatMessage message2 = message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2);
-
-            sut.warmUpList(List.of(message1, message2), ROOM_ID);
-
-            String roomInfoKey = CHAT_ROOM_INFO.keyFor(ROOM_ID);
-            masterHashRedisTemplate.opsForHash().put(roomInfoKey, "msg_cnt", "2");
-            masterHashRedisTemplate.opsForHash().put(roomInfoKey, "last_msg_seq", "2");
-
-            long fallbackMsgCreatedAtMs = message1.createdAtEpochMillis();
+            sut.save(message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1));
+            sut.save(message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2));
+            long fallbackMsgCreatedAtMs = message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1).createdAtEpochMillis();
 
             // when
             sut.hardDelete(MESSAGE_ID_2, ROOM_ID, fallbackMsgCreatedAtMs);
 
             // then
-            List<ChatMessage> latest = sut.listLatestMessages(ROOM_ID, 10);
-
-            assertThat(latest)
-                    .extracting(ChatMessage::getId)
-                    .containsExactly(MESSAGE_ID_1);
-
-            Object msgCnt = masterHashRedisTemplate.opsForHash()
-                    .get(roomInfoKey, "msg_cnt");
-            Object lastMsgSeq = masterHashRedisTemplate.opsForHash()
-                    .get(roomInfoKey, "last_msg_seq");
-
-            // watermark 는 hard delete 로 줄지 않는다
-            assertThat(msgCnt).isEqualTo("1");
-            assertThat(lastMsgSeq).isEqualTo("2");
-
-            // 정렬 점수 보정은 projector 몫이라 방만 dirty 로 남는다
-            assertThat(masterHashRedisTemplate.opsForZSet()
-                    .score(CHAT_ROOM_ACTIVITY_RECENT_INDEX.keyFor(), ROOM_ID))
-                    .isEqualTo((double) fallbackMsgCreatedAtMs);
+            assertThat(sut.listLatestMessages(ROOM_ID, 10)).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_1);
+            assertThat(bodyIds()).containsExactly(MESSAGE_ID_1);
+            assertThat(accessIds()).doesNotContain(MESSAGE_ID_2);
+            assertThat(msgCnt()).isEqualTo("1");
+            assertThat(masterHashRedisTemplate.opsForHash().get(CHAT_ROOM_INFO.keyFor(ROOM_ID), "last_msg_seq")).isEqualTo("2");
+            assertThat(masterHashRedisTemplate.opsForZSet().score(CHAT_ROOM_ACTIVITY_RECENT_INDEX.keyFor(), ROOM_ID)).isNotNull();
         }
 
         @Test
-        @DisplayName("삭제 대상 메시지가 latest 200 안에 없으면 예외 없이 skip한다")
-        void hardDeleteSkippedWhenMessageNotFound() {
-            // given
-            ChatMessage message1 = message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1);
-            sut.warmUpList(List.of(message1), ROOM_ID);
-
-            String roomInfoKey = CHAT_ROOM_INFO.keyFor(ROOM_ID);
-            masterHashRedisTemplate.opsForHash().put(roomInfoKey, "msg_cnt", "1");
-
-            // when
-            sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L);
-
-            // then
-            List<ChatMessage> latest = sut.listLatestMessages(ROOM_ID, 10);
-
-            assertThat(latest)
-                    .extracting(ChatMessage::getId)
-                    .containsExactly(MESSAGE_ID_1);
-
-            Object msgCnt = masterHashRedisTemplate.opsForHash()
-                    .get(roomInfoKey, "msg_cnt");
-
-            assertThat(msgCnt).isEqualTo("1");
-        }
-
-        @Test
-        @DisplayName("남은 최신 메시지가 없어 fallback 시각이 0이어도 삭제를 수행한다")
-        void hardDeleteWithZeroFallbackTime() {
-            // given
-            ChatMessage message1 = message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1);
-            sut.warmUpList(List.of(message1), ROOM_ID);
-
-            String roomInfoKey = CHAT_ROOM_INFO.keyFor(ROOM_ID);
-            masterHashRedisTemplate.opsForHash().put(roomInfoKey, "msg_cnt", "1");
+        @DisplayName("A 를 취소해도 같은 방의 저장 대기 중인 B 와 B 의 접근 기록은 그대로 남는다")
+        void deleteKeepsOtherPendingMessage() {
+            // given: A·B 모두 캐시에만 있고(Kafka 소비 전) MongoDB 에는 없다
+            sut.save(message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1));
+            sut.save(message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2));
 
             // when
             sut.hardDelete(MESSAGE_ID_1, ROOM_ID, 0L);
 
             // then
-            assertThat(sut.listLatestMessages(ROOM_ID, 10)).isEmpty();
+            assertThat(sut.listLatestMessages(ROOM_ID, 10)).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_2);
+            assertThat(accessIds()).containsExactly(MESSAGE_ID_2);
+        }
 
-            Object msgCnt = masterHashRedisTemplate.opsForHash()
-                    .get(roomInfoKey, "msg_cnt");
+        @ParameterizedTest(name = "초기 {0}건")
+        @ValueSource(ints = {200, 201})
+        @DisplayName("오래된 메시지도 ID 로 바로 지운다 — 200·201건 경계에서 본문·접근 기록·msg_cnt·과거 목록이 맞다")
+        void hardDeleteOldestAtBoundary(int initialCount) {
+            // given
+            List<ChatMessage> messages = saveSequential(initialCount);
+            ChatMessage oldest = messages.get(0);
 
-            assertThat(msgCnt).isEqualTo("0");
+            // when
+            sut.hardDelete(oldest.getId(), ROOM_ID, 0L);
+
+            // then
+            assertThat(messageCount()).isEqualTo(initialCount - 1);
+            assertThat(bodyIds()).doesNotContain(oldest.getId()).hasSize(initialCount - 1);
+            assertThat(accessIds()).doesNotContain(oldest.getId()).hasSize(initialCount - 1);
+            assertThat(msgCnt()).isEqualTo(String.valueOf(initialCount - 1));
+            assertThat(sut.listMessagesBefore(ROOM_ID, messages.get(initialCount - 1).getId(), Long.MAX_VALUE, initialCount))
+                    .extracting(ChatMessage::getId)
+                    .doesNotContain(oldest.getId());
+        }
+
+        @Test
+        @DisplayName("중복 삭제는 카운터를 다시 줄이지 않는다")
+        void duplicateHardDeleteKeepsCounter() {
+            // given
+            List<ChatMessage> messages = saveSequential(3);
+
+            // when
+            sut.hardDelete(messages.get(0).getId(), ROOM_ID, 0L);
+            sut.hardDelete(messages.get(0).getId(), ROOM_ID, 0L);
+
+            // then
+            assertThat(messageCount()).isEqualTo(2);
+            assertThat(msgCnt()).isEqualTo("2");
+        }
+
+        @Test
+        @DisplayName("원래 캐시에 없던 메시지의 삭제는 캐시와 카운터를 바꾸지 않는다")
+        void hardDeleteOfUncachedMessageChangesNothing() {
+            // given
+            saveSequential(3);
+
+            // when
+            sut.hardDelete("1fffffffffffffffffffffff", ROOM_ID, 0L);
+
+            // then
+            assertThat(messageCount()).isEqualTo(3);
+            assertThat(msgCnt()).isEqualTo("3");
+        }
+
+        @Test
+        @DisplayName("삭제 직전에 MongoDB 를 읽은 조회 repair 가 늦게 캐시를 채워도 삭제된 메시지는 다시 넣지 않는다")
+        void lateWarmUpDoesNotRestoreDeletedMessage() {
+            // given
+            ChatMessage kept = message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1);
+            ChatMessage deleted = message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2);
+            sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L);
+
+            // when: 삭제 전 스냅샷으로 목록을 채운다
+            sut.warmUpList(List.of(kept, deleted), ROOM_ID);
+
+            // then
+            assertThat(sut.listLatestMessages(ROOM_ID, 10)).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_1);
+            assertThat(bodyIds()).containsExactly(MESSAGE_ID_1);
+        }
+
+        @Test
+        @DisplayName("조회는 읽은 메시지의 접근 기록만 남기고, 삭제된 메시지의 기록은 다시 만들지 않는다. 접근 기록이 남아 있어도 삭제 재시도는 카운터를 다시 줄이지 않는다")
+        void readTouchesOnlyAliveMessagesAndRetryDoesNotDoubleDecrement() {
+            // given: 메시지 2건(msg_cnt 2), 하나를 삭제
+            sut.save(message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1));
+            sut.save(message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2));
+            sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L);
+
+            // when: 조회 뒤, 어떤 경로로든 접근 기록이 남았다고 가정하고 재시도가 온다
+            List<ChatMessage> latest = sut.listLatestMessages(ROOM_ID, 10);
+            assertThat(accessIds()).containsExactly(MESSAGE_ID_1);
+            masterHashRedisTemplate.opsForZSet().add(CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(ROOM_ID), MESSAGE_ID_2, 1);
+            sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L);
+
+            // then
+            assertThat(latest).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_1);
+            assertThat(msgCnt()).isEqualTo("1");
         }
 
         @Test
@@ -399,6 +464,7 @@ class RedisChatMessageAdapterIntegrationTest {
         }
     }
 
+
     private ChatMessage message(String id, String content, String writerId, LocalDateTime createdAt) {
         return ChatMessage.create(id, ROOM_ID, writerId, content, createdAt);
     }
@@ -410,5 +476,33 @@ class RedisChatMessageAdapterIntegrationTest {
                 .score(messageAccessKey, messageId);
 
         assertThat(score).isNotNull();
+    }
+
+    private List<ChatMessage> saveSequential(int count) {
+        List<ChatMessage> messages = new ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            ChatMessage message = message(String.format("2%023x", i), "메시지-" + i, WRITER_ID, time1.plusSeconds(i));
+            sut.save(message);
+            messages.add(message);
+        }
+        return messages;
+    }
+
+    private long messageCount() {
+        Long count = masterHashRedisTemplate.opsForZSet().zCard(CHAT_MESSAGE_ORDER.keyFor(ROOM_ID));
+        return count == null ? 0 : count;
+    }
+
+    private Set<Object> bodyIds() {
+        return masterHashRedisTemplate.opsForHash().keys(CHAT_MESSAGE_BODY.keyFor(ROOM_ID));
+    }
+
+    private Set<String> accessIds() {
+        Set<String> ids = masterHashRedisTemplate.opsForZSet().range(CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(ROOM_ID), 0, -1);
+        return ids == null ? Set.of() : ids;
+    }
+
+    private Object msgCnt() {
+        return masterHashRedisTemplate.opsForHash().get(CHAT_ROOM_INFO.keyFor(ROOM_ID), "msg_cnt");
     }
 }

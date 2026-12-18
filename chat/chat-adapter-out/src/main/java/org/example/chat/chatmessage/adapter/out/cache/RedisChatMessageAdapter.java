@@ -5,15 +5,14 @@ import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.common.redis.failover.CacheFailOpen;
 import org.example.common.time.Clock;
-import org.example.chat.infra.redis.RedisCollectionRegistry;
 import org.example.common.redis.codec.RedisValueCodec;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.example.chat.exception.ChatCacheException;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
@@ -23,73 +22,84 @@ import static org.example.common.enums.RedisKey.*;
 @Repository
 public class RedisChatMessageAdapter implements ChatMessageCachePort {
 
+    // 저장 요청의 커밋과 그 뒤 캐시 반영 사이는 짧다. 게이트웨이 저장 deadline 과 삭제 재시도를 넉넉히 덮는 길이다.
+    private static final Duration DELETED_MARKER_TTL = Duration.ofMinutes(10);
+
     private final RedisTemplate<String, String> masterHashRedisTemplate;
-    private final RedisTemplate<String, String> replicaHashRedisTemplate;
-    private final RedisCollectionRegistry registry;
     private final RedisValueCodec<ChatMessage> redisChatMessageCodec;
     private final RedisScript<Boolean> storeChatMessage_lua;
     private final RedisScript<Boolean> warmUpChatMessageList_lua;
     private final RedisScript<Long> deleteChatMessage_lua;
+    private final RedisScript<List> listLatestChatMessages_lua;
+    private final RedisScript<List> listChatMessagesBefore_lua;
     private final Clock clock;
 
     public RedisChatMessageAdapter(
             @Qualifier("masterHashRedisTemplate") RedisTemplate<String, String> masterHashRedisTemplate,
-            @Qualifier("replicaHashRedisTemplate") RedisTemplate<String, String> replicaHashRedisTemplate,
-            RedisCollectionRegistry registry,
             @Qualifier("redisChatMessageCodec") RedisValueCodec<ChatMessage> redisChatMessageCodec,
             @Qualifier("storeChatMessage_lua") RedisScript<Boolean> storeChatMessage_lua,
             @Qualifier("warmUpChatMessageList_lua") RedisScript<Boolean> warmUpChatMessageList_lua,
             @Qualifier("deleteChatMessage_lua") RedisScript<Long> deleteChatMessage_lua,
+            @Qualifier("listLatestChatMessages_lua") RedisScript<List> listLatestChatMessages_lua,
+            @Qualifier("listChatMessagesBefore_lua") RedisScript<List> listChatMessagesBefore_lua,
             Clock clock
     ) {
         this.masterHashRedisTemplate = masterHashRedisTemplate;
-        this.replicaHashRedisTemplate = replicaHashRedisTemplate;
-        this.registry = registry;
         this.redisChatMessageCodec = redisChatMessageCodec;
         this.storeChatMessage_lua = storeChatMessage_lua;
         this.warmUpChatMessageList_lua = warmUpChatMessageList_lua;
         this.deleteChatMessage_lua = deleteChatMessage_lua;
+        this.listLatestChatMessages_lua = listLatestChatMessages_lua;
+        this.listChatMessagesBefore_lua = listChatMessagesBefore_lua;
         this.clock = clock;
     }
 
     @Override
     @CacheFailOpen
     public List<ChatMessage> listLatestMessages(String roomId, int limit) {
-        String messageKey = CHAT_MESSAGE_INFO.keyFor(roomId);
+        List<Object> bodies = masterHashRedisTemplate.execute(
+                listLatestChatMessages_lua,
+                messageKeys(roomId),
+                String.valueOf(limit),
+                String.valueOf(clock.nowMs())
+        );
 
-        return registry.getMasterZSet(messageKey).reverseRange(0, limit - 1).stream()
-                .filter(Objects::nonNull)
-                .map(redisChatMessageCodec::read)
-                .peek(this::updateLastAccessedAt)
-                .toList();
+        return readBodies(bodies);
     }
 
     @Override
     @CacheFailOpen
     public List<ChatMessage> listMessagesBefore(String roomId, String lastMsgId, Long lastCreatedAtMs, int limit) {
-        ZSetOperations<String, String> zOps = replicaHashRedisTemplate.opsForZSet();
-        String messageKey = CHAT_MESSAGE_INFO.keyFor(roomId);
-        int buffer = limit * 2;
-
-        Set<String> messageIds = zOps.reverseRangeByScore(
-                messageKey,
-                Double.NEGATIVE_INFINITY,
-                Math.nextDown(lastCreatedAtMs.doubleValue()),
-                0L,
-                buffer
+        List<Object> bodies = masterHashRedisTemplate.execute(
+                listChatMessagesBefore_lua,
+                messageKeys(roomId),
+                lastMsgId,
+                String.valueOf(lastCreatedAtMs),
+                String.valueOf(limit),
+                String.valueOf(clock.nowMs())
         );
 
-        return messageIds.stream()
+        return readBodies(bodies);
+    }
+
+    // 조회 Lua 가 읽은 메시지의 접근 기록(7일 정리 기준)도 같은 원자 단위로 남긴다.
+    private static List<String> messageKeys(String roomId) {
+        return List.of(
+                CHAT_MESSAGE_ORDER.keyFor(roomId),
+                CHAT_MESSAGE_BODY.keyFor(roomId),
+                CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId)
+        );
+    }
+
+    // 순서 목록에 있어도 그 사이 삭제로 본문이 빠졌을 수 있어 비어 있는 본문은 건너뛴다.
+    private List<ChatMessage> readBodies(List<Object> bodies) {
+        if (bodies == null) {
+            return List.of();
+        }
+
+        return bodies.stream()
                 .filter(Objects::nonNull)
-                .map(redisChatMessageCodec::read)
-                .filter(message -> {
-                    long ts = message.createdAtEpochMillis();
-                    if (ts < lastCreatedAtMs) return true;
-                    if (ts > lastCreatedAtMs) return false;
-                    return message.getId().compareTo(lastMsgId) < 0;
-                })
-                .limit(limit)
-                .peek(this::updateLastAccessedAt)
+                .map(body -> redisChatMessageCodec.read((String) body))
                 .toList();
     }
 
@@ -105,12 +115,14 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         // 멤버별 정렬 점수는 여기서 갱신하지 않는다. 방을 dirty 로 표시하면 projector 가
         // 방 단위로 한 번에 반영한다(→ ChatRoomActivityProjectionPort).
         List<String> keys = List.of(
-                CHAT_MESSAGE_INFO.keyFor(roomId),
+                CHAT_MESSAGE_ORDER.keyFor(roomId),
+                CHAT_MESSAGE_BODY.keyFor(roomId),
                 CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId),
                 CHAT_ROOM_INFO.keyFor(roomId),
                 CHAT_ROOM_LAST_READ_SEQ.keyFor(roomId),
                 CHAT_ROOM_ACTIVITY_RECENT_INDEX.keyFor(),
-                CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(writerId)
+                CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX.keyFor(writerId),
+                CHAT_MESSAGE_DELETED.keyFor(id)
         );
 
         List<String> args = new ArrayList<>();
@@ -129,14 +141,16 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
 
     @Override
     public void warmUpList(List<ChatMessage> messages, String roomId) {
-        String messageKey = CHAT_MESSAGE_INFO.keyFor(roomId);
-
-        List<String> keys = List.of(messageKey);
+        List<String> keys = new ArrayList<>();
+        keys.add(CHAT_MESSAGE_ORDER.keyFor(roomId));
+        keys.add(CHAT_MESSAGE_BODY.keyFor(roomId));
         List<String> args = new ArrayList<>();
         args.add(messages.size()+"");
 
         for (ChatMessage msg : messages) {
+            keys.add(CHAT_MESSAGE_DELETED.keyFor(msg.getId()));
             args.add(String.valueOf(msg.createdAtEpochMillis()));
+            args.add(msg.getId());
             args.add(redisChatMessageCodec.write(msg));
         }
 
@@ -148,14 +162,16 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
     @Override
     public void hardDelete(String id, String roomId, long fallbackMsgCreatedAtMs) {
         List<String> keys = List.of(
-                CHAT_MESSAGE_INFO.keyFor(roomId),
+                CHAT_MESSAGE_ORDER.keyFor(roomId),
+                CHAT_MESSAGE_BODY.keyFor(roomId),
                 CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId),
                 CHAT_ROOM_INFO.keyFor(roomId),
-                CHAT_ROOM_ACTIVITY_RECENT_INDEX.keyFor()
+                CHAT_ROOM_ACTIVITY_RECENT_INDEX.keyFor(),
+                CHAT_MESSAGE_DELETED.keyFor(id)
         );
 
         // 삭제 뒤 정렬 점수 보정은 projector 에 맡긴다. 남은 최신 메시지 기준으로 다시 계산된다.
-        Object[] args = {id, roomId, String.valueOf(fallbackMsgCreatedAtMs)};
+        Object[] args = {id, roomId, String.valueOf(fallbackMsgCreatedAtMs), String.valueOf(DELETED_MARKER_TTL.toSeconds())};
 
         Long result = masterHashRedisTemplate.execute(deleteChatMessage_lua, keys, args);
 
@@ -165,17 +181,10 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         }
 
         if (result == 2L) {
-            log.warn("[redis] chatmessage delete skipped. not found in latest 200. messageId={}, roomId={}", id, roomId);
+            log.info("[redis] chatmessage delete skipped. not in cache. messageId={}, roomId={}", id, roomId);
             return;
         }
 
         throw new ChatCacheException("[redis] chatmessage delete failed! unknown result=" + result);
-    }
-
-    private void updateLastAccessedAt(ChatMessage message) {
-        String messageAccessKey = CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(message.getRoomId());
-        long nowMs = clock.nowMs();
-
-        registry.getMasterZSet(messageAccessKey).add(message.getId(), nowMs);
     }
 }

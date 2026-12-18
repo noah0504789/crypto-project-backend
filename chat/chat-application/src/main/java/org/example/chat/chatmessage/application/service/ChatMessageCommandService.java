@@ -6,6 +6,7 @@ import org.example.chat.chatmessage.application.event.ChatMessageEventList;
 import org.example.chat.chatmessage.application.mapper.ChatMessagePayloadMapper;
 import org.example.chat.chatmessage.application.port.in.ChatMessageCommandUseCase;
 import org.example.chat.chatmessage.application.service.command.ChatMessageSaveCommand;
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
 import org.example.chat.chatmessage.application.service.result.ChatMessageSaveResult;
 import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
@@ -82,25 +83,24 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
                     multiplierExpression = "${chat.retry.backoff-multiplier}")
     )
     @Transactional("chatMongoTransactionManager")
-    public void hardDelete(String messageId, String roomId) {
-        boolean deleted = chatMessagePersistencePort.hardDeleteById(messageId);
+    public ChatMessageDeleteOutcome hardDelete(String messageId, String roomId) {
+        // 본문이 아직 없어도 삭제 표식을 남겨 뒤늦은 저장을 막는다. 같은 ID 에서는 삭제가 저장보다 우선한다.
+        ChatMessageDeleteOutcome outcome = chatMessagePersistencePort.markDeleted(messageId, roomId);
 
-        if (!deleted) {
-            log.warn(
-                    "[chat message] hardDelete skipped. mongo message not found. messageId={}, roomId={}",
-                    messageId,
-                    roomId
-            );
-            return;
+        if (outcome == ChatMessageDeleteOutcome.DELETED) {
+            chatRoomPersistencePort.decrementMessageCount(roomId);
+        } else {
+            log.info("[chat message] hardDelete marked without count change. outcome={}, messageId={}, roomId={}", outcome, messageId, roomId);
         }
-
-        chatRoomPersistencePort.decrementMessageCount(roomId);
 
         long fallbackMsgCreatedAtMs = chatMessagePersistencePort.findLatestMessageExcluding(roomId, messageId)
                 .map(ChatMessage::createdAtEpochMillis)
                 .orElse(0L);
 
+        // Mongo 에 본문이 없어도 캐시에는 저장 요청이 먼저 반영돼 있을 수 있어 항상 지운다.
         hardDeleteCacheSafely(messageId, roomId, fallbackMsgCreatedAtMs);
+
+        return outcome;
     }
 
     @Recover
@@ -108,8 +108,9 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
         throw error;
     }
 
+    // 소진을 삼키면 게이트웨이가 성공으로 받아 다시 시도하지 않는다. 그대로 올려 UNAVAILABLE 로 알린다.
     @Recover
-    public void recover(
+    public ChatMessageDeleteOutcome recover(
             TemporaryChatPersistenceException e,
             String messageId,
             String roomId
@@ -121,6 +122,7 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
                 e.getMessage(),
                 e
         );
+        throw e;
     }
 
     private void publishPersistEvent(
@@ -170,8 +172,9 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
             String roomId,
             long fallbackMsgCreatedAtMs
     ) {
-        // Mongo 삭제가 커밋된 뒤에만 캐시에서 제거한다. 커밋 전 제거 시 롤백되면 Mongo엔 남았는데 캐시엔 없어
+        // 삭제 표식이 커밋된 뒤에만 캐시에서 제거한다. 커밋 전 제거 시 롤백되면 Mongo엔 남았는데 캐시엔 없어
         // 조회 repair 로 되살아나는 불일치가 생긴다. 커밋 후 제거 실패는 로그만 남기고 repair/TTL 이 흡수한다.
+        // 캐시도 삭제 표식을 남겨, 뒤늦게 도는 저장 요청의 커밋 후 캐시 반영이 메시지를 되살리지 못하게 한다.
         AfterCommitExecutor.run(() -> {
             try {
                 chatMessageCachePort.hardDelete(messageId, roomId, fallbackMsgCreatedAtMs);

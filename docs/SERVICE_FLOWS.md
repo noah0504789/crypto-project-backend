@@ -247,7 +247,7 @@ graph TB
 | 요청 검증 실패 | `VALIDATION_ERROR` (`clientMessageId` 포함) | — | 원문에서 읽어 채운다 (#267) |
 | 그 외 예외 | `SERVER_ERROR` (`clientMessageId` 포함) | — | 〃 |
 | chat outbox 기록 일시 실패 | 재시도 소진 후 거절 ACK | `@Retryable(TemporaryOutboxPersistenceException)` → 소진 시 예외가 gRPC로 전파 | — |
-| gRPC `DEADLINE_EXCEEDED` | 거절 ACK | `hardDelete` 보상(저장됐을 수 있는 메시지 제거) | 발생 자체가 감소 (#257) |
+| gRPC `DEADLINE_EXCEEDED` | 거절 ACK | `hardDelete` 보상(삭제 표식으로 저장됐거나 늦게 저장될 메시지를 막음, 일시 실패는 최대 3회 재시도) | 발생 자체가 감소 (#257). 이미 나간 방송은 되돌리지 않는다(TODO 5.16) |
 | gRPC 그 외 코드 | 거절 ACK에 매핑된 상태를 담는다 | 보상 없음. 상태 목록은 [WebSocket Gateway 문서](modules/WEBSOCKET_GATEWAY.md#83-메시지-destination과-payload) 참고 | — |
 
 - `@ControllerAdvice StompChatMessageExceptionHandler`의 `@MessageExceptionHandler(Exception.class)`가 컨트롤러 진입 이후의 예외를 모두 잡아 `/queue/chat/ack`로 알린다. **inbound 큐 거절만 이 그물에 안 걸린다** — 핸들러 진입 전에 executor가 버리기 때문이다(`stomp.executor.rejected{pool="inbound"}`로만 관측된다).

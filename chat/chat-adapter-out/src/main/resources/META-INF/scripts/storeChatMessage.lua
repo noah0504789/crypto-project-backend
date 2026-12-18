@@ -1,9 +1,11 @@
-local messageKey = KEYS[1]
-local messageAccessKey = KEYS[2]
-local roomInfoKey = KEYS[3]
-local lastReadKey = KEYS[4]
-local activityDirtyKey = KEYS[5]
-local writerRecentKey = KEYS[6]
+local orderKey = KEYS[1]
+local bodyKey = KEYS[2]
+local messageAccessKey = KEYS[3]
+local roomInfoKey = KEYS[4]
+local lastReadKey = KEYS[5]
+local activityDirtyKey = KEYS[6]
+local writerRecentKey = KEYS[7]
+local deletedMarkerKey = KEYS[8]
 
 local messageId = ARGV[1]
 local roomId = ARGV[2]
@@ -13,12 +15,18 @@ local content = ARGV[5]
 local writerId = ARGV[6]
 local messageJson = ARGV[7]
 
--- 이미 처리된 메시지면 멱등적으로 성공 처리
-if redis.call("ZSCORE", messageAccessKey, messageId) then
+-- 보상 삭제가 먼저 끝난 메시지는 넣지 않는다(삭제 우선).
+if redis.call("EXISTS", deletedMarkerKey) == 1 then
     return true
 end
 
-redis.call("ZADD", messageKey, createdAtMs, messageJson)
+-- 이미 처리된 메시지면 멱등적으로 성공 처리
+if redis.call("ZSCORE", orderKey, messageId) then
+    return true
+end
+
+redis.call("ZADD", orderKey, createdAtMs, messageId)
+redis.call("HSET", bodyKey, messageId, messageJson)
 redis.call("ZADD", messageAccessKey, createdAtMs, messageId)
 
 local currentMsgCnt = tonumber(redis.call("HGET", roomInfoKey, "msg_cnt") or "0")

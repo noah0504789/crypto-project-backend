@@ -1,5 +1,6 @@
 package org.example.chat.chatmessage.adapter.in.grpc;
 
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
 import org.example.chat.chatmessage.application.service.command.ChatMessageSaveCommand;
 import org.example.chat.chatmessage.application.service.result.ChatMessageSaveResult;
 import org.example.grpc.chatmessage.GrpcChatMessageHardDeleteResponse;
@@ -28,10 +29,13 @@ public class GrpcChatMessageMapper {
                 .build();
     }
 
-    public GrpcChatMessageHardDeleteResponse toHardDeleteResponse(String messageId) {
+    public GrpcChatMessageHardDeleteResponse toHardDeleteResponse(String messageId, ChatMessageDeleteOutcome outcome) {
         return GrpcChatMessageHardDeleteResponse.newBuilder()
                 .setSuccess(true)
                 .setMessageId(messageId)
+                .setDeleted(outcome == ChatMessageDeleteOutcome.DELETED)
+                .setAlreadyDeleted(outcome == ChatMessageDeleteOutcome.ALREADY_DELETED)
+                .setNotFound(outcome == ChatMessageDeleteOutcome.NOT_FOUND)
                 .build();
     }
 }
