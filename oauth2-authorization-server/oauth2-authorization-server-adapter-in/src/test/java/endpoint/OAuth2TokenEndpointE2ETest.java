@@ -1,6 +1,7 @@
 package endpoint;
 
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Base64;
 import java.util.List;
@@ -17,7 +18,6 @@ import org.example.common.config.MessageConverterConfig;
 import org.example.oauth2.authorizationserver.adapter.in.config.SecurityFilterChainConfig;
 import org.example.oauth2.authorizationserver.adapter.in.config.TokenConfig;
 import org.example.common.enums.RedisKey;
-import org.example.contract.user.UserResponse;
 import org.example.common.properties.JwtProperties;
 import org.example.common.redis.operation.StringRedisHashOperations;
 import org.example.oauth2.authorizationserver.adapter.in.web.CustomAuthenticationSuccessHandler;
@@ -29,6 +29,7 @@ import org.example.oauth2.authorizationserver.token.adapter.out.vault.dto.SignRe
 import org.example.oauth2.authorizationserver.token.adapter.out.vault.dto.SignResponse;
 import org.example.oauth2.authorizationserver.token.application.policy.RotatingRefreshTokenPolicy;
 import org.example.oauth2.authorizationserver.user.application.service.UserQueryService;
+import org.example.oauth2.authorizationserver.user.application.service.result.UserAuthorityResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,7 @@ class OAuth2TokenEndpointE2ETest {
     private static final String REGISTRATION_ID = "my-authorization-server";
 
     private static final String EMAIL = "user@test.com";
+    private static final String USER_ID = "00000000-0000-0000-0000-000000000001";
     private static final String OLD_REFRESH_TOKEN = "old-refresh-token";
     private static final String UNKNOWN_REFRESH_TOKEN = "unknown-refresh-token";
 
@@ -305,23 +307,60 @@ class OAuth2TokenEndpointE2ETest {
     }
 
     @Test
-    @DisplayName("발급된 access token의 roles 클레임에 사용자 역할 문자열을 그대로 담는다")
-    void refreshTokenGrant_shouldPreserveRoleClaimValues() throws Exception {
+    @DisplayName("발급된 access token에 회원 ID와 복수 권한을 순서 그대로 담는다")
+    void refreshTokenGrant_shouldPutUserIdAndRoles() throws Exception {
+        // given
         given(userQueryService.findByEmail(EMAIL))
-                .willReturn(Optional.of(UserResponse.builder()
-                        .id("00000000-0000-0000-0000-000000000001")
-                        .roles(List.of("ROLE_USER", "ROLE_ADMIN"))
-                        .build()));
+                .willReturn(Optional.of(new UserAuthorityResult(USER_ID, List.of("ROLE_USER", "ROLE_ADMIN"))));
         saveOldRefreshToken();
 
+        // when
+        JsonNode claims = issueAccessTokenClaims();
+
+        // then
+        assertThat(claims.get("id").asText()).isEqualTo(USER_ID);
+        List<String> roles = objectMapper.convertValue(claims.get("roles"), new TypeReference<>() {});
+        assertThat(roles).containsExactly("ROLE_USER", "ROLE_ADMIN");
+    }
+
+    @Test
+    @DisplayName("권한이 없는 회원이면 회원 ID만 담고 빈 roles 클레임은 직렬화에서 빠진다")
+    void refreshTokenGrant_shouldOmitEmptyRoles() throws Exception {
+        // given
+        given(userQueryService.findByEmail(EMAIL))
+                .willReturn(Optional.of(new UserAuthorityResult(USER_ID, List.of())));
+        saveOldRefreshToken();
+
+        // when
+        JsonNode claims = issueAccessTokenClaims();
+
+        // then
+        assertThat(claims.get("id").asText()).isEqualTo(USER_ID);
+        assertThat(claims.has("roles")).isFalse();
+    }
+
+    @Test
+    @DisplayName("회원이 없으면 회원 ID와 roles 클레임을 넣지 않고 발급한다")
+    void refreshTokenGrant_shouldOmitUserClaimsWhenUserNotFound() throws Exception {
+        // given
+        saveOldRefreshToken();
+
+        // when
+        JsonNode claims = issueAccessTokenClaims();
+
+        // then
+        assertThat(claims.has("id")).isFalse();
+        assertThat(claims.has("roles")).isFalse();
+    }
+
+    private JsonNode issueAccessTokenClaims() throws Exception {
         MvcResult result = performRefreshTokenGrant(OLD_REFRESH_TOKEN)
                 .andExpect(status().isOk())
                 .andReturn();
 
         String accessToken = objectMapper.readTree(result.getResponse().getContentAsString()).get("access_token").asText();
         byte[] payload = Base64.getUrlDecoder().decode(accessToken.split("[.]")[1]);
-        List<String> roles = objectMapper.convertValue(objectMapper.readTree(payload).get("roles"), new TypeReference<>() {});
-        assertThat(roles).containsExactly("ROLE_USER", "ROLE_ADMIN");
+        return objectMapper.readTree(payload);
     }
 
     private void saveOldRefreshToken() {

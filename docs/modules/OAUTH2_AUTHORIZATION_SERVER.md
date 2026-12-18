@@ -36,7 +36,7 @@
 | 진입점·네트워크 | `org.example.oauth2.authorizationserver.Main`, HTTP `9000`, gRPC `19000` |
 | 저장소·서명 | Redis Cluster; DB(JPA) 없음. 사용자 정보는 user-service gRPC, 서명은 Config Server의 Vault Transit |
 | 프레임워크 | `spring-security-oauth2-authorization-server`, `spring-boot-starter-web`, `caffeine` |
-| 공통·서비스 모듈 | `common-redis`, `user:user-contract`(application), `user:user-client`(adapter-out) |
+| 공통·서비스 모듈 | `common-redis`, `user:user-client`(adapter-out) |
 | 원격 설정 | `oauth2-authorization-server,eureka-client,jwt,redis,monitoring` |
 
 의존성 전체 그래프는 [`docs/dependencies.md`](../dependencies.md)에서 확인할 수 있다.
@@ -47,7 +47,7 @@
 
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
-| `-application` | application | `CustomOAuth2AuthorizationService`, refresh 정책, token/user 포트, `UserQueryService` | `common-core`, `user-contract`, spring-authorization-server |
+| `-application` | application | `CustomOAuth2AuthorizationService`, refresh 정책, token/user 포트, `UserQueryService` | `common-core`, spring-authorization-server |
 | `-adapter-in` | adapter-in | 서버 설정 3종(`AuthorizationServerConfig`/`SecurityFilterChainConfig`/`TokenConfig`), gRPC 서비스 4종 | `common-web`, `common-grpc-server`, `protobuf`, application |
 | `-adapter-out` | adapter-out | Redis 토큰 어댑터 4종(+Lua), `Rs256JwtEncoder`(Vault), `GrpcUserQueryAdapter`, infra config | `common-redis`, `user-client`, caffeine |
 | `-bootstrap` | 실행 | `Main`, `application.yml` | 위 3개 + config/eureka/bus |
@@ -68,7 +68,7 @@
 | `Rs256JwtEncoder` | adapter-out | header/payload base64url 구성 → Config Server `/sign`(Vault Transit) 위임 서명 |
 | `Redis*TokenAdapter`(4) | adapter-out | access/refresh/blacklist/authorizedClient의 Redis 저장·조회 |
 | `Grpc*Service`(4) | adapter-in | `auth.v1` gRPC 서버(§9) |
-| `GrpcUserQueryAdapter` | adapter-out | `UserQueryPort` 구현 → `user-client`로 findByEmail |
+| `GrpcUserQueryAdapter` | adapter-out | `UserQueryPort` 구현 → `user-client`로 findByEmail. JWT에 넣는 회원 ID·권한만 `UserAuthorityResult`로 꺼낸다(회원 서비스 응답의 다른 필드는 변환하지 않는다) |
 
 ## 6. 토큰 발급 흐름
 
