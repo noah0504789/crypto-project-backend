@@ -3,6 +3,7 @@ package org.example.user.account.application.service;
 import lombok.RequiredArgsConstructor;
 import org.example.user.account.application.port.in.UserQueryUseCase;
 import org.example.user.account.application.port.out.UserPersistencePort;
+import org.example.user.account.application.service.result.UserProfileResult;
 import org.example.user.account.domain.model.User;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,8 +19,8 @@ public class UserQueryService implements UserQueryUseCase {
 
     @Override
     @Transactional(readOnly = true)
-    public Optional<User> findByPublicId(UUID publicId) {
-        return userPersistencePort.findByPublicId(publicId);
+    public Optional<UserProfileResult> findProfileByPublicId(UUID publicId) {
+        return userPersistencePort.findProfileByPublicId(publicId);
     }
 
     @Override

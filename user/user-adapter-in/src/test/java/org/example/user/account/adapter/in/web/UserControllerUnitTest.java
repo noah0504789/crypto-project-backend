@@ -1,5 +1,6 @@
 package org.example.user.account.adapter.in.web;
 
+import org.example.user.account.application.service.result.UserProfileResult;
 import org.example.user.account.adapter.in.web.dto.UserProfileUpdateRequest;
 import org.example.user.account.application.port.in.UserCommandUseCase;
 import org.example.user.account.application.port.in.UserQueryUseCase;
@@ -81,14 +82,14 @@ class UserControllerUnitTest {
                 "local-user"
         );
 
-        when(userQueryUseCase.findByPublicId(publicId))
-                .thenReturn(Optional.of(user));
+        when(userQueryUseCase.findProfileByPublicId(publicId))
+                .thenReturn(Optional.of(profileOf(user)));
 
         // when
         ResponseEntity<UserResponse> response = sut.myProfile(publicId);
 
         // then
-        verify(userQueryUseCase).findByPublicId(publicId);
+        verify(userQueryUseCase).findProfileByPublicId(publicId);
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).isNotNull();
@@ -108,14 +109,14 @@ class UserControllerUnitTest {
         // given
         UUID publicId = UUID.randomUUID();
 
-        when(userQueryUseCase.findByPublicId(publicId))
+        when(userQueryUseCase.findProfileByPublicId(publicId))
                 .thenReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> sut.myProfile(publicId))
                 .isInstanceOf(UserNotFoundException.class);
 
-        verify(userQueryUseCase).findByPublicId(publicId);
+        verify(userQueryUseCase).findProfileByPublicId(publicId);
         verifyNoInteractions(userCommandUseCase);
     }
 
@@ -131,14 +132,14 @@ class UserControllerUnitTest {
                 "other-user"
         );
 
-        when(userQueryUseCase.findByPublicId(publicId))
-                .thenReturn(Optional.of(user));
+        when(userQueryUseCase.findProfileByPublicId(publicId))
+                .thenReturn(Optional.of(profileOf(user)));
 
         // when
         ResponseEntity<UserResponse> response = sut.otherProfile(publicId);
 
         // then
-        verify(userQueryUseCase).findByPublicId(publicId);
+        verify(userQueryUseCase).findProfileByPublicId(publicId);
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).isNotNull();
@@ -158,14 +159,14 @@ class UserControllerUnitTest {
         // given
         UUID publicId = UUID.randomUUID();
 
-        when(userQueryUseCase.findByPublicId(publicId))
+        when(userQueryUseCase.findProfileByPublicId(publicId))
                 .thenReturn(Optional.empty());
 
         // when & then
         assertThatThrownBy(() -> sut.otherProfile(publicId))
                 .isInstanceOf(UserNotFoundException.class);
 
-        verify(userQueryUseCase).findByPublicId(publicId);
+        verify(userQueryUseCase).findProfileByPublicId(publicId);
         verifyNoInteractions(userCommandUseCase);
     }
 
@@ -230,5 +231,9 @@ class UserControllerUnitTest {
         ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.now());
 
         return user;
+    }
+
+    private static UserProfileResult profileOf(User user) {
+        return new UserProfileResult(user.getPublicId(), user.getNickname(), user.getEmail(), user.getCreatedAt());
     }
 }

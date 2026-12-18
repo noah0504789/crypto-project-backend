@@ -55,7 +55,7 @@
 | `GrpcUserService` | gRPC `FindByEmail`, `SignUpOauth2`(§7) |
 | `GrpcUserMapper` | `User` → `GrpcUser` 변환(Timestamp 포함) |
 | `UserCommandService` | `signUpLocal`/`signUpOauth2`/`updateProfile` (write, `@Transactional`) |
-| `UserQueryService` | `findByPublicId`/`findByEmailWithRoles` (`@Transactional(readOnly=true)`) |
+| `UserQueryService` | `findProfileByPublicId`(프로필 화면용, 권한 미로딩)/`findByEmailWithRoles`(gRPC, 권한 포함) (`@Transactional(readOnly=true)`) |
 | `UserPersistencePort` | 영속성 아웃바운드 포트 |
 | `UniqueUserNicknameValidator` | 닉네임 중복 검증(`existsByNickname`) |
 | `JpaUserAdapter` | `UserPersistencePort` 구현, 도메인↔JPA 매핑 |
@@ -72,6 +72,8 @@
 | POST | `/api/v1/user/sign-up` | permitAll | `UserCreateRequest{email,nickname,password}` | **201 Created**(`Location: /`) |
 | GET | `/api/v1/user/me/profile` | `hasRole(USER)` | 헤더 `X-User-Id`(publicId, UUID) | 200 `UserResponse` |
 | GET | `/api/v1/user/{publicId}/profile` | `hasRole(USER)` | path `publicId` | 200 `UserResponse` |
+
+- 두 프로필 조회는 `UserProfileResult`(ID·닉네임·이메일·가입일)만 JPQL 한 번으로 읽는다. 권한 목록(`user_role`·`role`)은 읽지 않는다. 수정용 도메인 복원(`UserPersistencePort.findByPublicId`)은 권한까지 읽는다.
 | PATCH | `/api/v1/user/me/profile` | `hasRole(USER)` | 헤더 `X-User-Id` + `UserProfileUpdateRequest{nickname}` | 빈 body → 400, 아니면 204 No Content |
 
 - `UserResponse`(REST, `adapter-in/.../web/dto/UserResponse`): `{ id=publicId(UUID), nickname, email, createdAt(Instant) }`. 내부 PK(`id`, Snowflake)는 노출하지 않고 `publicId`를 `id`로 내보낸다.

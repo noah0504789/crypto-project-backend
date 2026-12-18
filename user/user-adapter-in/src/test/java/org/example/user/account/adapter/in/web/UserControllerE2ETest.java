@@ -1,5 +1,6 @@
 package org.example.user.account.adapter.in.web;
 
+import org.example.user.account.application.service.result.UserProfileResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.common.enums.HttpHeaderKey;
 import org.example.common.web.exception.GlobalExceptionHandler;
@@ -111,8 +112,8 @@ class UserControllerE2ETest {
                 "local-user"
         );
 
-        given(userQueryUseCase.findByPublicId(publicId))
-                .willReturn(Optional.of(user));
+        given(userQueryUseCase.findProfileByPublicId(publicId))
+                .willReturn(Optional.of(profileOf(user)));
 
         mockMvc.perform(
                         get("/user/me/profile")
@@ -125,7 +126,7 @@ class UserControllerE2ETest {
 
         then(userQueryUseCase)
                 .should()
-                .findByPublicId(publicId);
+                .findProfileByPublicId(publicId);
 
         then(userCommandUseCase)
                 .shouldHaveNoInteractions();
@@ -136,7 +137,7 @@ class UserControllerE2ETest {
     void myProfile_shouldReturnNoContent_whenUserDoesNotExist() throws Exception {
         UUID publicId = UUID.randomUUID();
 
-        given(userQueryUseCase.findByPublicId(publicId))
+        given(userQueryUseCase.findProfileByPublicId(publicId))
                 .willReturn(Optional.empty());
 
         mockMvc.perform(
@@ -147,7 +148,7 @@ class UserControllerE2ETest {
 
         then(userQueryUseCase)
                 .should()
-                .findByPublicId(publicId);
+                .findProfileByPublicId(publicId);
 
         then(userCommandUseCase)
                 .shouldHaveNoInteractions();
@@ -164,8 +165,8 @@ class UserControllerE2ETest {
                 "other-user"
         );
 
-        given(userQueryUseCase.findByPublicId(publicId))
-                .willReturn(Optional.of(user));
+        given(userQueryUseCase.findProfileByPublicId(publicId))
+                .willReturn(Optional.of(profileOf(user)));
 
         mockMvc.perform(
                         get("/user/{publicId}/profile", publicId)
@@ -177,7 +178,7 @@ class UserControllerE2ETest {
 
         then(userQueryUseCase)
                 .should()
-                .findByPublicId(publicId);
+                .findProfileByPublicId(publicId);
 
         then(userCommandUseCase)
                 .shouldHaveNoInteractions();
@@ -188,7 +189,7 @@ class UserControllerE2ETest {
     void otherProfile_shouldReturnNoContent_whenUserDoesNotExist() throws Exception {
         UUID publicId = UUID.randomUUID();
 
-        given(userQueryUseCase.findByPublicId(publicId))
+        given(userQueryUseCase.findProfileByPublicId(publicId))
                 .willReturn(Optional.empty());
 
         mockMvc.perform(get("/user/{publicId}/profile", publicId))
@@ -196,7 +197,7 @@ class UserControllerE2ETest {
 
         then(userQueryUseCase)
                 .should()
-                .findByPublicId(publicId);
+                .findProfileByPublicId(publicId);
 
         then(userCommandUseCase)
                 .shouldHaveNoInteractions();
@@ -461,5 +462,9 @@ class UserControllerE2ETest {
         ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.now());
 
         return user;
+    }
+
+    private static UserProfileResult profileOf(User user) {
+        return new UserProfileResult(user.getPublicId(), user.getNickname(), user.getEmail(), user.getCreatedAt());
     }
 }

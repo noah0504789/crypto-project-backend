@@ -6,6 +6,7 @@ dependencies {
     api project(':user:user-domain')
 
     implementation project(':common:common-exception')
+    implementation project(':common:common-time')
     implementation project(':common:common-validation')
     implementation project(':common:common-tx')
     implementation(libs.spring.security.crypto)
