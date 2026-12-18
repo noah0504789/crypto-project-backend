@@ -1,9 +1,10 @@
-package org.example.websocket.gateway.adapter.in.stream.mapper;
+package org.example.websocket.gateway.adapter.in.stream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.notification.contract.event.WebNotificationBroadcastEvent;
 import org.example.websocket.gateway.adapter.in.websocket.config.StompConfig;
 import org.example.websocket.gateway.notification.adapter.out.stomp.payload.StompWebNotificationPayload;
+import org.example.websocket.gateway.notification.application.service.command.WebNotificationCommand;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -12,10 +13,12 @@ import org.skyscreamer.jsonassert.JSONCompareMode;
 import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.converter.MessageConverter;
+import org.springframework.messaging.support.MessageBuilder;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * notification-contract 타입이 STOMP 응답까지 그대로 나간다. 프런트(src/types/notification.ts)가 읽는 모양을 고정한다.
@@ -23,7 +26,7 @@ import java.util.List;
 class WebNotificationStompWireCompatibilityUnitTest {
 
     private final ObjectMapper kafkaObjectMapper = new ObjectMapper();
-    private final WebNotificationBroadcastEventMapper mapper = new WebNotificationBroadcastEventMapper();
+    private final KafkaWebsocketGatewayBinder binder = new KafkaWebsocketGatewayBinder();
 
     private MessageConverter stompMessageConverter;
 
@@ -138,7 +141,10 @@ class WebNotificationStompWireCompatibilityUnitTest {
 
     private String toStompJson(String kafkaPayload) throws Exception {
         WebNotificationBroadcastEvent event = kafkaObjectMapper.readValue(kafkaPayload, WebNotificationBroadcastEvent.class);
-        StompWebNotificationPayload payload = StompWebNotificationPayload.from(mapper.toCommand(event));
+        AtomicReference<WebNotificationCommand> command = new AtomicReference<>();
+        binder.webNotificationBroadcastEventConsumer((received, txId) -> command.set(received))
+                .accept(MessageBuilder.withPayload(event).build());
+        StompWebNotificationPayload payload = StompWebNotificationPayload.from(command.get());
         Message<?> message = stompMessageConverter.toMessage(payload, null);
         return new String((byte[]) message.getPayload(), StandardCharsets.UTF_8);
     }
