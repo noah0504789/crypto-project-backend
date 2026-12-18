@@ -13,8 +13,8 @@ import org.example.oauth2.client.oidc.profile.OidcProviderProfile;
 import org.example.oauth2.client.oidc.profile.OidcProviderProfileResolver;
 import org.example.oauth2.client.user.application.service.UserCommandService;
 import org.example.oauth2.client.user.application.service.UserQueryService;
-import org.example.contract.user.UserResponse;
 import org.example.oauth2.client.user.application.service.UserRoleAuthorityMapper;
+import org.example.oauth2.client.user.application.service.result.UserAccountResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -89,7 +89,7 @@ class CustomOidcUserServiceUnitTest {
                 NICKNAME
         );
 
-        UserResponse userResponse = userResponse();
+        UserAccountResult userResponse = userResponse();
 
         given(delegate.loadUser(userRequest))
                 .willReturn(oidcUser);
@@ -141,7 +141,7 @@ class CustomOidcUserServiceUnitTest {
                 NICKNAME
         );
 
-        UserResponse userResponse = userResponse();
+        UserAccountResult userResponse = userResponse();
 
         given(delegate.loadUser(userRequest))
                 .willReturn(oidcUser);
@@ -197,7 +197,7 @@ class CustomOidcUserServiceUnitTest {
                 NICKNAME
         );
 
-        UserResponse userResponse = userResponse(List.of("USER", "ADMIN"));
+        UserAccountResult userResponse = userResponse(List.of("USER", "ADMIN"));
 
         given(delegate.loadUser(userRequest))
                 .willReturn(oidcUser);
@@ -236,7 +236,7 @@ class CustomOidcUserServiceUnitTest {
                 NICKNAME
         );
 
-        UserResponse userResponse = userResponse(List.of());
+        UserAccountResult userResponse = userResponse(List.of());
 
         given(delegate.loadUser(userRequest))
                 .willReturn(oidcUser);
@@ -366,18 +366,18 @@ class CustomOidcUserServiceUnitTest {
         return claims;
     }
 
-    private UserResponse userResponse() {
+    private UserAccountResult userResponse() {
         return userResponse(List.of("ROLE_USER"));
     }
 
-    private UserResponse userResponse(List<String> roles) {
-        return UserResponse.builder()
-                .id("internal-user-id")
-                .sub(PROVIDER_SUB)
-                .nickname(NICKNAME)
-                .email(EMAIL)
-                .roles(roles)
-                .createdAt(LocalDateTime.now())
-                .build();
+    private UserAccountResult userResponse(List<String> roles) {
+        return new UserAccountResult(
+                "internal-user-id",
+                PROVIDER_SUB,
+                NICKNAME,
+                EMAIL,
+                roles,
+                LocalDateTime.now()
+        );
     }
 }

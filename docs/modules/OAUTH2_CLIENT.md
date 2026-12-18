@@ -34,7 +34,7 @@
 | 진입점·네트워크 | `org.example.oauth2.client.Main`, 포트 `8900`, gRPC 서버 없음 |
 | 서비스 의존 | gRPC client로 `user-service`(`user.v1`)와 `oauth2-authorization-server`(`auth.v1`) 호출 |
 | 저장소 | 자체 저장소 없음; 상태는 AS Redis에 위임 |
-| 프레임워크·공통 | `spring-boot-starter-oauth2-client`, `spring-boot-starter-web`, `common-core`, `user-contract` |
+| 프레임워크·공통 | `spring-boot-starter-oauth2-client`, `spring-boot-starter-web`, `common-core` |
 | 원격 설정 | `oauth2-client,eureka-client,jwt,frontend,kafka,monitoring`; 공유 `api-contract.*`는 Config Repository 루트에서 병합 |
 
 의존성 전체 그래프는 [`docs/dependencies.md`](../dependencies.md)에서 확인할 수 있다.
@@ -45,7 +45,7 @@
 
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
-| `-application` | application | OIDC 프로필 추출, 로그인/로그아웃 핸들러, AuthorizedClient(Redis/gRPC), token/user 서비스·포트 | `common-core`, `user-contract`, `spring-boot-starter-oauth2-client` |
+| `-application` | application | OIDC 프로필 추출, 로그인/로그아웃 핸들러, AuthorizedClient(Redis/gRPC), token/user 서비스·포트 | `common-core`, `spring-boot-starter-oauth2-client` |
 | `-adapter-in` | adapter-in | 시큐리티/OAuth2 설정, `AuthController`(`/auth/refresh`) | `common-web`, application |
 | `-adapter-out` | adapter-out | `GrpcAuthServerTokenAdapter`(→auth server client), `GrpcUserAdapter`(→user client) | `oauth2-authorization-server-client`, `user-client` |
 | `-bootstrap` | 실행 | `Main`, `application.yml` | 위 3개 + config/eureka/bus |
@@ -67,7 +67,7 @@
 | `AuthController` | adapter-in | `POST /auth/refresh` 재발급 |
 | `RefreshTokenService` | application | RefreshTokenUseCase 구현, refresh grant와 토큰 값 조회 |
 | `GrpcAuthServerTokenAdapter` | adapter-out | `AuthServerTokenPort` 구현 → `Oauth2AuthorizationServerClient` |
-| `GrpcUserAdapter` | adapter-out | `UserPort` 구현 → `UserClient`(find/signUp) |
+| `GrpcUserAdapter` | adapter-out | `UserPort` 구현 → `UserClient`(find/signUp). 회원 gRPC 응답을 `UserAccountResult`로 바꾼다 |
 | `UserRoleAuthorityMapper` | application | 역할 문자열 → `ROLE_*` GrantedAuthority(기본 `ROLE_USER`) |
 
 ## 6. 주요 흐름

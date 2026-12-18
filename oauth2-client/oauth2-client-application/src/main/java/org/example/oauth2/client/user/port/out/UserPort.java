@@ -1,12 +1,12 @@
 package org.example.oauth2.client.user.port.out;
 
-import org.example.contract.user.UserResponse;
+import org.example.oauth2.client.user.application.service.result.UserAccountResult;
 
 import java.util.Optional;
 
 public interface UserPort {
 
-    Optional<UserResponse> findByEmail(String email);
+    Optional<UserAccountResult> findByEmail(String email);
 
-    UserResponse signUpOauth2(String sub, String email, String nickname);
+    UserAccountResult signUpOauth2(String sub, String email, String nickname);
 }

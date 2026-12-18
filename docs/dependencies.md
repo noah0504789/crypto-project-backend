@@ -63,7 +63,7 @@ flowchart LR
 | `upbit-connector` | `market-client` | 구독 종목 조회 |
 | `user` | 없음 | 계정·권한 소유 서비스 |
 | `oauth2-authorization-server` | `user-client` | 사용자 조회·인증 서버 |
-| `oauth2-client` | `oauth2-authorization-server-client`, `user-client`, `user-contract` | 외부 OAuth 로그인 브리지 |
+| `oauth2-client` | `oauth2-authorization-server-client`, `user-client` | 외부 OAuth 로그인 브리지 |
 | `spring-cloud-api-gateway` | `oauth2-authorization-server-client` | JWT blacklist 조회 |
 | `websocket-gateway` | `chat-contract`, `chat-client`, `notification-contract` | 채팅·알림 실시간 게이트웨이 |
 | `spring-cloud-config` | 없음 | 설정·Vault Transit 허브 |

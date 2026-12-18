@@ -5,8 +5,8 @@ import org.example.oauth2.client.oidc.profile.OidcProviderProfile;
 import org.example.oauth2.client.oidc.profile.OidcProviderProfileResolver;
 import org.example.oauth2.client.user.application.service.UserCommandService;
 import org.example.oauth2.client.user.application.service.UserQueryService;
-import org.example.contract.user.UserResponse;
 import org.example.oauth2.client.user.application.service.UserRoleAuthorityMapper;
+import org.example.oauth2.client.user.application.service.result.UserAccountResult;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserRequest;
 import org.springframework.security.oauth2.client.oidc.userinfo.OidcUserService;
@@ -36,19 +36,19 @@ public class CustomOidcUserService implements OAuth2UserService<OidcUserRequest,
         String clientRegistrationId = clientRegistration.getRegistrationId();
 
         OidcProviderProfile profile = profileResolver.resolve(clientRegistrationId, userRequest.getIdToken(), oidcUser);
-        UserResponse userResponse = userQueryService.findByEmail(profile.email())
+        UserAccountResult user = userQueryService.findByEmail(profile.email())
                 .orElseGet(() -> userCommandService.signUpOauth2(profile.providerSub(), profile.email(), profile.nickname()));
 
-        Collection<? extends GrantedAuthority> authorities = userRoleAuthorityMapper.toAuthorities(userResponse.roles());
+        Collection<? extends GrantedAuthority> authorities = userRoleAuthorityMapper.toAuthorities(user.roles());
 
         return new CustomOidcUser(
                 oidcUser,
-                String.valueOf(userResponse.id()),
-                userResponse.sub(),
-                userResponse.email(),
-                userResponse.nickname(),
+                String.valueOf(user.id()),
+                user.sub(),
+                user.email(),
+                user.nickname(),
                 clientRegistrationId,
-                userResponse.createdAt(),
+                user.createdAt(),
                 authorities
         );
     }
