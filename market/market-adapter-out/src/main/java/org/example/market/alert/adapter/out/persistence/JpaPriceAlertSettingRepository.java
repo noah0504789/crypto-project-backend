@@ -1,5 +1,6 @@
 package org.example.market.alert.adapter.out.persistence;
 
+import org.example.market.alert.application.service.result.MyPriceAlertSettingResult;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -12,12 +13,15 @@ import java.util.UUID;
 public interface JpaPriceAlertSettingRepository extends JpaRepository<JpaPriceAlertSetting, Long> {
 
     @Query("""
-            select s
+            select new org.example.market.alert.application.service.result.MyPriceAlertSettingResult(
+                m.marketCode, s.enabled, s.targetChangeRate
+            )
             from JpaPriceAlertSetting s
-            join fetch s.market m
+            join s.market m
             where s.userPublicId = :userPublicId
+              and m.enabled = true
             """)
-    List<JpaPriceAlertSetting> findAllByUserPublicIdWithMarket(
+    List<MyPriceAlertSettingResult> findMySettingsOfEnabledMarkets(
             @Param("userPublicId") UUID userPublicId
     );
 
@@ -31,6 +35,17 @@ public interface JpaPriceAlertSettingRepository extends JpaRepository<JpaPriceAl
     List<JpaPriceAlertSetting> findAllByUserPublicIdAndMarketCodeIn(
             @Param("userPublicId") UUID userPublicId,
             @Param("marketCodes") Set<String> marketCodes
+    );
+
+    @Query("""
+            select s
+            from JpaPriceAlertSetting s
+            where s.userPublicId = :userPublicId
+              and s.market.id in :marketIds
+            """)
+    List<JpaPriceAlertSetting> findAllByUserPublicIdAndMarketIdIn(
+            @Param("userPublicId") UUID userPublicId,
+            @Param("marketIds") Set<Long> marketIds
     );
 
     @Query("""

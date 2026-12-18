@@ -70,10 +70,22 @@ class JpaPriceAlertSettingAdapterUnitTest {
     }
 
     @Test
+    @DisplayName("종목 ID 묶음으로 기존 설정을 조회해 종목 ID 별로 매핑한다")
+    void findByMarketIds_shouldMapByMarketId() {
+        JpaPriceAlertSetting entity = existingEntity(market());
+        given(settingRepository.findAllByUserPublicIdAndMarketIdIn(USER_ID, Set.of(1L, 2L))).willReturn(List.of(entity));
+
+        assertThat(sut.findSettingsByMarketIds(USER_ID, Set.of(1L, 2L))).containsOnlyKeys(1L)
+                .hasEntrySatisfying(1L, setting -> assertThat(setting.getId()).isEqualTo(10L));
+        verifyNoInteractions(marketRepository);
+    }
+
+    @Test
     @DisplayName("빈 코드 목록과 빈 저장 목록은 저장소를 호출하지 않는다")
     void emptyBatches_shouldAvoidRepositoryCalls() {
         assertThat(sut.findEnabledMarketIdsByCodes(Set.of())).isEmpty();
         assertThat(sut.findSettingsByCodes(USER_ID, Set.of())).isEmpty();
+        assertThat(sut.findSettingsByMarketIds(USER_ID, Set.of())).isEmpty();
         sut.saveAll(List.of());
 
         verifyNoInteractions(marketRepository, settingRepository);

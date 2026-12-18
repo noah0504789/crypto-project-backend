@@ -22,7 +22,6 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class JpaMarketAdapterUnitTest {
@@ -70,72 +69,6 @@ class JpaMarketAdapterUnitTest {
                     .containsExactly("KRW-BTC", "KRW-ETH");
 
             verify(marketRepository).findAllByEnabledTrueOrderByIdAsc();
-        }
-    }
-
-    @Nested
-    @DisplayName("findAllEnabledByIds")
-    class FindAllEnabledByIdsTest {
-
-        @Test
-        @DisplayName("ids가 null이면 빈 목록을 반환하고 repository를 호출하지 않는다")
-        void findAllEnabledByIds_whenIdsIsNull_shouldReturnEmptyList() {
-            // when
-            List<Market> result = sut.findAllEnabledByIds(null);
-
-            // then
-            assertThat(result).isEmpty();
-
-            verifyNoInteractions(marketRepository);
-        }
-
-        @Test
-        @DisplayName("ids가 비어 있으면 빈 목록을 반환하고 repository를 호출하지 않는다")
-        void findAllEnabledByIds_whenIdsIsEmpty_shouldReturnEmptyList() {
-            // when
-            List<Market> result = sut.findAllEnabledByIds(Set.of());
-
-            // then
-            assertThat(result).isEmpty();
-
-            verifyNoInteractions(marketRepository);
-        }
-
-        @Test
-        @DisplayName("ids에 해당하는 enabled 마켓을 조회해 도메인으로 변환한다")
-        void findAllEnabledByIds_shouldReturnEnabledMarketsByIds() {
-            // given
-            Set<Long> ids = Set.of(1L, 2L);
-
-            JpaMarket btc = createJpaMarket(
-                    1L,
-                    "KRW-BTC",
-                    "BTC",
-                    "비트코인",
-                    "Bitcoin"
-            );
-
-            JpaMarket eth = createJpaMarket(
-                    2L,
-                    "KRW-ETH",
-                    "ETH",
-                    "이더리움",
-                    "Ethereum"
-            );
-
-            given(marketRepository.findAllByIdInAndEnabledTrue(ids))
-                    .willReturn(List.of(btc, eth));
-
-            // when
-            List<Market> result = sut.findAllEnabledByIds(ids);
-
-            // then
-            assertThat(result).hasSize(2);
-            assertThat(result)
-                    .extracting(Market::getMarketCode)
-                    .containsExactly("KRW-BTC", "KRW-ETH");
-
-            verify(marketRepository).findAllByIdInAndEnabledTrue(ids);
         }
     }
 

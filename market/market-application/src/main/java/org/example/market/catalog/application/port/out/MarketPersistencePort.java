@@ -4,13 +4,10 @@ import org.example.market.catalog.application.service.command.ChangeMarketsComma
 import org.example.market.catalog.domain.model.Market;
 
 import java.util.List;
-import java.util.Set;
 
 public interface MarketPersistencePort {
 
     List<Market> findAllEnabledOrderByIdAsc();
-
-    List<Market> findAllEnabledByIds(Set<Long> ids);
 
     void createMarkets(List<ChangeMarketsCommand.CreateMarketCommand> commands);
 

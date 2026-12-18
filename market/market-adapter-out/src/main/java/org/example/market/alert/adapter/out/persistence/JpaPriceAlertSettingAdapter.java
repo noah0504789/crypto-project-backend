@@ -4,6 +4,7 @@ import org.example.market.catalog.adapter.out.persistence.JpaMarket;
 import org.example.market.catalog.adapter.out.persistence.JpaMarketRepository;
 import lombok.RequiredArgsConstructor;
 import org.example.market.alert.application.port.out.PriceAlertSettingPersistencePort;
+import org.example.market.alert.application.service.result.MyPriceAlertSettingResult;
 import org.example.market.alert.domain.model.PriceAlertSetting;
 import org.springframework.stereotype.Repository;
 
@@ -23,11 +24,8 @@ public class JpaPriceAlertSettingAdapter implements PriceAlertSettingPersistence
     private final JpaMarketRepository marketRepository;
 
     @Override
-    public List<PriceAlertSetting> findAllByUserPublicId(UUID userPublicId) {
-        return priceAlertSettingRepository.findAllByUserPublicIdWithMarket(userPublicId)
-                .stream()
-                .map(JpaPriceAlertSetting::toDomain)
-                .toList();
+    public List<MyPriceAlertSettingResult> findMySettings(UUID userPublicId) {
+        return priceAlertSettingRepository.findMySettingsOfEnabledMarkets(userPublicId);
     }
 
     @Override
@@ -60,6 +58,21 @@ public class JpaPriceAlertSettingAdapter implements PriceAlertSettingPersistence
                 .stream()
                 .collect(Collectors.toMap(
                         setting -> setting.getMarket().getMarketCode(),
+                        JpaPriceAlertSetting::toDomain
+                ));
+    }
+
+    @Override
+    public Map<Long, PriceAlertSetting> findSettingsByMarketIds(UUID userPublicId, Set<Long> marketIds) {
+        if (marketIds.isEmpty()) {
+            return Map.of();
+        }
+
+        // 종목은 프록시로만 참조하고 ID 만 읽어 종목 SELECT 가 나가지 않는다.
+        return priceAlertSettingRepository.findAllByUserPublicIdAndMarketIdIn(userPublicId, marketIds)
+                .stream()
+                .collect(Collectors.toMap(
+                        setting -> setting.getMarket().getId(),
                         JpaPriceAlertSetting::toDomain
                 ));
     }

@@ -9,7 +9,5 @@ public interface JpaMarketRepository extends JpaRepository<JpaMarket, Long> {
 
     List<JpaMarket> findAllByEnabledTrueOrderByIdAsc();
 
-    List<JpaMarket> findAllByIdInAndEnabledTrue(Set<Long> ids);
-
     List<JpaMarket> findAllByMarketCodeInAndEnabledTrue(Set<String> marketCodes);
 }
