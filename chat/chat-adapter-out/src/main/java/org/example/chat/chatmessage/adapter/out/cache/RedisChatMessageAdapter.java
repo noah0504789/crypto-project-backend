@@ -30,7 +30,6 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
     private final RedisScript<Boolean> storeChatMessage_lua;
     private final RedisScript<Boolean> warmUpChatMessageList_lua;
     private final RedisScript<Long> deleteChatMessage_lua;
-    private final RedisScript<Long> touchChatMessageAccess_lua;
     private final RedisScript<List> listLatestChatMessages_lua;
     private final RedisScript<List> listChatMessagesBefore_lua;
     private final Clock clock;
@@ -41,7 +40,6 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
             @Qualifier("storeChatMessage_lua") RedisScript<Boolean> storeChatMessage_lua,
             @Qualifier("warmUpChatMessageList_lua") RedisScript<Boolean> warmUpChatMessageList_lua,
             @Qualifier("deleteChatMessage_lua") RedisScript<Long> deleteChatMessage_lua,
-            @Qualifier("touchChatMessageAccess_lua") RedisScript<Long> touchChatMessageAccess_lua,
             @Qualifier("listLatestChatMessages_lua") RedisScript<List> listLatestChatMessages_lua,
             @Qualifier("listChatMessagesBefore_lua") RedisScript<List> listChatMessagesBefore_lua,
             Clock clock
@@ -51,7 +49,6 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         this.storeChatMessage_lua = storeChatMessage_lua;
         this.warmUpChatMessageList_lua = warmUpChatMessageList_lua;
         this.deleteChatMessage_lua = deleteChatMessage_lua;
-        this.touchChatMessageAccess_lua = touchChatMessageAccess_lua;
         this.listLatestChatMessages_lua = listLatestChatMessages_lua;
         this.listChatMessagesBefore_lua = listChatMessagesBefore_lua;
         this.clock = clock;
@@ -60,11 +57,14 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
     @Override
     @CacheFailOpen
     public List<ChatMessage> listLatestMessages(String roomId, int limit) {
-        List<Object> bodies = masterHashRedisTemplate.execute(listLatestChatMessages_lua, messageKeys(roomId), String.valueOf(limit));
+        List<Object> bodies = masterHashRedisTemplate.execute(
+                listLatestChatMessages_lua,
+                messageKeys(roomId),
+                String.valueOf(limit),
+                String.valueOf(clock.nowMs())
+        );
 
-        return readBodies(bodies).stream()
-                .peek(this::updateLastAccessedAt)
-                .toList();
+        return readBodies(bodies);
     }
 
     @Override
@@ -75,16 +75,20 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
                 messageKeys(roomId),
                 lastMsgId,
                 String.valueOf(lastCreatedAtMs),
-                String.valueOf(limit)
+                String.valueOf(limit),
+                String.valueOf(clock.nowMs())
         );
 
-        return readBodies(bodies).stream()
-                .peek(this::updateLastAccessedAt)
-                .toList();
+        return readBodies(bodies);
     }
 
+    // 조회 Lua 가 읽은 메시지의 접근 기록(7일 정리 기준)도 같은 원자 단위로 남긴다.
     private static List<String> messageKeys(String roomId) {
-        return List.of(CHAT_MESSAGE_ORDER.keyFor(roomId), CHAT_MESSAGE_BODY.keyFor(roomId));
+        return List.of(
+                CHAT_MESSAGE_ORDER.keyFor(roomId),
+                CHAT_MESSAGE_BODY.keyFor(roomId),
+                CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId)
+        );
     }
 
     // 순서 목록에 있어도 그 사이 삭제로 본문이 빠졌을 수 있어 비어 있는 본문은 건너뛴다.
@@ -182,17 +186,5 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         }
 
         throw new ChatCacheException("[redis] chatmessage delete failed! unknown result=" + result);
-    }
-
-    private void updateLastAccessedAt(ChatMessage message) {
-        String messageAccessKey = CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(message.getRoomId());
-        long nowMs = clock.nowMs();
-
-        masterHashRedisTemplate.execute(
-                touchChatMessageAccess_lua,
-                List.of(messageAccessKey, CHAT_MESSAGE_DELETED.keyFor(message.getId())),
-                message.getId(),
-                String.valueOf(nowMs)
-        );
     }
 }

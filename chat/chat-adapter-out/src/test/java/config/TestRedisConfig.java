@@ -202,11 +202,6 @@ public class TestRedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/deleteChatMessage.lua"), Long.class);
     }
 
-    @Bean("touchChatMessageAccess_lua")
-    public RedisScript<Long> touchChatMessageAccess() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/touchChatMessageAccess.lua"), Long.class);
-    }
-
     @Bean("listLatestChatMessages_lua")
     public RedisScript<List> listLatestChatMessages() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/listLatestChatMessages.lua"), List.class);
@@ -321,7 +316,6 @@ public class TestRedisConfig {
             @Qualifier("storeChatMessage_lua") RedisScript<Boolean> storeChatMessage_lua,
             @Qualifier("warmUpChatMessageList_lua") RedisScript<Boolean> warmUpChatMessageList_lua,
             @Qualifier("deleteChatMessage_lua") RedisScript<Long> deleteChatMessage_lua,
-            @Qualifier("touchChatMessageAccess_lua") RedisScript<Long> touchChatMessageAccess_lua,
             @Qualifier("listLatestChatMessages_lua") RedisScript<List> listLatestChatMessages_lua,
             @Qualifier("listChatMessagesBefore_lua") RedisScript<List> listChatMessagesBefore_lua,
             @Qualifier("instantClock") Clock clock
@@ -332,7 +326,6 @@ public class TestRedisConfig {
                 storeChatMessage_lua,
                 warmUpChatMessageList_lua,
                 deleteChatMessage_lua,
-                touchChatMessageAccess_lua,
                 listLatestChatMessages_lua,
                 listChatMessagesBefore_lua,
                 clock

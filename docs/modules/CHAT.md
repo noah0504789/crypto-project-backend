@@ -541,9 +541,9 @@ DB `chat`(authSource `chat`). `MongoConfig`가 커넥션 풀(min 20/max 200), `W
 | `CHAT_ROOM_ACTIVITY_RECENT_INDEX` | `{chat}:room:activity:recent` | zset | projector 가 처리할 방(score=활동 시각). 내구성 큐가 아닌 작업 목록 |
 | `CHAT_ROOM_ACTIVITY_INFLIGHT_INDEX` | `{chat}:room:activity:inflight` | zset | claim 한 방(score=claim 시각). timeout 초과분은 Mongo 기준 재생성으로 회수 |
 | `CHAT_MESSAGE_ORDER` | `{chat}:message-order:%s` | zset | 방별 메시지 순서(멤버=메시지 ID, 점수=생성 시각) |
-| `CHAT_MESSAGE_BODY` | `{chat}:message-body:%s` | hash | 방별 메시지 본문(필드=메시지 ID, 값=직렬화 메시지). 목록 조회는 `listLatestChatMessages.lua`·`listChatMessagesBefore.lua` 가 순서와 본문을 한 번의 왕복으로 읽는다(본문이 빠진 ID 는 건너뜀) |
+| `CHAT_MESSAGE_BODY` | `{chat}:message-body:%s` | hash | 방별 메시지 본문(필드=메시지 ID, 값=직렬화 메시지). 목록 조회는 `listLatestChatMessages.lua`·`listChatMessagesBefore.lua` 가 순서와 본문을 한 번의 왕복으로 읽고, 같은 원자 단위에서 읽은 메시지의 접근 기록(7일 정리 기준)도 남긴다(본문이 빠진 ID 는 건너뛰고 기록하지 않는다) |
 | `CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX` | `{chat}:room:%s:message-access` | zset | 방별 메시지 접근시각 인덱스(TTL 제거용) |
-| `CHAT_MESSAGE_DELETED` | `{chat}:deleted-message:%s` | string(TTL 10분) | 보상 삭제된 messageId. `deleteChatMessage.lua` 가 `SET NX` 로 남긴다 — 처음 남긴 삭제만 `msg_cnt` 를 줄인다(재시도·중복 삭제가 또 줄이지 않는다). 표식이 있으면 저장(`storeChatMessage.lua`)·목록 복구(`storeChatMessageList.lua`)·접근 기록 갱신(`touchChatMessageAccess.lua`)이 그 메시지를 넣지 않는다 — 삭제보다 늦게 도는 캐시 반영·조회 repair·조회가 메시지나 접근 기록을 되살리지 못한다 |
+| `CHAT_MESSAGE_DELETED` | `{chat}:deleted-message:%s` | string(TTL 10분) | 보상 삭제된 messageId. `deleteChatMessage.lua` 가 `SET NX` 로 남긴다 — 처음 남긴 삭제만 `msg_cnt` 를 줄인다(재시도·중복 삭제가 또 줄이지 않는다). 표식이 있으면 저장(`storeChatMessage.lua`)·목록 복구(`storeChatMessageList.lua`)가 그 메시지를 넣지 않는다 — 삭제보다 늦게 도는 캐시 반영·조회 repair 가 메시지를 되살리지 못한다 |
 
 - `%s` 인자: room/message는 roomId, popular은 category, active는 memberId.
 

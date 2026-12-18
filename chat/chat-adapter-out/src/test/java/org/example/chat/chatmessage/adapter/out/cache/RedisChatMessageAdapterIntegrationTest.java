@@ -1,7 +1,5 @@
 package org.example.chat.chatmessage.adapter.out.cache;
 
-import org.springframework.data.redis.core.script.RedisScript;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import java.util.Set;
@@ -43,9 +41,6 @@ class RedisChatMessageAdapterIntegrationTest {
     @Autowired
     private RedisTemplate<String, String> masterHashRedisTemplate;
 
-    @Autowired
-    @Qualifier("touchChatMessageAccess_lua")
-    private RedisScript<Long> touchChatMessageAccess;
 
     @MockitoBean
     private Clock clock;
@@ -441,25 +436,22 @@ class RedisChatMessageAdapterIntegrationTest {
         }
 
         @Test
-        @DisplayName("삭제 직전에 읽어 간 조회의 늦은 접근 기록 갱신은 막히고, 접근 기록이 남아 있어도 삭제 재시도는 카운터를 다시 줄이지 않는다")
-        void lateAccessTouchAndRetryDoNotDoubleDecrement() {
-            // given: 메시지 2건(msg_cnt 2)
+        @DisplayName("조회는 읽은 메시지의 접근 기록만 남기고, 삭제된 메시지의 기록은 다시 만들지 않는다. 접근 기록이 남아 있어도 삭제 재시도는 카운터를 다시 줄이지 않는다")
+        void readTouchesOnlyAliveMessagesAndRetryDoesNotDoubleDecrement() {
+            // given: 메시지 2건(msg_cnt 2), 하나를 삭제
             sut.save(message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1));
             sut.save(message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2));
             sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L);
 
-            // when: 삭제 전에 읽어 간 조회가 늦게 접근 기록을 갱신하려 한다
-            Long touched = masterHashRedisTemplate.execute(touchChatMessageAccess,
-                    List.of(CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(ROOM_ID), CHAT_MESSAGE_DELETED.keyFor(MESSAGE_ID_2)),
-                    MESSAGE_ID_2, "1");
-            // 어떤 경로로든 접근 기록이 남았다고 가정하고 재시도가 온다
+            // when: 조회 뒤, 어떤 경로로든 접근 기록이 남았다고 가정하고 재시도가 온다
+            List<ChatMessage> latest = sut.listLatestMessages(ROOM_ID, 10);
+            assertThat(accessIds()).containsExactly(MESSAGE_ID_1);
             masterHashRedisTemplate.opsForZSet().add(CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(ROOM_ID), MESSAGE_ID_2, 1);
             sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L);
 
             // then
-            assertThat(touched).isZero();
+            assertThat(latest).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_1);
             assertThat(msgCnt()).isEqualTo("1");
-            assertThat(sut.listLatestMessages(ROOM_ID, 10)).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_1);
         }
 
         @Test

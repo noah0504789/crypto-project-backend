@@ -106,11 +106,6 @@ public class RedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/deleteChatMessage.lua"), Long.class);
     }
 
-    @Bean("touchChatMessageAccess_lua")
-    public RedisScript<Long> touchChatMessageAccess() {
-        return RedisScript.of(new ClassPathResource("META-INF/scripts/touchChatMessageAccess.lua"), Long.class);
-    }
-
     @Bean("listLatestChatMessages_lua")
     public RedisScript<List> listLatestChatMessages() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/listLatestChatMessages.lua"), List.class);
