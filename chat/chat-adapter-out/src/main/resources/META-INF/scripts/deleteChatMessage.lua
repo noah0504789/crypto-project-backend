@@ -18,8 +18,9 @@ if roomId == nil or roomId == "" then
     return 0
 end
 
--- 저장 요청의 커밋 후 캐시 반영이 이 삭제보다 늦게 와도 메시지를 다시 넣지 못하게 표식을 남긴다.
-redis.call("SET", deletedMarkerKey, "1", "EX", deletedMarkerTtlSeconds)
+-- 저장 요청의 커밋 후 캐시 반영·조회 repair·접근 기록 갱신이 이 삭제보다 늦게 와도 메시지를 되살리지 못하게 표식을 남긴다.
+-- 표식을 처음 남긴 삭제만 카운터를 줄이고 범위 밖 무효화를 한다 — 재시도·중복 삭제가 카운터를 또 줄이지 않는다.
+local firstDelete = redis.call("SET", deletedMarkerKey, "1", "NX", "EX", deletedMarkerTtlSeconds) ~= false
 
 local function findById(messageJsons)
     for _, messageJson in ipairs(messageJsons) do
@@ -51,9 +52,11 @@ local result = 2
 if targetJson ~= nil then
     redis.call("ZREM", messageKey, targetJson)
     redis.call("ZREM", messageAccessKey, messageId)
-    decrementMsgCnt()
+    if firstDelete then
+        decrementMsgCnt()
+    end
     result = 1
-elseif createdAtMs == nil and redis.call("ZSCORE", messageAccessKey, messageId) then
+elseif firstDelete and createdAtMs == nil and redis.call("ZSCORE", messageAccessKey, messageId) then
     -- 저장 요청이 넣은 메시지(접근 기록 있음)인데 최신 구간 밖이다. 전체를 순회하지 않고
     -- 방 메시지 캐시를 지워 MongoDB 기준으로 다시 채우게 한다(조회 repair 는 삭제 표식을 읽지 않는다).
     redis.call("DEL", messageKey, messageAccessKey)

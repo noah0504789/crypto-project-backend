@@ -34,6 +34,7 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
     private final RedisScript<Boolean> storeChatMessage_lua;
     private final RedisScript<Boolean> warmUpChatMessageList_lua;
     private final RedisScript<Long> deleteChatMessage_lua;
+    private final RedisScript<Long> touchChatMessageAccess_lua;
     private final Clock clock;
 
     public RedisChatMessageAdapter(
@@ -44,6 +45,7 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
             @Qualifier("storeChatMessage_lua") RedisScript<Boolean> storeChatMessage_lua,
             @Qualifier("warmUpChatMessageList_lua") RedisScript<Boolean> warmUpChatMessageList_lua,
             @Qualifier("deleteChatMessage_lua") RedisScript<Long> deleteChatMessage_lua,
+            @Qualifier("touchChatMessageAccess_lua") RedisScript<Long> touchChatMessageAccess_lua,
             Clock clock
     ) {
         this.masterHashRedisTemplate = masterHashRedisTemplate;
@@ -53,6 +55,7 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         this.storeChatMessage_lua = storeChatMessage_lua;
         this.warmUpChatMessageList_lua = warmUpChatMessageList_lua;
         this.deleteChatMessage_lua = deleteChatMessage_lua;
+        this.touchChatMessageAccess_lua = touchChatMessageAccess_lua;
         this.clock = clock;
     }
 
@@ -136,11 +139,13 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
     public void warmUpList(List<ChatMessage> messages, String roomId) {
         String messageKey = CHAT_MESSAGE_INFO.keyFor(roomId);
 
-        List<String> keys = List.of(messageKey);
+        List<String> keys = new ArrayList<>();
+        keys.add(messageKey);
         List<String> args = new ArrayList<>();
         args.add(messages.size()+"");
 
         for (ChatMessage msg : messages) {
+            keys.add(CHAT_MESSAGE_DELETED.keyFor(msg.getId()));
             args.add(String.valueOf(msg.createdAtEpochMillis()));
             args.add(redisChatMessageCodec.write(msg));
         }
@@ -193,6 +198,11 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         String messageAccessKey = CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(message.getRoomId());
         long nowMs = clock.nowMs();
 
-        registry.getMasterZSet(messageAccessKey).add(message.getId(), nowMs);
+        masterHashRedisTemplate.execute(
+                touchChatMessageAccess_lua,
+                List.of(messageAccessKey, CHAT_MESSAGE_DELETED.keyFor(message.getId())),
+                message.getId(),
+                String.valueOf(nowMs)
+        );
     }
 }

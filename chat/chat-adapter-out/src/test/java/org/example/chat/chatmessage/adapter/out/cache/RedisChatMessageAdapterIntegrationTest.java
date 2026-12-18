@@ -1,5 +1,7 @@
 package org.example.chat.chatmessage.adapter.out.cache;
 
+import org.springframework.data.redis.core.script.RedisScript;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import java.util.Set;
@@ -40,6 +42,10 @@ class RedisChatMessageAdapterIntegrationTest {
 
     @Autowired
     private RedisTemplate<String, String> masterHashRedisTemplate;
+
+    @Autowired
+    @Qualifier("touchChatMessageAccess_lua")
+    private RedisScript<Long> touchChatMessageAccess;
 
     @MockitoBean
     private Clock clock;
@@ -458,6 +464,43 @@ class RedisChatMessageAdapterIntegrationTest {
             // then
             assertThat(messageCount()).isEqualTo(201);
             assertThat(msgCnt()).isEqualTo("201");
+        }
+
+        @Test
+        @DisplayName("삭제 직전에 MongoDB 를 읽은 조회 repair 가 늦게 캐시를 채워도 삭제된 메시지는 다시 넣지 않는다")
+        void lateWarmUpDoesNotRestoreDeletedMessage() {
+            // given
+            ChatMessage kept = message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1);
+            ChatMessage deleted = message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2);
+            sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L, deleted.createdAtEpochMillis());
+
+            // when: 삭제 전 스냅샷으로 목록을 채운다
+            sut.warmUpList(List.of(kept, deleted), ROOM_ID);
+
+            // then
+            assertThat(sut.listLatestMessages(ROOM_ID, 10)).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_1);
+        }
+
+        @Test
+        @DisplayName("삭제 직전에 읽어 간 조회의 늦은 접근 기록 갱신은 막히고, 접근 기록이 남아 있어도 삭제 재시도는 카운터를 다시 줄이지 않는다")
+        void lateAccessTouchAndRetryDoNotDoubleDecrement() {
+            // given: 메시지 2건(msg_cnt 2)
+            sut.save(message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1));
+            sut.save(message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2));
+            sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L, null);
+
+            // when: 삭제 전에 읽어 간 조회가 늦게 접근 기록을 갱신하려 한다
+            Long touched = masterHashRedisTemplate.execute(touchChatMessageAccess,
+                    List.of(CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(ROOM_ID), CHAT_MESSAGE_DELETED.keyFor(MESSAGE_ID_2)),
+                    MESSAGE_ID_2, "1");
+            // 어떤 경로로든 접근 기록이 남았다고 가정하고 재시도가 온다
+            masterHashRedisTemplate.opsForZSet().add(CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(ROOM_ID), MESSAGE_ID_2, 1);
+            sut.hardDelete(MESSAGE_ID_2, ROOM_ID, 0L, null);
+
+            // then
+            assertThat(touched).isZero();
+            assertThat(msgCnt()).isEqualTo("1");
+            assertThat(sut.listLatestMessages(ROOM_ID, 10)).extracting(ChatMessage::getId).containsExactly(MESSAGE_ID_1);
         }
 
         @Test
