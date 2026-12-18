@@ -151,7 +151,7 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
     }
 
     @Override
-    public void hardDelete(String id, String roomId, long fallbackMsgCreatedAtMs) {
+    public void hardDelete(String id, String roomId, long fallbackMsgCreatedAtMs, Long createdAtMs) {
         List<String> keys = List.of(
                 CHAT_MESSAGE_INFO.keyFor(roomId),
                 CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId),
@@ -161,7 +161,13 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         );
 
         // 삭제 뒤 정렬 점수 보정은 projector 에 맡긴다. 남은 최신 메시지 기준으로 다시 계산된다.
-        Object[] args = {id, roomId, String.valueOf(fallbackMsgCreatedAtMs), String.valueOf(DELETED_MARKER_TTL.toSeconds())};
+        Object[] args = {
+                id,
+                roomId,
+                String.valueOf(fallbackMsgCreatedAtMs),
+                String.valueOf(DELETED_MARKER_TTL.toSeconds()),
+                createdAtMs == null ? "" : String.valueOf(createdAtMs)
+        };
 
         Long result = masterHashRedisTemplate.execute(deleteChatMessage_lua, keys, args);
 
@@ -171,7 +177,12 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         }
 
         if (result == 2L) {
-            log.warn("[redis] chatmessage delete skipped. not found in latest 200. messageId={}, roomId={}", id, roomId);
+            log.info("[redis] chatmessage delete skipped. not in cache. messageId={}, roomId={}", id, roomId);
+            return;
+        }
+
+        if (result == 3L) {
+            log.info("[redis] chatmessage cache invalidated. cached but out of searchable range. messageId={}, roomId={}", id, roomId);
             return;
         }
 

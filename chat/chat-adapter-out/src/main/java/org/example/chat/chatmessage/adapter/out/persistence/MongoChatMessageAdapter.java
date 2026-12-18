@@ -5,6 +5,7 @@ import org.bson.types.ObjectId;
 import org.example.chat.chatmessage.application.exception.DuplicateChatMessageException;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
 import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeletion;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.exception.InvalidResourceRequestException;
 import org.example.chat.infra.exception.MongoChatPersistenceExceptionTranslator;
@@ -105,13 +106,15 @@ public class MongoChatMessageAdapter implements ChatMessagePersistencePort {
     }
 
     @Override
-    public ChatMessageDeleteOutcome markDeleted(String id, String roomId) {
+    public ChatMessageDeletion markDeleted(String id, String roomId) {
         ObjectId messageId = objectId(id, "messageId");
         ObjectId room = objectId(roomId, "roomId");
         try {
             return repository.markDeleted(messageId, room, clock.now())
-                    .map(before -> before.isDeleted() ? ChatMessageDeleteOutcome.ALREADY_DELETED : ChatMessageDeleteOutcome.DELETED)
-                    .orElse(ChatMessageDeleteOutcome.NOT_FOUND);
+                    .map(before -> before.isDeleted()
+                            ? ChatMessageDeletion.of(ChatMessageDeleteOutcome.ALREADY_DELETED)
+                            : new ChatMessageDeletion(ChatMessageDeleteOutcome.DELETED, before.getCreatedAt().toEpochMilli()))
+                    .orElse(ChatMessageDeletion.of(ChatMessageDeleteOutcome.NOT_FOUND));
         } catch (Exception e) {
             if (MongoChatPersistenceExceptionTranslator.isDuplicateKey(e)) {
                 throw new InvalidResourceRequestException("chat message belongs to another room. messageId=" + id + ", roomId=" + roomId);

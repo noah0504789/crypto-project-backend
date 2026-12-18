@@ -7,6 +7,7 @@ import org.example.chat.chatmessage.application.mapper.ChatMessagePayloadMapper;
 import org.example.chat.chatmessage.application.port.in.ChatMessageCommandUseCase;
 import org.example.chat.chatmessage.application.service.command.ChatMessageSaveCommand;
 import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
+import org.example.chat.chatmessage.application.service.result.ChatMessageDeletion;
 import org.example.chat.chatmessage.application.service.result.ChatMessageSaveResult;
 import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
@@ -85,7 +86,8 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
     @Transactional("chatMongoTransactionManager")
     public ChatMessageDeleteOutcome hardDelete(String messageId, String roomId) {
         // 본문이 아직 없어도 삭제 표식을 남겨 뒤늦은 저장을 막는다. 같은 ID 에서는 삭제가 저장보다 우선한다.
-        ChatMessageDeleteOutcome outcome = chatMessagePersistencePort.markDeleted(messageId, roomId);
+        ChatMessageDeletion deletion = chatMessagePersistencePort.markDeleted(messageId, roomId);
+        ChatMessageDeleteOutcome outcome = deletion.outcome();
 
         if (outcome == ChatMessageDeleteOutcome.DELETED) {
             chatRoomPersistencePort.decrementMessageCount(roomId);
@@ -98,7 +100,7 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
                 .orElse(0L);
 
         // Mongo 에 본문이 없어도 캐시에는 저장 요청이 먼저 반영돼 있을 수 있어 항상 지운다.
-        hardDeleteCacheSafely(messageId, roomId, fallbackMsgCreatedAtMs);
+        hardDeleteCacheSafely(messageId, roomId, fallbackMsgCreatedAtMs, deletion.createdAtMs());
 
         return outcome;
     }
@@ -170,14 +172,15 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
     private void hardDeleteCacheSafely(
             String messageId,
             String roomId,
-            long fallbackMsgCreatedAtMs
+            long fallbackMsgCreatedAtMs,
+            Long createdAtMs
     ) {
         // 삭제 표식이 커밋된 뒤에만 캐시에서 제거한다. 커밋 전 제거 시 롤백되면 Mongo엔 남았는데 캐시엔 없어
         // 조회 repair 로 되살아나는 불일치가 생긴다. 커밋 후 제거 실패는 로그만 남기고 repair/TTL 이 흡수한다.
         // 캐시도 삭제 표식을 남겨, 뒤늦게 도는 저장 요청의 커밋 후 캐시 반영이 메시지를 되살리지 못하게 한다.
         AfterCommitExecutor.run(() -> {
             try {
-                chatMessageCachePort.hardDelete(messageId, roomId, fallbackMsgCreatedAtMs);
+                chatMessageCachePort.hardDelete(messageId, roomId, fallbackMsgCreatedAtMs, createdAtMs);
             } catch (Exception e) {
                 log.warn(
                         "[redis] chat message hardDelete failed after commit. messageId={}, roomId={}, error={}",
