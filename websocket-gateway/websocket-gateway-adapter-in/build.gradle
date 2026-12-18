@@ -13,4 +13,5 @@ dependencies {
     implementation(libs.micrometer.registry.prometheus)
 
     testImplementation project(':common:common-test')
+    testImplementation project(':websocket-gateway:websocket-gateway-adapter-out')
 }
