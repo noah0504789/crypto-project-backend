@@ -43,8 +43,8 @@ public class RedisAccessTokenAdapter implements AccessTokenPort {
         return stringRedisTemplate.hasKey(tokenKey);
     }
 
-    public boolean existsByClaimKey(String claimKey) {
-        return hash.hasEntries(claimKey);
+    public boolean existsByToken(String accessToken) {
+        return hash.hasEntries(RedisKey.ACCESS_CLAIMS.keyFor(accessToken));
     }
 
     public List<String> getClaimFlattenMap(Map<String, String> claims) {

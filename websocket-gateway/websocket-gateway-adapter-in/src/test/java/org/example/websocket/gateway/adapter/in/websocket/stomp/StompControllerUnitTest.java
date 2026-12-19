@@ -1,10 +1,10 @@
 package org.example.websocket.gateway.adapter.in.websocket.stomp;
 
 import org.example.websocket.gateway.adapter.in.websocket.stomp.dto.StompChatMessageSendRequest;
-import org.example.websocket.gateway.adapter.in.websocket.stomp.mapper.StompChatMessageMapper;
 import org.example.websocket.gateway.adapter.in.websocket.stomp.ratelimit.ChatMessageRateLimitExceededException;
 import org.example.websocket.gateway.adapter.in.websocket.stomp.ratelimit.RedisChatMessageRateLimiter;
 import org.example.websocket.gateway.chatmessage.application.port.in.ChatMessageSendUseCase;
+import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSendCommand;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,29 +26,25 @@ class StompControllerUnitTest {
     private ChatMessageSendUseCase chatMessageSendUseCase;
 
     @Mock
-    private StompChatMessageMapper mapper;
-
-    @Mock
     private RedisChatMessageRateLimiter rateLimiter;
 
     private StompController controller;
 
     @BeforeEach
     void setUp() {
-        controller = new StompController(chatMessageSendUseCase, mapper, rateLimiter);
+        controller = new StompController(chatMessageSendUseCase, rateLimiter);
     }
 
     @Test
-    @DisplayName("메시지 Bucket이 허용하면 Chat 전송 UseCase를 호출한다")
+    @DisplayName("메시지 Bucket이 허용하면 요청을 messageId 없는 전송 명령으로 바꿔 UseCase를 호출한다")
     void chatMessage_shouldSendWhenRateLimitAllows() {
         StompChatMessageSendRequest request = request();
         Principal principal = () -> "user-1";
         given(rateLimiter.isAllowed("user-1", "room-1")).willReturn(true);
-        given(mapper.toCommand(request)).willReturn(null);
 
         controller.chatMessage(request, principal);
 
-        verify(chatMessageSendUseCase).send(null);
+        verify(chatMessageSendUseCase).send(new ChatMessageSendCommand("client-message-1", "room-1", "user-1", "hello"));
     }
 
     @Test
@@ -61,7 +57,7 @@ class StompControllerUnitTest {
         assertThatThrownBy(() -> controller.chatMessage(request, principal))
                 .isInstanceOf(ChatMessageRateLimitExceededException.class);
 
-        verifyNoInteractions(mapper, chatMessageSendUseCase);
+        verifyNoInteractions(chatMessageSendUseCase);
     }
 
     private StompChatMessageSendRequest request() {

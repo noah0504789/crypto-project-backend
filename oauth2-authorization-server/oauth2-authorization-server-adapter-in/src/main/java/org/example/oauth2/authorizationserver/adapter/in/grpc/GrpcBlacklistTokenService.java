@@ -8,18 +8,20 @@ import net.devh.boot.grpc.server.service.GrpcService;
 import org.example.grpc.auth.BlacklistTokenServiceGrpc;
 import org.example.grpc.auth.GrpcExistsBlacklistTokenRequest;
 import org.example.grpc.auth.GrpcRegisterBlacklistTokenRequest;
-import org.example.oauth2.authorizationserver.token.application.port.out.BlacklistTokenPort;
+import org.example.oauth2.authorizationserver.token.application.port.in.TokenCommandUseCase;
+import org.example.oauth2.authorizationserver.token.application.port.in.TokenQueryUseCase;
 
 @Slf4j
 @GrpcService
 @RequiredArgsConstructor
 public class GrpcBlacklistTokenService extends BlacklistTokenServiceGrpc.BlacklistTokenServiceImplBase {
 
-    private final BlacklistTokenPort blacklistTokenPort;
+    private final TokenCommandUseCase tokenCommandUseCase;
+    private final TokenQueryUseCase tokenQueryUseCase;
 
     @Override
     public void register(GrpcRegisterBlacklistTokenRequest request, StreamObserver<BoolValue> responseObserver) {
-        blacklistTokenPort.register(request.getAccessToken());
+        tokenCommandUseCase.registerBlacklist(request.getAccessToken());
 
         responseObserver.onNext(BoolValue.of(true));
         responseObserver.onCompleted();
@@ -27,7 +29,7 @@ public class GrpcBlacklistTokenService extends BlacklistTokenServiceGrpc.Blackli
 
     @Override
     public void exists(GrpcExistsBlacklistTokenRequest request, StreamObserver<BoolValue> responseObserver) {
-        boolean result = blacklistTokenPort.existsByAccessToken(request.getAccessToken());
+        boolean result = tokenQueryUseCase.isBlacklisted(request.getAccessToken());
 
         responseObserver.onNext(BoolValue.of(result));
         responseObserver.onCompleted();

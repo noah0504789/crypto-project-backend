@@ -1,7 +1,6 @@
 package org.example.oauth2.authorizationserver.authorization.application;
 
 import lombok.RequiredArgsConstructor;
-import org.example.common.enums.RedisKey;
 import org.example.oauth2.authorizationserver.token.application.port.out.AccessTokenPort;
 import org.example.oauth2.authorizationserver.token.application.port.out.RefreshTokenPort;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -65,16 +64,13 @@ public class CustomOAuth2AuthorizationService implements OAuth2AuthorizationServ
     public OAuth2Authorization findByToken(String token, OAuth2TokenType tokenType) {
         Assert.hasText(token, "token cannot be empty");
 
-        String accessClaimKey = RedisKey.ACCESS_CLAIMS.keyFor(token);
-        String refreshEmailKey = RedisKey.REFRESH_TOKEN.keyFor(oAuth2RegisteredClientProperties.registrationId(), token);
-
         if (ACCESS_TOKEN.equals(tokenType)
-                && accessTokenPort.existsByClaimKey(accessClaimKey)) {
+                && accessTokenPort.existsByToken(token)) {
             return getAccessOAuth2Authorization(token);
         }
 
         if (REFRESH_TOKEN.equals(tokenType)
-                && refreshTokenPort.existsByEmailKey(refreshEmailKey)) {
+                && refreshTokenPort.existsByToken(oAuth2RegisteredClientProperties.registrationId(), token)) {
             return getRefreshOAuth2Authorization(token);
         }
 
@@ -93,7 +89,7 @@ public class CustomOAuth2AuthorizationService implements OAuth2AuthorizationServ
         if (registeredClient == null) {
             return null;
         }
-        
+
         String principalName = resolvePrincipalName(claims);
         Instant issuedAt = parseInstant(claims.get("iat"));
         Instant expiresAt = parseInstant(claims.get("exp"));

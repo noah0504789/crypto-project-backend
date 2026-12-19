@@ -7,18 +7,18 @@ import lombok.extern.slf4j.Slf4j;
 import net.devh.boot.grpc.server.service.GrpcService;
 import org.example.grpc.auth.GrpcFindRefreshTokenRequest;
 import org.example.grpc.auth.RefreshTokenServiceGrpc;
-import org.example.oauth2.authorizationserver.token.application.port.out.RefreshTokenPort;
+import org.example.oauth2.authorizationserver.token.application.port.in.TokenQueryUseCase;
 
 @Slf4j
 @GrpcService
 @RequiredArgsConstructor
 public class GrpcRefreshTokenService extends RefreshTokenServiceGrpc.RefreshTokenServiceImplBase {
 
-    private final RefreshTokenPort refreshTokenPort;
+    private final TokenQueryUseCase tokenQueryUseCase;
 
     @Override
     public void findValue(GrpcFindRefreshTokenRequest request, StreamObserver<StringValue> responseObserver) {
-        String refreshToken = refreshTokenPort.findValue(request.getClientRegistrationId(), request.getUsername());
+        String refreshToken = tokenQueryUseCase.findRefreshToken(request.getClientRegistrationId(), request.getUsername());
 
         responseObserver.onNext(StringValue.of(refreshToken));
         responseObserver.onCompleted();

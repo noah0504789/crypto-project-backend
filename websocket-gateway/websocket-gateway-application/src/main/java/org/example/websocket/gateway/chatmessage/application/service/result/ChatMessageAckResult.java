@@ -1,6 +1,6 @@
 package org.example.websocket.gateway.chatmessage.application.service.result;
 
-import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSendCommand;
+import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSaveCommand;
 
 public record ChatMessageAckResult(
         String messageId,
@@ -9,7 +9,7 @@ public record ChatMessageAckResult(
         long timestamp
 ) {
 
-    public static ChatMessageAckResult from(ChatMessageSendCommand command, ChatMessageSendResult result) {
+    public static ChatMessageAckResult from(ChatMessageSaveCommand command, ChatMessageSendResult result) {
         return new ChatMessageAckResult(
                 result.messageId(),
                 command.clientMessageId(),

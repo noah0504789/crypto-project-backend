@@ -67,7 +67,8 @@
 | `RotatingRefreshTokenPolicy` | application | 매 발급 시 신규 refresh 생성(항상 저장) |
 | `Rs256JwtEncoder` | adapter-out | header/payload base64url 구성 → Config Server `/sign`(Vault Transit) 위임 서명 |
 | `Redis*TokenAdapter`(4) | adapter-out | access/refresh/blacklist/authorizedClient의 Redis 저장·조회 |
-| `Grpc*Service`(4) | adapter-in | `auth.v1` gRPC 서버(§9) |
+| `Grpc*Service`(4) | adapter-in | `auth.v1` gRPC 서버(§9). 요청을 `TokenQueryUseCase`·`TokenCommandUseCase`로 넘긴다 |
+| `TokenQueryService`·`TokenCommandService` | application | access·refresh 토큰 조회, 블랙리스트 등록·조회, AuthorizedClient 저장·삭제. gRPC 입력 어댑터가 출력 포트를 직접 부르지 않고 이 유스케이스를 거친다 |
 | `GrpcUserQueryAdapter` | adapter-out | `UserQueryPort` 구현 → `user-client`로 findByEmail. JWT에 넣는 회원 ID·권한만 `UserAuthorityResult`로 꺼낸다(회원 서비스 응답의 다른 필드는 변환하지 않는다) |
 
 ## 6. 토큰 발급 흐름
