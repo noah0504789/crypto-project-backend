@@ -147,7 +147,6 @@ tasks.register("userCi") {
     description = "Runs build and tests for user service modules"
 
     dependsOn(
-            ":user:user-contract:build",
             ":user:user-client:build",
             ":user:user-domain:build",
             ":user:user-application:build",
