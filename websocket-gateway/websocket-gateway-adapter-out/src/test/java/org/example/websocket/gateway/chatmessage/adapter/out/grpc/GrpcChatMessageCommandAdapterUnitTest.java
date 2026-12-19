@@ -11,7 +11,7 @@ import org.example.grpc.chatmessage.GrpcChatMessageResponse;
 import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandException;
 import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandFailureCode;
 import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageHardDeleteCommand;
-import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSendCommand;
+import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSaveCommand;
 import org.example.websocket.gateway.chatmessage.application.service.result.ChatMessageHardDeleteResult;
 import org.example.websocket.gateway.chatmessage.application.service.result.ChatMessageSendResult;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,7 +47,7 @@ class GrpcChatMessageCommandAdapterUnitTest {
     @Test
     @DisplayName("save 성공 시 gRPC 요청을 생성하고 ChatMessageSendResult를 반환한다")
     void save_shouldReturnResult_whenGrpcResponseReceived() {
-        ChatMessageSendCommand command = new ChatMessageSendCommand(
+        ChatMessageSaveCommand command = new ChatMessageSaveCommand(
                 "client-body-id",
                 "body-id",
                 "room-id",
@@ -87,7 +87,7 @@ class GrpcChatMessageCommandAdapterUnitTest {
     @Test
     @DisplayName("save 중 gRPC DEADLINE_EXCEEDED 는 application 실패 코드 DEADLINE_EXCEEDED 로 번역된다")
     void save_shouldCompleteExceptionally_whenGrpcErrorReceived() {
-        ChatMessageSendCommand command = new ChatMessageSendCommand(
+        ChatMessageSaveCommand command = new ChatMessageSaveCommand(
                 "client-body-id",
                 "body-id",
                 "room-id",
@@ -172,7 +172,7 @@ class GrpcChatMessageCommandAdapterUnitTest {
     @EnumSource(GrpcFailureCode.class)
     @DisplayName("gRPC 실패 코드는 같은 이름의 application 실패 코드로 번역된다(실패 ACK errorCode 유지)")
     void save_shouldTranslateEveryGrpcFailureCodeBySameName(GrpcFailureCode grpcCode) {
-        ChatMessageSendCommand command = new ChatMessageSendCommand(
+        ChatMessageSaveCommand command = new ChatMessageSaveCommand(
                 "client-body-id",
                 "body-id",
                 "room-id",

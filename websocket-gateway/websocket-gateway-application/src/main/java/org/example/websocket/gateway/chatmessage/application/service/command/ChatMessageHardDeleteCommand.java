@@ -8,7 +8,7 @@ public record ChatMessageHardDeleteCommand(
 
     private static final String SAVE_TIMEOUT_REASON = "save failed after timeout";
 
-    public static ChatMessageHardDeleteCommand dueToSaveTimeout(ChatMessageSendCommand command) {
+    public static ChatMessageHardDeleteCommand dueToSaveTimeout(ChatMessageSaveCommand command) {
         return new ChatMessageHardDeleteCommand(
                 command.messageId(),
                 command.roomId(),

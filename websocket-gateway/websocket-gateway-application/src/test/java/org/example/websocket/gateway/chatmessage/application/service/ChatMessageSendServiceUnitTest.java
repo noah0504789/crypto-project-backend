@@ -5,7 +5,9 @@ import org.example.websocket.gateway.chatmessage.application.exception.ChatMessa
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageAckPort;
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageCommandPort;
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageMetricsPort;
+import org.example.websocket.gateway.chatmessage.application.port.out.MessageIdGeneratePort;
 import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageHardDeleteCommand;
+import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSaveCommand;
 import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSendCommand;
 import org.example.websocket.gateway.chatmessage.application.service.result.ChatMessageAckResult;
 import org.example.websocket.gateway.chatmessage.application.service.result.ChatMessageHardDeleteResult;
@@ -43,6 +45,8 @@ class ChatMessageSendServiceUnitTest {
     @Mock
     private ChatMessageAckPort chatMessageAckPort;
 
+    private final MessageIdGeneratePort messageIdGeneratePort = () -> "body-id";
+
     @Mock
     private ChatMessageMetricsPort chatMessageMetricsPort;
 
@@ -52,6 +56,7 @@ class ChatMessageSendServiceUnitTest {
     void setUp() {
         sut = new ChatMessageSendService(
                 chatMessageCommandPort,
+                messageIdGeneratePort,
                 chatMessageAckPort,
                 chatMessageMetricsPort,
                 Runnable::run
@@ -69,7 +74,7 @@ class ChatMessageSendServiceUnitTest {
                 12345L
         );
 
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(CompletableFuture.completedFuture(result));
 
         sut.send(command);
@@ -96,7 +101,7 @@ class ChatMessageSendServiceUnitTest {
     void send_shouldRecordMetricHardDeleteAndSendFailureAck_whenSaveDeadlineExceeded() {
         ChatMessageSendCommand command = command();
 
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED)));
 
         when(chatMessageCommandPort.hardDelete(any()))
@@ -131,7 +136,7 @@ class ChatMessageSendServiceUnitTest {
     void send_shouldRecordCodeAndSendFailureAck_withoutCompensation(ChatMessageCommandFailureCode code) {
         ChatMessageSendCommand command = command();
 
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(failedFuture(commandException(code)));
 
         sut.send(command);
@@ -154,7 +159,7 @@ class ChatMessageSendServiceUnitTest {
     void send_shouldOnlySendFailureAck_whenSaveUnknownFailed() {
         ChatMessageSendCommand command = command();
 
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.UNKNOWN)));
 
         sut.send(command);
@@ -177,7 +182,7 @@ class ChatMessageSendServiceUnitTest {
     void send_shouldRecordHardDeleteFailure_withoutReplacingSaveFailure(ChatMessageCommandFailureCode deleteFailure) {
         ChatMessageSendCommand command = command();
 
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED)));
 
         when(chatMessageCommandPort.hardDelete(any()))
@@ -200,7 +205,7 @@ class ChatMessageSendServiceUnitTest {
     @DisplayName("보상 삭제가 일시적으로 실패하면 같은 messageId·roomId 로 다시 보내고, 성공하면 실패를 기록하지 않는다. 실패 ACK 는 재시도를 기다리지 않는다")
     void send_shouldRetryHardDelete_whenTemporaryFailureThenSuccess() {
         ChatMessageSendCommand command = command();
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED)));
         when(chatMessageCommandPort.hardDelete(any()))
                 .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.UNAVAILABLE)))
@@ -220,7 +225,7 @@ class ChatMessageSendServiceUnitTest {
     @DisplayName("보상 삭제가 계속 일시적으로 실패하면 최대 3번까지만 시도하고 최종 실패를 한 번 기록한다")
     void send_shouldStopHardDeleteRetry_whenAttemptsExhausted() {
         ChatMessageSendCommand command = command();
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED)));
         when(chatMessageCommandPort.hardDelete(any()))
                 .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.UNAVAILABLE)));
@@ -237,7 +242,7 @@ class ChatMessageSendServiceUnitTest {
     void send_shouldNotTreatAsSaveFailure_whenSuccessAckFailed() {
         ChatMessageSendCommand command = command();
 
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(CompletableFuture.completedFuture(new ChatMessageSendResult(true, "body-id", 12345L)));
 
         doThrow(new RuntimeException("ack send failed"))
@@ -255,7 +260,7 @@ class ChatMessageSendServiceUnitTest {
     void send_shouldNotPropagateException_whenFailureAckAlsoFailed() {
         ChatMessageSendCommand command = command();
 
-        when(chatMessageCommandPort.save(command))
+        when(chatMessageCommandPort.save(saveCommand()))
                 .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.CANCELLED)));
 
         doThrow(new RuntimeException("ack send failed"))
@@ -269,11 +274,14 @@ class ChatMessageSendServiceUnitTest {
     private ChatMessageSendCommand command() {
         return new ChatMessageSendCommand(
                 "client-body-id",
-                "body-id",
                 "room-id",
                 "writer-id",
                 "hello"
         );
+    }
+
+    private ChatMessageSaveCommand saveCommand() {
+        return ChatMessageSaveCommand.of(command(), "body-id");
     }
 
     private ChatMessageHardDeleteResult hardDeleteResult() {

@@ -13,7 +13,7 @@ import org.example.websocket.gateway.chatmessage.application.exception.ChatMessa
 import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandFailureCode;
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageCommandPort;
 import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageHardDeleteCommand;
-import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSendCommand;
+import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSaveCommand;
 import org.example.websocket.gateway.chatmessage.application.service.result.ChatMessageHardDeleteResult;
 import org.example.websocket.gateway.chatmessage.application.service.result.ChatMessageSendResult;
 import org.springframework.stereotype.Component;
@@ -27,7 +27,7 @@ public class GrpcChatMessageCommandAdapter implements ChatMessageCommandPort {
     private final ChatMessageClient chatMessageClient;
 
     @Override
-    public CompletableFuture<ChatMessageSendResult> save(ChatMessageSendCommand command) {
+    public CompletableFuture<ChatMessageSendResult> save(ChatMessageSaveCommand command) {
         return GrpcFutures.map(
                 chatMessageClient.save(toGrpcRequest(command)),
                 this::toResult,
@@ -44,7 +44,7 @@ public class GrpcChatMessageCommandAdapter implements ChatMessageCommandPort {
         );
     }
 
-    private GrpcChatMessageRequest toGrpcRequest(ChatMessageSendCommand command) {
+    private GrpcChatMessageRequest toGrpcRequest(ChatMessageSaveCommand command) {
         return GrpcChatMessageRequest.newBuilder()
                 .setClientMessageId(command.clientMessageId())
                 .setMessageId(command.messageId())
