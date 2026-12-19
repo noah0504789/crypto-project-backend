@@ -43,9 +43,8 @@
 | `user-adapter-out` | adapter-out | JPA 영속성(`JpaUser*`, `JpaRole*`), infra config(DataSource, PasswordEncoder) | `common-exception`, `common-id`, `common-jpa`, `user-application`, `spring-security-crypto` |
 | `user-bootstrap` | 실행 | `Main`, `application.yml`, `schema.sql`, messages | 위 4개 + config/eureka/bus/prometheus |
 | `user-client` | 클라이언트 | future stub 기반 gRPC 클라이언트(`UserClient`/`GrpcUserClient`) | `protobuf`, `common-grpc-client` |
-| `user-contract` | 계약 | 소비 서비스의 adapter가 매핑하는 application 응답 DTO(`contract.user.UserResponse`, record) | (없음) |
 
-의존 방향: adapter-in/out → application → domain. `user-client`/`user-contract`는 **소비자용 산출물**로, user 서비스 자신이 아니라 oauth2-client·oauth2-authorization-server가 의존한다.
+의존 방향: adapter-in/out → application → domain. `user-client`는 **소비자용 산출물**로, user 서비스 자신이 아니라 oauth2-client·oauth2-authorization-server가 의존한다.
 
 ## 5. 주요 클래스와 책임
 
