@@ -9,7 +9,7 @@ import org.springframework.stereotype.Service;
 
 @Service
 @RequiredArgsConstructor
-public class UserCommandService implements UserSignInUseCase {
+public class UserSignInService implements UserSignInUseCase {
 
     private final UserPort userPort;
 

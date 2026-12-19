@@ -4,7 +4,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
-import org.example.oauth2.client.user.application.service.UserCommandService;
+import org.example.oauth2.client.user.application.service.UserSignInService;
 import org.example.oauth2.client.user.application.service.command.UserSignInCommand;
 import org.example.oauth2.client.user.application.service.result.UserAccountResult;
 import org.example.oauth2.client.user.port.out.UserPort;
@@ -22,7 +22,7 @@ import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.never;
 
 @ExtendWith(MockitoExtension.class)
-class UserCommandServiceUnitTest {
+class UserSignInServiceUnitTest {
 
     private static final String PROVIDER_SUB = "provider-sub";
     private static final String EMAIL = "user@test.com";
@@ -31,11 +31,11 @@ class UserCommandServiceUnitTest {
     @Mock
     private UserPort userPort;
 
-    private UserCommandService sut;
+    private UserSignInService sut;
 
     @BeforeEach
     void setUp() {
-        sut = new UserCommandService(userPort);
+        sut = new UserSignInService(userPort);
     }
 
     @Test

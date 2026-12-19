@@ -60,7 +60,7 @@
 | `OAuth2Config` | adapter-in | authorization request resolver(google `access_type=offline`), token-exchange/refresh 응답 클라이언트 |
 | `CustomOidcUserService` | adapter-in | OIDC 로드 → claim을 `UserSignInCommand`로 변환 → `UserSignInUseCase.findOrSignUp` → `CustomOidcUser` 생성 |
 | `OidcProviderProfileResolver` + `*Extractor` | adapter-in | provider별 sub/email/nickname 추출(google/kakao). 공급자 claim 이름은 이 클래스들만 안다 |
-| `UserCommandService` | application | `UserSignInUseCase` 구현. 이메일로 회원 조회, 없으면 OAuth2 가입 |
+| `UserSignInService` | application | `UserSignInUseCase` 구현. 이메일로 회원 조회, 없으면 OAuth2 가입 |
 | `CustomOAuth2LoginSuccessHandler` | application | provider 토큰 → 내부 AS token-exchange → refresh 쿠키 + SPA redirect(`?accessToken=`) |
 | `CustomLogoutSuccessHandler` | application | access 블랙리스트 등록 + refresh 쿠키 삭제 + AuthorizedClient 삭제 |
 | `CustomOAuth2LoginFailureHandler` | application | 실패 시 프론트 실패 URL로 redirect |
@@ -148,7 +148,7 @@ graph TB
 | 계층 | 테스트 | 검증 범위 |
 |---|---|---|
 | adapter-in | `AuthControllerTest`, E2E `AuthLogoutE2ETest`, `AuthRefreshE2ETest`, `OAuth2AuthorizationRedirectE2ETest`, `CustomOidcUserServiceUnitTest`, `Abstract/Google/KakaoOidcProviderProfileExtractorUnitTest` | 인증 controller·쿠키·로그인/로그아웃 핸들러·토큰 갱신·OAuth2 authorization redirect·OIDC 사용자·provider profile |
-| application | `UserCommandServiceUnitTest`, `CustomOAuth2AuthorizedClientTokenServiceTest`, `RefreshTokenServiceTest` | 회원 find-or-create·authorized client·refresh token |
+| application | `UserSignInServiceUnitTest`, `CustomOAuth2AuthorizedClientTokenServiceTest`, `RefreshTokenServiceTest` | 회원 find-or-create·authorized client·refresh token |
 | 테스트 의존성 대체 | 다수의 `Test*DependencyConfig` | 외부 gRPC/security 의존성 대체 |
 
 ## 10. 컴파일 · 테스트 · CI 명령
