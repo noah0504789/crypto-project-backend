@@ -3,21 +3,24 @@ package org.example.websocket.gateway.chatmessage.adapter.out.grpc;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import org.example.chat.chatmessage.client.ChatMessageClient;
-import org.example.common.grpc.exception.GrpcClientException;
 import org.example.common.grpc.exception.GrpcFailureCode;
 import org.example.grpc.chatmessage.GrpcChatMessageHardDeleteRequest;
 import org.example.grpc.chatmessage.GrpcChatMessageHardDeleteResponse;
 import org.example.grpc.chatmessage.GrpcChatMessageRequest;
 import org.example.grpc.chatmessage.GrpcChatMessageResponse;
+import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandException;
+import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandFailureCode;
 import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageHardDeleteCommand;
 import org.example.websocket.gateway.chatmessage.application.service.command.ChatMessageSendCommand;
 import org.example.websocket.gateway.chatmessage.application.service.result.ChatMessageHardDeleteResult;
 import org.example.websocket.gateway.chatmessage.application.service.result.ChatMessageSendResult;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -34,8 +37,12 @@ class GrpcChatMessageCommandAdapterUnitTest {
     @Mock
     private ChatMessageClient chatMessageClient;
 
-    @InjectMocks
     private GrpcChatMessageCommandAdapter sut;
+
+    @BeforeEach
+    void setUp() {
+        sut = new GrpcChatMessageCommandAdapter(chatMessageClient);
+    }
 
     @Test
     @DisplayName("save 성공 시 gRPC 요청을 생성하고 ChatMessageSendResult를 반환한다")
@@ -78,7 +85,7 @@ class GrpcChatMessageCommandAdapterUnitTest {
     }
 
     @Test
-    @DisplayName("save 중 DEADLINE_EXCEEDED 발생 시 GrpcClientException의 코드가 DEADLINE_EXCEEDED가 된다")
+    @DisplayName("save 중 gRPC DEADLINE_EXCEEDED 는 application 실패 코드 DEADLINE_EXCEEDED 로 번역된다")
     void save_shouldCompleteExceptionally_whenGrpcErrorReceived() {
         ChatMessageSendCommand command = new ChatMessageSendCommand(
                 "client-body-id",
@@ -95,9 +102,9 @@ class GrpcChatMessageCommandAdapterUnitTest {
 
         CompletableFuture<ChatMessageSendResult> future = sut.save(command);
 
-        GrpcClientException resolved = extractGrpcClientException(future);
+        ChatMessageCommandException resolved = extractCommandException(future);
 
-        assertThat(resolved.getCode()).isEqualTo(GrpcFailureCode.DEADLINE_EXCEEDED);
+        assertThat(resolved.getCode()).isEqualTo(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED);
     }
 
     @Test
@@ -141,7 +148,7 @@ class GrpcChatMessageCommandAdapterUnitTest {
     }
 
     @Test
-    @DisplayName("hardDelete 중 CANCELLED 발생 시 GrpcClientException의 코드가 CANCELLED가 된다")
+    @DisplayName("hardDelete 중 gRPC CANCELLED 는 application 실패 코드 CANCELLED 로 번역된다")
     void hardDelete_shouldCompleteExceptionally_whenGrpcErrorReceived() {
         ChatMessageHardDeleteCommand command = new ChatMessageHardDeleteCommand(
                 "body-id",
@@ -156,22 +163,41 @@ class GrpcChatMessageCommandAdapterUnitTest {
 
         CompletableFuture<ChatMessageHardDeleteResult> future = sut.hardDelete(command);
 
-        GrpcClientException resolved = extractGrpcClientException(future);
+        ChatMessageCommandException resolved = extractCommandException(future);
 
-        assertThat(resolved.getCode()).isEqualTo(GrpcFailureCode.CANCELLED);
+        assertThat(resolved.getCode()).isEqualTo(ChatMessageCommandFailureCode.CANCELLED);
     }
 
-    private GrpcClientException extractGrpcClientException(CompletableFuture<?> future) {
+    @ParameterizedTest
+    @EnumSource(GrpcFailureCode.class)
+    @DisplayName("gRPC 실패 코드는 같은 이름의 application 실패 코드로 번역된다(실패 ACK errorCode 유지)")
+    void save_shouldTranslateEveryGrpcFailureCodeBySameName(GrpcFailureCode grpcCode) {
+        ChatMessageSendCommand command = new ChatMessageSendCommand(
+                "client-body-id",
+                "body-id",
+                "room-id",
+                "writer-id",
+                "hello"
+        );
+        StatusRuntimeException error = Status.fromCode(Status.Code.valueOf(grpcCode.name())).asRuntimeException();
+        when(chatMessageClient.save(any())).thenReturn(CompletableFuture.failedFuture(error));
+
+        ChatMessageCommandException resolved = extractCommandException(sut.save(command));
+
+        assertThat(resolved.getCode().name()).isEqualTo(grpcCode.name());
+    }
+
+    private ChatMessageCommandException extractCommandException(CompletableFuture<?> future) {
         Throwable cur = future.handle((result, throwable) -> throwable).join();
 
         while (cur != null) {
-            if (cur instanceof GrpcClientException e) {
+            if (cur instanceof ChatMessageCommandException e) {
                 return e;
             }
 
             cur = cur.getCause();
         }
 
-        throw new AssertionError("GrpcClientException not found");
+        throw new AssertionError("ChatMessageCommandException not found");
     }
 }

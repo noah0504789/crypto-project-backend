@@ -43,7 +43,7 @@
 
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
-| `websocket-gateway-application` | application | UseCase/Service, Port(in/out), Command/Result, `LocalSessionCache` | `common-grpc-client`, `notification-contract` |
+| `websocket-gateway-application` | application | UseCase/Service, Port(in/out), Command/Result, `LocalSessionCache` | `notification-contract` |
 | `websocket-gateway-adapter-in` | adapter-in | STOMP(`StompController`, `StompConfig`, 세션 이벤트), Kafka 바인더(이벤트→커맨드 변환 포함) | `websocket-gateway-application`, `chat-contract`, `notification-contract`, starter-websocket, stream-kafka |
 | `websocket-gateway-adapter-out` | adapter-out | gRPC(chat), STOMP push 어댑터, Redis 세션, id 생성, metrics | `common-core/id/grpc/redis`, `chat-client`, grpc-netty/client-starter |
 | `websocket-gateway-bootstrap` | 실행 | `Main`, `application.yml`, OTEL agent | 위 3개 + actuator/config/eureka/bus/prometheus |
@@ -108,7 +108,7 @@ graph TB
   GRPC["gRPC chat chatmessage.v1 save<br/>비동기 CompletableFuture"]
   RES{"결과"}
   OKACK["ChatMessageAckPort.success"]
-  ERR["GrpcClientException.resolve(code)"]
+  ERR["ChatMessageCommandException.resolveCode<br/>(gRPC 실패 코드는 어댑터가 같은 이름으로 번역)"]
   MET["recordable → metrics"]
   DL["DEADLINE_EXCEEDED<br/>→ gRPC hardDelete 보상<br/>저장됐을 수 있는 메시지 제거"]
   FAILACK["ChatMessageAckPort.failure — code 포함"]
@@ -127,6 +127,7 @@ graph TB
 - **messageId는 게이트웨이가 gRPC 호출 전에 생성**(`MessageIdGenerateAdapter` → `ObjectIdGenerator`)해 클라이언트가 `clientMessageId`로 상관(correlate)할 수 있게 한다.
 - **DEADLINE_EXCEEDED 보상**: 저장 응답이 데드라인을 넘기면 메시지가 chat에 저장됐을 수 있으므로 `hardDelete`(reason=save timeout)로 되돌린다(중복/유령 메시지 방지). chat 은 본문이 아직 없어도 삭제 표식을 남겨 뒤늦은 저장을 막는다. hardDelete 가 일시적으로 실패하면(`UNAVAILABLE`·`DEADLINE_EXCEEDED`·`RESOURCE_EXHAUSTED`) 같은 messageId·roomId 로 최대 3번(200ms·400ms 간격, `chatMessageAckExecutor`) 다시 보낸다. 삭제는 같은 ID 에서 멱등이라 응답만 유실돼도 안전하다. 최종 실패와 재시도 대상이 아닌 실패는 로그+metrics(`hardDelete` 실패 카운터)만 남긴다. 실패 ACK 는 재시도를 기다리지 않는다. 한계: 삭제 요청이 chat 에 닿기 전에 게이트웨이가 종료되면 표식이 남지 않는다(TODO 5.16).
 - 저장은 `chatmessage.v1` gRPC 계약(→ [`CHAT.md §10`](CHAT.md)). ACK/실패코드는 프론트 계약.
+- 실패 해석: `GrpcChatMessageCommandAdapter`가 gRPC 실패를 `ChatMessageCommandException`(`ChatMessageCommandFailureCode`)으로 번역한다. application 은 gRPC 타입을 모르고, 코드 이름은 gRPC 와 같아 실패 ACK `errorCode`·metrics `code` 태그 값은 그대로다.
 
 ## 6. 아웃바운드 — 브로드캐스트 push (Kafka → STOMP)
 

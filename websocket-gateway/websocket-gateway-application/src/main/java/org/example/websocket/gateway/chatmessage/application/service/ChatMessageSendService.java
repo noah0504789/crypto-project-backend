@@ -2,8 +2,8 @@ package org.example.websocket.gateway.chatmessage.application.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.example.common.grpc.exception.GrpcClientException;
-import org.example.common.grpc.exception.GrpcFailureCode;
+import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandException;
+import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandFailureCode;
 import org.example.websocket.gateway.chatmessage.application.port.in.ChatMessageSendUseCase;
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageAckPort;
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageCommandPort;
@@ -74,8 +74,7 @@ public class ChatMessageSendService implements ChatMessageSendUseCase {
     }
 
     private void handleSaveError(ChatMessageSendCommand command, Throwable error) {
-        GrpcClientException resolved = GrpcClientException.resolve(error);
-        GrpcFailureCode code = resolved.getCode();
+        ChatMessageCommandFailureCode code = ChatMessageCommandException.resolveCode(error);
 
         if (code.isRecordable()) {
             chatMessageMetricsPort.recordSaveFailure(code);
@@ -92,8 +91,8 @@ public class ChatMessageSendService implements ChatMessageSendUseCase {
         );
     }
 
-    private boolean shouldHardDelete(GrpcFailureCode code) {
-        return code == GrpcFailureCode.DEADLINE_EXCEEDED;
+    private boolean shouldHardDelete(ChatMessageCommandFailureCode code) {
+        return code == ChatMessageCommandFailureCode.DEADLINE_EXCEEDED;
     }
 
     // 저장 응답이 끊겨도 chat 이 삭제 표식을 남기면 뒤늦은 저장이 막힌다. 표식이 남지 않는 건 삭제 요청이 도달하지 못했을 때뿐이라,
@@ -109,7 +108,7 @@ public class ChatMessageSendService implements ChatMessageSendUseCase {
                 return;
             }
 
-            GrpcFailureCode code = GrpcClientException.resolve(error).getCode();
+            ChatMessageCommandFailureCode code = ChatMessageCommandException.resolveCode(error);
             if (attempt < HARD_DELETE_MAX_ATTEMPTS && isRetryable(code)) {
                 long delayMs = HARD_DELETE_INITIAL_BACKOFF_MS << (attempt - 1);
                 CompletableFuture.runAsync(
@@ -134,9 +133,9 @@ public class ChatMessageSendService implements ChatMessageSendUseCase {
         });
     }
 
-    private static boolean isRetryable(GrpcFailureCode code) {
-        return code == GrpcFailureCode.UNAVAILABLE
-                || code == GrpcFailureCode.DEADLINE_EXCEEDED
-                || code == GrpcFailureCode.RESOURCE_EXHAUSTED;
+    private static boolean isRetryable(ChatMessageCommandFailureCode code) {
+        return code == ChatMessageCommandFailureCode.UNAVAILABLE
+                || code == ChatMessageCommandFailureCode.DEADLINE_EXCEEDED
+                || code == ChatMessageCommandFailureCode.RESOURCE_EXHAUSTED;
     }
 }

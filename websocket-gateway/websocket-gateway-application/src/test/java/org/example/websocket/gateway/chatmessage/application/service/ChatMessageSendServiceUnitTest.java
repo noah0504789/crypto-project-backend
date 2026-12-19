@@ -1,7 +1,7 @@
 package org.example.websocket.gateway.chatmessage.application.service;
 
-import org.example.common.grpc.exception.GrpcClientException;
-import org.example.common.grpc.exception.GrpcFailureCode;
+import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandException;
+import org.example.websocket.gateway.chatmessage.application.exception.ChatMessageCommandFailureCode;
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageAckPort;
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageCommandPort;
 import org.example.websocket.gateway.chatmessage.application.port.out.ChatMessageMetricsPort;
@@ -97,14 +97,14 @@ class ChatMessageSendServiceUnitTest {
         ChatMessageSendCommand command = command();
 
         when(chatMessageCommandPort.save(command))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.DEADLINE_EXCEEDED)));
+                .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED)));
 
         when(chatMessageCommandPort.hardDelete(any()))
                 .thenReturn(CompletableFuture.completedFuture(hardDeleteResult()));
 
         sut.send(command);
 
-        verify(chatMessageMetricsPort).recordSaveFailure(GrpcFailureCode.DEADLINE_EXCEEDED);
+        verify(chatMessageMetricsPort).recordSaveFailure(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED);
 
         ArgumentCaptor<ChatMessageHardDeleteCommand> hardDeleteCaptor =
                 ArgumentCaptor.forClass(ChatMessageHardDeleteCommand.class);
@@ -119,20 +119,20 @@ class ChatMessageSendServiceUnitTest {
         verify(chatMessageAckPort).failure(
                 "writer-id",
                 "client-body-id",
-                GrpcFailureCode.DEADLINE_EXCEEDED.name()
+                ChatMessageCommandFailureCode.DEADLINE_EXCEEDED.name()
         );
 
         verify(chatMessageAckPort, never()).success(any(), any());
     }
 
     @ParameterizedTest
-    @EnumSource(value = GrpcFailureCode.class, mode = EnumSource.Mode.EXCLUDE, names = {"DEADLINE_EXCEEDED", "UNKNOWN"})
+    @EnumSource(value = ChatMessageCommandFailureCode.class, mode = EnumSource.Mode.EXCLUDE, names = {"DEADLINE_EXCEEDED", "UNKNOWN"})
     @DisplayName("시간 초과 외의 알려진 저장 실패는 해당 코드로 기록하고 보상 없이 실패 ACK를 보낸다")
-    void send_shouldRecordCodeAndSendFailureAck_withoutCompensation(GrpcFailureCode code) {
+    void send_shouldRecordCodeAndSendFailureAck_withoutCompensation(ChatMessageCommandFailureCode code) {
         ChatMessageSendCommand command = command();
 
         when(chatMessageCommandPort.save(command))
-                .thenReturn(failedFuture(grpcException(code)));
+                .thenReturn(failedFuture(commandException(code)));
 
         sut.send(command);
 
@@ -155,7 +155,7 @@ class ChatMessageSendServiceUnitTest {
         ChatMessageSendCommand command = command();
 
         when(chatMessageCommandPort.save(command))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.UNKNOWN)));
+                .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.UNKNOWN)));
 
         sut.send(command);
 
@@ -165,34 +165,34 @@ class ChatMessageSendServiceUnitTest {
         verify(chatMessageAckPort).failure(
                 "writer-id",
                 "client-body-id",
-                GrpcFailureCode.UNKNOWN.name()
+                ChatMessageCommandFailureCode.UNKNOWN.name()
         );
 
         verify(chatMessageAckPort, never()).success(any(), any());
     }
 
     @ParameterizedTest
-    @EnumSource(value = GrpcFailureCode.class, names = {"CANCELLED", "INTERNAL", "INVALID_ARGUMENT"})
+    @EnumSource(value = ChatMessageCommandFailureCode.class, names = {"CANCELLED", "INTERNAL", "INVALID_ARGUMENT"})
     @DisplayName("재시도 대상이 아닌 보상 삭제 실패는 한 번만 호출하고 기록하며, ACK는 원래 저장 시간 초과를 알린다")
-    void send_shouldRecordHardDeleteFailure_withoutReplacingSaveFailure(GrpcFailureCode deleteFailure) {
+    void send_shouldRecordHardDeleteFailure_withoutReplacingSaveFailure(ChatMessageCommandFailureCode deleteFailure) {
         ChatMessageSendCommand command = command();
 
         when(chatMessageCommandPort.save(command))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.DEADLINE_EXCEEDED)));
+                .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED)));
 
         when(chatMessageCommandPort.hardDelete(any()))
-                .thenReturn(failedFuture(grpcException(deleteFailure)));
+                .thenReturn(failedFuture(commandException(deleteFailure)));
 
         sut.send(command);
 
-        verify(chatMessageMetricsPort).recordSaveFailure(GrpcFailureCode.DEADLINE_EXCEEDED);
+        verify(chatMessageMetricsPort).recordSaveFailure(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED);
         verify(chatMessageMetricsPort).recordHardDeleteFailure(deleteFailure);
         verify(chatMessageCommandPort, times(1)).hardDelete(any());
 
         verify(chatMessageAckPort).failure(
                 "writer-id",
                 "client-body-id",
-                GrpcFailureCode.DEADLINE_EXCEEDED.name()
+                ChatMessageCommandFailureCode.DEADLINE_EXCEEDED.name()
         );
     }
 
@@ -201,14 +201,14 @@ class ChatMessageSendServiceUnitTest {
     void send_shouldRetryHardDelete_whenTemporaryFailureThenSuccess() {
         ChatMessageSendCommand command = command();
         when(chatMessageCommandPort.save(command))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.DEADLINE_EXCEEDED)));
+                .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED)));
         when(chatMessageCommandPort.hardDelete(any()))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.UNAVAILABLE)))
+                .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.UNAVAILABLE)))
                 .thenReturn(CompletableFuture.completedFuture(hardDeleteResult()));
 
         sut.send(command);
 
-        verify(chatMessageAckPort).failure("writer-id", "client-body-id", GrpcFailureCode.DEADLINE_EXCEEDED.name());
+        verify(chatMessageAckPort).failure("writer-id", "client-body-id", ChatMessageCommandFailureCode.DEADLINE_EXCEEDED.name());
         ArgumentCaptor<ChatMessageHardDeleteCommand> captor = ArgumentCaptor.forClass(ChatMessageHardDeleteCommand.class);
         verify(chatMessageCommandPort, timeout(2_000).times(2)).hardDelete(captor.capture());
         assertThat(captor.getAllValues()).extracting(ChatMessageHardDeleteCommand::messageId).containsOnly("body-id");
@@ -221,13 +221,13 @@ class ChatMessageSendServiceUnitTest {
     void send_shouldStopHardDeleteRetry_whenAttemptsExhausted() {
         ChatMessageSendCommand command = command();
         when(chatMessageCommandPort.save(command))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.DEADLINE_EXCEEDED)));
+                .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.DEADLINE_EXCEEDED)));
         when(chatMessageCommandPort.hardDelete(any()))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.UNAVAILABLE)));
+                .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.UNAVAILABLE)));
 
         sut.send(command);
 
-        verify(chatMessageMetricsPort, timeout(3_000)).recordHardDeleteFailure(GrpcFailureCode.UNAVAILABLE);
+        verify(chatMessageMetricsPort, timeout(3_000)).recordHardDeleteFailure(ChatMessageCommandFailureCode.UNAVAILABLE);
         verify(chatMessageCommandPort, times(3)).hardDelete(any());
         verify(chatMessageCommandPort, after(800).times(3)).hardDelete(any());
     }
@@ -256,14 +256,14 @@ class ChatMessageSendServiceUnitTest {
         ChatMessageSendCommand command = command();
 
         when(chatMessageCommandPort.save(command))
-                .thenReturn(failedFuture(grpcException(GrpcFailureCode.CANCELLED)));
+                .thenReturn(failedFuture(commandException(ChatMessageCommandFailureCode.CANCELLED)));
 
         doThrow(new RuntimeException("ack send failed"))
                 .when(chatMessageAckPort).failure(any(), any(), any());
 
         assertThatCode(() -> sut.send(command)).doesNotThrowAnyException();
 
-        verify(chatMessageMetricsPort).recordSaveFailure(GrpcFailureCode.CANCELLED);
+        verify(chatMessageMetricsPort).recordSaveFailure(ChatMessageCommandFailureCode.CANCELLED);
     }
 
     private ChatMessageSendCommand command() {
@@ -286,10 +286,9 @@ class ChatMessageSendServiceUnitTest {
         );
     }
 
-    private GrpcClientException grpcException(GrpcFailureCode code) {
-        return new GrpcClientException(
+    private ChatMessageCommandException commandException(ChatMessageCommandFailureCode code) {
+        return new ChatMessageCommandException(
                 code,
-                code.name(),
                 new RuntimeException(code.name())
         );
     }
