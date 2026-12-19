@@ -18,7 +18,6 @@ import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.script.RedisScript;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
@@ -153,8 +152,8 @@ class RedisRefreshTokenAdapterUnitTest {
     }
 
     @Test
-    @DisplayName("existsByEmailKey는 Redis key가 존재하면 true를 반환한다")
-    void existsByEmailKey_shouldReturnTrue_whenKeyExists() {
+    @DisplayName("existsByToken은 refresh token 역조회 key가 있으면 true를 반환한다")
+    void existsByToken_shouldReturnTrue_whenKeyExists() {
         // given
         String emailKey = RedisKey.REFRESH_TOKEN.keyFor(
                 "my-authorization-server",
@@ -165,7 +164,7 @@ class RedisRefreshTokenAdapterUnitTest {
                 .willReturn(true);
 
         // when
-        boolean result = sut.existsByEmailKey(emailKey);
+        boolean result = sut.existsByToken("my-authorization-server", "refresh-token");
 
         // then
         assertThat(result).isTrue();

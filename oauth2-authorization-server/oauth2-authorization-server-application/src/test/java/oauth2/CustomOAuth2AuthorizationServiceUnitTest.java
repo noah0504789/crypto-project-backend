@@ -5,7 +5,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import org.example.common.enums.RedisKey;
 import org.example.oauth2.authorizationserver.authorization.application.OAuth2RegisteredClientProperties;
 import org.example.oauth2.authorizationserver.authorization.application.CustomOAuth2AuthorizationService;
 import org.example.oauth2.authorizationserver.token.application.port.out.AccessTokenPort;
@@ -120,15 +119,13 @@ class CustomOAuth2AuthorizationServiceUnitTest {
     @DisplayName("findByToken은 access token claims가 존재하면 OAuth2Authorization을 재구성한다")
     void findByToken_shouldReturnAuthorization_whenAccessTokenExists() {
         // given
-        String claimKey = RedisKey.ACCESS_CLAIMS.keyFor(ACCESS_TOKEN);
-
         Map<String, String> claims = new LinkedHashMap<>();
         claims.put("sub", EMAIL);
         claims.put("email", EMAIL);
         claims.put("iat", String.valueOf(ISSUED_AT.getEpochSecond()));
         claims.put("exp", String.valueOf(EXPIRES_AT.getEpochSecond()));
 
-        given(redisAccessTokenAdapter.existsByClaimKey(claimKey))
+        given(redisAccessTokenAdapter.existsByToken(ACCESS_TOKEN))
                 .willReturn(true);
 
         given(redisAccessTokenAdapter.findClaims(ACCESS_TOKEN))
@@ -170,9 +167,7 @@ class CustomOAuth2AuthorizationServiceUnitTest {
     @DisplayName("findByToken은 access token claims가 없으면 null을 반환한다")
     void findByToken_shouldReturnNull_whenAccessClaimKeyDoesNotExist() {
         // given
-        String claimKey = RedisKey.ACCESS_CLAIMS.keyFor(ACCESS_TOKEN);
-
-        given(redisAccessTokenAdapter.existsByClaimKey(claimKey))
+        given(redisAccessTokenAdapter.existsByToken(ACCESS_TOKEN))
                 .willReturn(false);
 
         // when
@@ -191,9 +186,7 @@ class CustomOAuth2AuthorizationServiceUnitTest {
     @DisplayName("findByToken은 access token claims가 비어 있으면 null을 반환한다")
     void findByToken_shouldReturnNull_whenAccessClaimsAreEmpty() {
         // given
-        String claimKey = RedisKey.ACCESS_CLAIMS.keyFor(ACCESS_TOKEN);
-
-        given(redisAccessTokenAdapter.existsByClaimKey(claimKey))
+        given(redisAccessTokenAdapter.existsByToken(ACCESS_TOKEN))
                 .willReturn(true);
 
         given(redisAccessTokenAdapter.findClaims(ACCESS_TOKEN))
@@ -211,14 +204,12 @@ class CustomOAuth2AuthorizationServiceUnitTest {
     @DisplayName("findByToken은 access token이 있어도 RegisteredClient가 없으면 null을 반환한다")
     void findByToken_shouldReturnNull_whenRegisteredClientDoesNotExistForAccessToken() {
         // given
-        String claimKey = RedisKey.ACCESS_CLAIMS.keyFor(ACCESS_TOKEN);
-
         Map<String, String> claims = new LinkedHashMap<>();
         claims.put("email", EMAIL);
         claims.put("iat", String.valueOf(ISSUED_AT.getEpochSecond()));
         claims.put("exp", String.valueOf(EXPIRES_AT.getEpochSecond()));
 
-        given(redisAccessTokenAdapter.existsByClaimKey(claimKey))
+        given(redisAccessTokenAdapter.existsByToken(ACCESS_TOKEN))
                 .willReturn(true);
 
         given(redisAccessTokenAdapter.findClaims(ACCESS_TOKEN))
@@ -239,10 +230,7 @@ class CustomOAuth2AuthorizationServiceUnitTest {
     @DisplayName("findByToken은 refresh token이 존재하면 OAuth2Authorization을 재구성한다")
     void findByToken_shouldReturnAuthorization_whenRefreshTokenExists() {
         // given
-        String refreshEmailKey =
-                RedisKey.REFRESH_TOKEN.keyFor(REGISTRATION_ID, REFRESH_TOKEN);
-
-        given(redisRefreshTokenAdapter.existsByEmailKey(refreshEmailKey))
+        given(redisRefreshTokenAdapter.existsByToken(REGISTRATION_ID, REFRESH_TOKEN))
                 .willReturn(true);
 
         given(redisRefreshTokenAdapter.findEmail(REGISTRATION_ID, REFRESH_TOKEN))
@@ -272,10 +260,7 @@ class CustomOAuth2AuthorizationServiceUnitTest {
     @DisplayName("findByToken은 refresh token 역조회 key가 없으면 null을 반환한다")
     void findByToken_shouldReturnNull_whenRefreshEmailKeyDoesNotExist() {
         // given
-        String refreshEmailKey =
-                RedisKey.REFRESH_TOKEN.keyFor(REGISTRATION_ID, REFRESH_TOKEN);
-
-        given(redisRefreshTokenAdapter.existsByEmailKey(refreshEmailKey))
+        given(redisRefreshTokenAdapter.existsByToken(REGISTRATION_ID, REFRESH_TOKEN))
                 .willReturn(false);
 
         // when
@@ -294,10 +279,7 @@ class CustomOAuth2AuthorizationServiceUnitTest {
     @DisplayName("findByToken은 refresh token으로 email을 찾지 못하면 null을 반환한다")
     void findByToken_shouldReturnNull_whenRefreshEmailIsNull() {
         // given
-        String refreshEmailKey =
-                RedisKey.REFRESH_TOKEN.keyFor(REGISTRATION_ID, REFRESH_TOKEN);
-
-        given(redisRefreshTokenAdapter.existsByEmailKey(refreshEmailKey))
+        given(redisRefreshTokenAdapter.existsByToken(REGISTRATION_ID, REFRESH_TOKEN))
                 .willReturn(true);
 
         given(redisRefreshTokenAdapter.findEmail(REGISTRATION_ID, REFRESH_TOKEN))
@@ -315,10 +297,7 @@ class CustomOAuth2AuthorizationServiceUnitTest {
     @DisplayName("findByToken은 refresh token이 있어도 RegisteredClient가 없으면 null을 반환한다")
     void findByToken_shouldReturnNull_whenRegisteredClientDoesNotExistForRefreshToken() {
         // given
-        String refreshEmailKey =
-                RedisKey.REFRESH_TOKEN.keyFor(REGISTRATION_ID, REFRESH_TOKEN);
-
-        given(redisRefreshTokenAdapter.existsByEmailKey(refreshEmailKey))
+        given(redisRefreshTokenAdapter.existsByToken(REGISTRATION_ID, REFRESH_TOKEN))
                 .willReturn(true);
 
         given(redisRefreshTokenAdapter.findEmail(REGISTRATION_ID, REFRESH_TOKEN))

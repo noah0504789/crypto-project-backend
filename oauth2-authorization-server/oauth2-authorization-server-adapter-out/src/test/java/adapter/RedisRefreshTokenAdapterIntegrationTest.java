@@ -123,8 +123,8 @@ class RedisRefreshTokenAdapterIntegrationTest {
     }
 
     @Test
-    @DisplayName("existsByEmailKey는 refresh token 역조회 key가 존재하면 true를 반환한다")
-    void existsByEmailKey_shouldReturnTrue_whenRefreshEmailKeyExists() {
+    @DisplayName("existsByToken은 저장된 refresh token이면 true를 반환한다")
+    void existsByToken_shouldReturnTrue_whenRefreshTokenStored() {
         // given
         String clientRegistrationId = "my-authorization-server";
         String email = "user@test.com";
@@ -132,11 +132,8 @@ class RedisRefreshTokenAdapterIntegrationTest {
 
         sut.cache(refreshToken, clientRegistrationId, email);
 
-        String refreshEmailKey =
-                RedisKey.REFRESH_TOKEN.keyFor(clientRegistrationId, refreshToken);
-
         // when
-        boolean result = sut.existsByEmailKey(refreshEmailKey);
+        boolean result = sut.existsByToken(clientRegistrationId, refreshToken);
 
         // then
         assertThat(result).isTrue();

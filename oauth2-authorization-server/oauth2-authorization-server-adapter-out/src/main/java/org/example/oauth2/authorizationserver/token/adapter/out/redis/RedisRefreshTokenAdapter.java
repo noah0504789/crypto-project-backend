@@ -61,7 +61,7 @@ public class RedisRefreshTokenAdapter implements RefreshTokenPort {
         return stringRedisTemplate.opsForValue().get(key);
     }
 
-    public boolean existsByEmailKey(String emailKey) {
-        return stringRedisTemplate.hasKey(emailKey);
+    public boolean existsByToken(String clientRegistrationId, String refreshToken) {
+        return stringRedisTemplate.hasKey(RedisKey.REFRESH_TOKEN.keyFor(clientRegistrationId, refreshToken));
     }
 }
