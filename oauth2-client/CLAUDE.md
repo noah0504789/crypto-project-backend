@@ -34,8 +34,8 @@
 | [`...adapter-in/.../config/SecurityFilterChainConfig.java`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/config/SecurityFilterChainConfig.java) | oauth2Login/logout/stateless 구성 |
 | [`...adapter-in/.../config/OAuth2Config.java`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/config/OAuth2Config.java) | authorization resolver, token-exchange/refresh 응답 클라이언트 |
 | [`...adapter-in/.../web/AuthController.java`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/web/AuthController.java) | `POST /auth/refresh` |
-| [`...application/.../oidc/CustomOidcUserService.java`](oauth2-client-application/src/main/java/org/example/oauth2/client/oidc/CustomOidcUserService.java) | OIDC 로드 + user find-or-create |
-| [`...application/.../oidc/profile/extractor/`](oauth2-client-application/src/main/java/org/example/oauth2/client/oidc/profile/extractor/) | provider별 프로필 추출(google/kakao) |
+| [`...adapter-in/.../oidc/CustomOidcUserService.java`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/oidc/CustomOidcUserService.java) | OIDC 로드 + `UserSignInUseCase`(find-or-create) 호출 |
+| [`...adapter-in/.../oidc/profile/extractor/`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/oidc/profile/extractor/) | provider별 프로필 추출(google/kakao) |
 | [`...application/.../handler/CustomOAuth2LoginSuccessHandler.java`](oauth2-client-application/src/main/java/org/example/oauth2/client/handler/CustomOAuth2LoginSuccessHandler.java) | token-exchange + 쿠키 + SPA redirect |
 | [`...application/.../handler/CustomLogoutSuccessHandler.java`](oauth2-client-application/src/main/java/org/example/oauth2/client/handler/CustomLogoutSuccessHandler.java) | 블랙리스트 + 쿠키 삭제 + AuthorizedClient 삭제 |
 | [`...application/.../authorizedclient/CustomOAuth2AuthorizedClientService.java`](oauth2-client-application/src/main/java/org/example/oauth2/client/authorizedclient/CustomOAuth2AuthorizedClientService.java) | AuthorizedClient를 AS Redis(gRPC)에 저장/삭제 |

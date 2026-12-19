@@ -44,7 +44,7 @@
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
 | `websocket-gateway-application` | application | UseCase/Service, Port(in/out), Command/Result, `LocalSessionCache` | `common-grpc-client`, `notification-contract` |
-| `websocket-gateway-adapter-in` | adapter-in | STOMP(`StompController`, `StompConfig`, 세션 이벤트), Kafka 바인더, 이벤트→커맨드 매퍼 | `websocket-gateway-application`, `chat-contract`, `notification-contract`, starter-websocket, stream-kafka |
+| `websocket-gateway-adapter-in` | adapter-in | STOMP(`StompController`, `StompConfig`, 세션 이벤트), Kafka 바인더(이벤트→커맨드 변환 포함) | `websocket-gateway-application`, `chat-contract`, `notification-contract`, starter-websocket, stream-kafka |
 | `websocket-gateway-adapter-out` | adapter-out | gRPC(chat), STOMP push 어댑터, Redis 세션, id 생성, metrics | `common-core/id/grpc/redis`, `chat-client`, grpc-netty/client-starter |
 | `websocket-gateway-bootstrap` | 실행 | `Main`, `application.yml`, OTEL agent | 위 3개 + actuator/config/eureka/bus/prometheus |
 
@@ -148,7 +148,7 @@ Kafka `event_id`는 로그와 추적에 사용한다. STOMP 전송은 DB 트랜�
 
 ```text
 Kafka 이벤트
-  → ChatMessageBroadcastEventMapper
+  → KafkaWebsocketGatewayBinder.toCommand
   → LocalSessionCache.hasLocalSubscriber(roomId)
   → 방별 100ms 배칭
   → brokerChannel
@@ -295,6 +295,8 @@ destination 상수는 `common-core/StompDestination`에서 관리한다.
 | outbound | `/user/queue/chat/badge` | `StompMyChatRoomBadgePayload`: `roomId`, `lastMsgContent`, `lastMsgCreatedAt` |
 | outbound | `/user/queue/notification` | `StompWebNotificationPayload`: `notificationId`, `type`, `title`, `body`, `createdAtMs`, `link`, `messageParts`, `data` |
 
+알림 payload의 `messageParts`(`WebNotificationMessagePart`)와 `data`(`PriceAlertPayload`)는 `notification-contract` 타입을 그대로 쓴다. 프런트가 같은 형식을 읽도록 의도된 공유 타입이라 게이트웨이 타입으로 바꾸지 않는다. 알림 서비스가 이 타입을 바꾸면 STOMP 응답과 프런트 `src/types/notification.ts`를 함께 확인한다. 형식은 `WebNotificationStompWireCompatibilityUnitTest`가 고정한다.
+
 실패 ACK(`success=false`)의 `errorCode`는 문자열이다.
 
 | 발생 경로 | 코드 | 의미 |
@@ -356,7 +358,7 @@ ACK와 뱃지는 `brokerChannel`을 거치지 않는다. `DirectStompChatMessage
 | 영역 | 테스트 | 검증 범위·비고 |
 |---|---|---|
 | application | `ChatMessageSendServiceUnitTest`, `LocalSessionCacheUnitTest` | 메시지 송신, 세션·ACK·뱃지 구독 ID, unsubscribe·세션 제거 시 동반 삭제 |
-| adapter-in | `StompControllerUnitTest`, `StompChatMessageExceptionHandlerUnitTest`, `ExecutorConfigUnitTest`, `ExecutorConfigRejectionKindUnitTest`, `RedisChatMessageRateLimiter*Test` | STOMP 입력·실패 ACK의 `clientMessageId`, executor 설정·거절 태스크 목적지 분류, rate limit |
+| adapter-in | `StompControllerUnitTest`, `StompChatMessageExceptionHandlerUnitTest`, `ExecutorConfigUnitTest`, `ExecutorConfigRejectionKindUnitTest`, `RedisChatMessageRateLimiter*Test`, `KafkaWebsocketGatewayBinderUnitTest`, `WebNotificationStompWireCompatibilityUnitTest` | STOMP 입력·실패 ACK의 `clientMessageId`, executor 설정·거절 태스크 목적지 분류, rate limit, Kafka 이벤트 → command 변환, 알림 Kafka 이벤트 → STOMP JSON 형식 고정 |
 | adapter-out | `BatchingChatMessageBroadcastAdapterUnitTest`, `CoalescingMyChatRoomBadgeAdapterUnitTest`, `DirectStompMyChatRoomBadgeAdapterUnitTest`, `DirectStompChatMessageAckAdapterUnitTest`, `GrpcChatMessageCommandAdapterUnitTest`, `RedisSessionLocationAdapterUnitTest` | 브로드캐스트 순서·상한, 뱃지 conflation·flush, 직접 전송 헤더·세션·구독 부재·다중 세션, gRPC·Redis 세션 위치 |
 | bootstrap | `BootSmokeTest` | 실제 `git-config-repo` 설정을 import. 설정 키 누락은 부팅 실패로 검출 |
 | 부하 | [`chat/load-test-results/.../README.md`](../../chat/load-test-results/chatmessage/websocket-gateway/README.md) | 동일 조건 3회 부하에서 유실 0·ACK 실패 0 및 병목 검증. 16GB 공유 호스트의 p90은 목표치·확정 용량으로 해석하지 않음 |

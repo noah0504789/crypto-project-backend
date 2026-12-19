@@ -1,18 +1,19 @@
-package org.example.oauth2.client.user.application.service;
+package org.example.oauth2.client.adapter.in.oidc;
 
 import org.example.common.enums.RoleKey;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.stereotype.Component;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
-@Component
-public class UserRoleAuthorityMapper {
+public final class UserRoleAuthorityMapper {
 
-    public Collection<? extends GrantedAuthority> toAuthorities(List<String> roles) {
+    private UserRoleAuthorityMapper() {
+    }
+
+    public static Collection<? extends GrantedAuthority> toAuthorities(List<String> roles) {
         if (roles == null || roles.isEmpty()) {
             return List.of(new SimpleGrantedAuthority(RoleKey.DEFAULT_USER.value()));
         }
@@ -21,7 +22,7 @@ public class UserRoleAuthorityMapper {
                 .filter(Objects::nonNull)
                 .map(String::trim)
                 .filter(role -> !role.isBlank())
-                .map(this::normalizeRole)
+                .map(UserRoleAuthorityMapper::normalizeRole)
                 .distinct()
                 .map(SimpleGrantedAuthority::new)
                 .toList();
@@ -33,7 +34,7 @@ public class UserRoleAuthorityMapper {
         return authorities;
     }
 
-    private String normalizeRole(String role) {
+    private static String normalizeRole(String role) {
         return role.startsWith(RoleKey.PREFIX.value()) ? role : RoleKey.PREFIX.value() + role;
     }
 }

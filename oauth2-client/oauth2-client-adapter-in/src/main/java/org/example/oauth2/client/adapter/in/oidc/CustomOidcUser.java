@@ -1,4 +1,4 @@
-package org.example.oauth2.client.oidc;
+package org.example.oauth2.client.adapter.in.oidc;
 
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;

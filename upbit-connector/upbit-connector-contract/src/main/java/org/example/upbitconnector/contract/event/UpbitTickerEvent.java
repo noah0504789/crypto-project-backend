@@ -3,8 +3,8 @@ package org.example.upbitconnector.contract.event;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
- * Upbit WebSocket ticker 메시지. 필드 이름은 Upbit 응답 그대로이며, 소비자(market-detection Kafka Streams)와 공유하는 계약이라
- * JSON 프로퍼티 이름을 바꾸지 않는다.
+ * {@code upbit-ticker-event} 계약. JSON 이름은 처음 Upbit 응답에서 가져왔지만 Upbit 응답과는 별개다. Upbit 응답은 adapter-out의
+ * {@code UpbitTickerMessage}가 받아 변환한다. 소비자(market-detection Kafka Streams)와 공유하므로 JSON 프로퍼티 이름을 바꾸지 않는다.
  */
 public record UpbitTickerEvent(
         @JsonProperty("type") String type,

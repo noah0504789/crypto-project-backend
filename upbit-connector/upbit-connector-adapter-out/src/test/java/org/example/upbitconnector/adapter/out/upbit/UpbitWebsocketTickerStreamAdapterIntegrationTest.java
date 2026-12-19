@@ -17,6 +17,7 @@ import org.example.grpc.market.GrpcGetEnabledMarketsResponse;
 import org.example.grpc.market.GrpcMarket;
 import org.example.market.client.MarketClient;
 import org.example.upbitconnector.application.properties.UpbitProperties;
+import org.example.upbitconnector.contract.event.UpbitTickerEvent;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -83,6 +84,56 @@ class UpbitWebsocketTickerStreamAdapterIntegrationTest {
                 """);
 
         assertThat(actualRequest).isEqualTo(expectedRequest);
+    }
+
+    @Test
+    @DisplayName("Upbit ticker 응답의 모든 필드를 upbit-ticker-event 계약으로 옮기고 모르는 필드는 무시한다")
+    void convertsEveryTickerFieldToEvent() {
+        String fullTickerJson = """
+                {"type": "ticker", "code": "code-v", "opening_price": 3.5, "high_price": 4.5, "low_price": 5.5, "trade_price": 6.5, "prev_closing_price": 7.5, "change": "change-v", "change_price": 9.5, "signed_change_price": 10.5, "change_rate": 11.5, "signed_change_rate": 12.5, "trade_volume": 13.5, "acc_trade_volume": 14.5, "acc_trade_volume_24h": 15.5, "acc_trade_price": 16.5, "acc_trade_price_24h": 17.5, "trade_date": "trade_date-v", "trade_time": "trade_time-v", "trade_timestamp": 1020, "ask_bid": "ask_bid-v", "acc_ask_volume": 22.5, "acc_bid_volume": 23.5, "highest_52_week_price": 24.5, "highest_52_week_date": "highest_52_week_date-v", "lowest_52_week_price": 26.5, "lowest_52_week_date": "lowest_52_week_date-v", "trade_status": "trade_status-v", "market_state": "market_state-v", "market_state_for_ios": "market_state_for_ios-v", "is_trading_suspended": true, "delisting_date": "delisting_date-v", "market_warning": "market_warning-v", "timestamp": 1034, "stream_type": "stream_type-v", "unknown_future_field": "ignored"}
+                """;
+        given(marketClient.getEnabledMarkets()).willReturn(markets("KRW-BTC"));
+        startServer((attempt, inbound, outbound) -> outbound.sendString(Mono.just(fullTickerJson)).then().then(Mono.never()));
+
+        StepVerifier.create(adapter().ticker().take(1))
+                .assertNext(event -> assertThat(event).isEqualTo(new UpbitTickerEvent(
+                        "ticker",
+                        "code-v",
+                        3.5,
+                        4.5,
+                        5.5,
+                        6.5,
+                        7.5,
+                        "change-v",
+                        9.5,
+                        10.5,
+                        11.5,
+                        12.5,
+                        13.5,
+                        14.5,
+                        15.5,
+                        16.5,
+                        17.5,
+                        "trade_date-v",
+                        "trade_time-v",
+                        1020L,
+                        "ask_bid-v",
+                        22.5,
+                        23.5,
+                        24.5,
+                        "highest_52_week_date-v",
+                        26.5,
+                        "lowest_52_week_date-v",
+                        "trade_status-v",
+                        "market_state-v",
+                        "market_state_for_ios-v",
+                        true,
+                        "delisting_date-v",
+                        "market_warning-v",
+                        1034L,
+                        "stream_type-v")))
+                .expectComplete()
+                .verify(Duration.ofSeconds(5));
     }
 
     @Test
