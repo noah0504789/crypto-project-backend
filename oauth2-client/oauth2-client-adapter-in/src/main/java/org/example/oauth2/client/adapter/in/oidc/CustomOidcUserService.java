@@ -23,7 +23,6 @@ public class CustomOidcUserService implements OAuth2UserService<OidcUserRequest,
     private final OidcUserService delegate;
     private final OidcProviderProfileResolver profileResolver;
     private final UserSignInUseCase userSignInUseCase;
-    private final UserRoleAuthorityMapper userRoleAuthorityMapper;
 
     @Override
     public OidcUser loadUser(OidcUserRequest userRequest) throws OAuth2AuthenticationException {
@@ -35,7 +34,7 @@ public class CustomOidcUserService implements OAuth2UserService<OidcUserRequest,
         UserSignInCommand command = profileResolver.resolve(clientRegistrationId, userRequest.getIdToken(), oidcUser);
         UserAccountResult user = userSignInUseCase.findOrSignUp(command);
 
-        Collection<? extends GrantedAuthority> authorities = userRoleAuthorityMapper.toAuthorities(user.roles());
+        Collection<? extends GrantedAuthority> authorities = UserRoleAuthorityMapper.toAuthorities(user.roles());
 
         return new CustomOidcUser(
                 oidcUser,

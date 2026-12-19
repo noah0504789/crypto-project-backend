@@ -8,7 +8,6 @@ import java.util.Map;
 
 import org.example.oauth2.client.adapter.in.oidc.CustomOidcUser;
 import org.example.oauth2.client.adapter.in.oidc.CustomOidcUserService;
-import org.example.oauth2.client.adapter.in.oidc.UserRoleAuthorityMapper;
 import org.example.oauth2.client.adapter.in.oidc.profile.OidcProviderProfileResolver;
 import org.example.oauth2.client.user.application.service.command.UserSignInCommand;
 import org.example.oauth2.client.user.application.service.result.UserAccountResult;
@@ -53,8 +52,6 @@ class CustomOidcUserServiceUnitTest {
     @Mock
     private UserSignInUseCase userSignInUseCase;
 
-    private final UserRoleAuthorityMapper userRoleAuthorityMapper = new UserRoleAuthorityMapper();
-
     private CustomOidcUserService sut;
 
     @BeforeEach
@@ -62,8 +59,7 @@ class CustomOidcUserServiceUnitTest {
         sut = new CustomOidcUserService(
                 delegate,
                 profileResolver,
-                userSignInUseCase,
-                userRoleAuthorityMapper
+                userSignInUseCase
         );
     }
 
