@@ -68,7 +68,7 @@ class JpaDlqRelayUnitTest {
     }
 
     @Test
-    @DisplayName("PENDING 상태 DLQ 를 한 건씩 조회하고, 없으면 발행하지 않는다")
+    @DisplayName("PENDING 상태 DLQ 를 batchSize 만큼 한 번에 조회하고, 없으면 발행하지 않는다")
     void publishPending_findsPendingDlqsByBatchSize() {
         // given
         givenDlqs();
@@ -86,7 +86,7 @@ class JpaDlqRelayUnitTest {
         );
 
         assertThat(pageableCaptor.getValue())
-                .isEqualTo(PageRequest.of(0, 1));
+                .isEqualTo(PageRequest.of(0, 10));
 
         verifyNoInteractions(eventPublisher);
     }
@@ -158,7 +158,24 @@ class JpaDlqRelayUnitTest {
                 .isEqualTo(DlqStatus.PUBLISHED);
     }
 
-    // 발행 결과가 다음 선점에 보이도록 행 목록을 상태 그대로 돌려주는 가짜 저장소.
+    @Test
+    @DisplayName("한 번 조회한 DLQ를 조회 순서대로 한 건씩 ACK를 받고 보낸다")
+    void publishDlq_readsOnceAndSendsInOrder() {
+        JpaDlq first = createDlq("dlq-1");
+        JpaDlq second = createDlq("dlq-2");
+        givenDlqs(first, second);
+        when(eventPublisher.publish(second.toMessage())).thenAnswer(invocation -> {
+            assertThat(first.getStatus()).isEqualTo(DlqStatus.PUBLISHED);
+            return CompletableFuture.completedFuture(null);
+        });
+
+        relay.publishDlq(10);
+
+        assertThat(second.getStatus()).isEqualTo(DlqStatus.PUBLISHED);
+        verify(jpaDlqRepository, times(1)).findByStatusOrderByCreatedAtAsc(any(), any());
+    }
+
+    // 발행 결과가 다음 조회에 보이도록 행 목록을 상태 그대로 돌려주는 가짜 저장소.
     private void givenDlqs(JpaDlq... rows) {
         table = List.of(rows);
         lenient().when(jpaDlqRepository.findByStatusOrderByCreatedAtAsc(eq(DlqStatus.PENDING), any(Pageable.class)))

@@ -20,8 +20,7 @@ public record MongoDlq(
         Instant createdAt,
         Instant availableAt,
         String dispatch,
-        DlqStatus status,
-        String owner
+        DlqStatus status
 ) {
 
     public static final String DISPATCH = "DLQ";
@@ -40,8 +39,7 @@ public record MongoDlq(
                 now,
                 now,
                 DISPATCH,
-                DlqStatus.PENDING,
-                null
+                DlqStatus.PENDING
         );
     }
 

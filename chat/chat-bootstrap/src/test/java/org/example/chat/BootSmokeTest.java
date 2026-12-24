@@ -1,6 +1,6 @@
 package org.example.chat;
 
-import org.example.common.dlq.application.port.out.DlqLease;
+import org.example.common.dlq.application.port.out.DlqMessage;
 import com.mongodb.client.MongoCollection;
 import org.bson.Document;
 import org.bson.types.ObjectId;
@@ -100,8 +100,8 @@ class BootSmokeTest {
     }
 
     @Test
-    @DisplayName("DLQ 선점이 만료되면 새 소유자만 기록하고 먼저 완료된 소비 결과를 보존한다")
-    void guardsDlqLeaseAndConsumerCompletion() throws Exception {
+    @DisplayName("결과를 기록하지 못한 DLQ는 다시 나오고 먼저 완료된 소비 결과를 보존한다")
+    void reclaimsUnfinishedDlqAndKeepsConsumerCompletion() throws Exception {
         createRoom();
         commands.save(command());
         Document persist = mongo.getCollection("outbox").find(com.mongodb.client.model.Filters.and(
@@ -110,15 +110,14 @@ class BootSmokeTest {
         dlqAdapter.publish(ChatMessageDlqEventList.of(new ChatMessagePersistDlqEvent(event.payload(),"retry")));
         MongoDlqRelayAdapter dlq = new MongoDlqRelayAdapter(mongo.getCollection("outbox"));
         Instant now = Instant.now().plusSeconds(1);
-        DlqLease lease = dlq.claim(now, now.plusSeconds(1));
-        assertThat(lease.message().partitionKey()).isEqualTo(event.payload().id());
-        assertThat(dlq.claim(now, now.plusSeconds(1))).isNull();
-        DlqLease next = dlq.claim(now.plusSeconds(2),now.plusSeconds(3));
-        assertThat(dlq.finish(lease, true)).isFalse();
-        dlqRecord.complete(next.message().id());
-        assertThat(dlq.finish(next, true)).isFalse();
-        dlqRecord.fail(next.message().id(),"late");
-        assertThat(mongo.getCollection("outbox").find(eq("_id",next.message().id())).first().getString("status")).isEqualTo("COMPLETED");
+        DlqMessage message = dlq.findReady(10, now).get(0);
+        assertThat(message.partitionKey()).isEqualTo(event.payload().id());
+        assertThat(dlq.findReady(10, now)).containsExactly(message);
+        dlqRecord.complete(message.id());
+        assertThat(dlq.finish(message, true)).isFalse();
+        assertThat(dlq.findReady(10, now)).isEmpty();
+        dlqRecord.fail(message.id(),"late");
+        assertThat(mongo.getCollection("outbox").find(eq("_id",message.id())).first().getString("status")).isEqualTo("COMPLETED");
     }
 
     @Test

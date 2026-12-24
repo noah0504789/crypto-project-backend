@@ -47,8 +47,8 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 | `FailedOutboxRequeueScheduler.poll` | Outbox `FAILED` | 10000ms | 100 | — | — | `FailedOutboxPollerState.isEnabled()` |
 
 - **dispatchType 분리**: 실시간성이 중요한 `BROADCAST`(chat/notification push 등)는 300ms로 빠르게, 일반 `GENERAL`은 5s로 폴링한다. `OutboxRelayService.publishPending(dispatchType)`가 `createdAt, id` 오름차순으로 PENDING 배치를 조회한다.
-- **Outbox 발행 결과**(`OutboxRelayService.publishPending` → `OutboxRelayStorePort`): 브로커 ACK를 받은 행은 `markPublished()`로 전이한다. 실패한 행은 `retryCnt`를 늘리고 한도에 도달하면 `markFailed()`로 전이한다. 같은 토픽·파티션 키의 다음 행은 앞 행이 ACK를 받은 후 전송한다. 앞 행이 실패하거나 재시도 대기 중이면 해당 키의 뒤 행은 다음 폴링으로 넘긴다. MySQL(`JpaOutboxRelayAdapter`)은 건마다 Repository 호출 하나로 상태를 저장하고, 재시도 대기는 마지막 실패 시각(`updatedAt`)으로 판단한다. MongoDB 는 선점(owner·availableAt)으로 판단한다. 즉시 실패해도 첫 실패부터 재시도 소진까지 최소 10분이 걸린다.
-- **DLQ 발행 결과**(`OutboxRelayService.publishDlq` → `DlqRelayStorePort`): 한 건씩 선점해 브로커 ACK 를 기다린 뒤 성공 → `markPublished()`, 실패 → `markPublishFailed()`(재시도 카운트 개념 없음). 저장소마다 최대 batchSize 건.
+- **Outbox 발행 결과**(`OutboxRelayService.publishPending` → `OutboxRelayStorePort`): 브로커 ACK를 받은 행은 `markPublished()`로 전이한다. 실패한 행은 `retryCnt`를 늘리고 한도에 도달하면 `markFailed()`로 전이한다. 같은 토픽·파티션 키의 다음 행은 앞 행이 ACK를 받은 후 전송한다. 앞 행이 실패하거나 재시도 대기 중이면 해당 키의 뒤 행은 다음 폴링으로 넘긴다. 발행할 행은 차례마다 `findReady`로 한 번에 조회하고, 그 뒤에 들어온 행은 다음 차례에 보낸다. 발행은 키마다 Reactor 파이프라인(전송 → ACK → 완료 표시를 `concatMap`으로 차례대로)이고 동시 키 수와 한 차례 전송 건수는 batchSize가 상한이다. 저장소 접근은 Kafka 콜백 스레드가 아니라 `dispatchType`별 전용 단일 스레드(`outbox-relay-general`·`outbox-relay-broadcast`, 종료 시 정리)에서만 하고, 스케줄 메서드는 모든 ACK를 처리한 뒤 반환해 다음 `fixedDelay` 차례와 겹치지 않는다. 저장소 오류는 실패 기록으로 삼키지 않고 그 저장소의 차례를 끝낸다. MySQL(`JpaOutboxRelayAdapter`)은 건마다 트랜잭션 하나로 상태를 저장하고(조회 1·갱신 1), 재시도 대기는 마지막 실패 시각(`updatedAt`)으로 판단한다. MongoDB 는 실패 때 기록한 다음 시도 시각(`availableAt`)으로 판단한다. 즉시 실패해도 첫 실패부터 재시도 소진까지 최소 10분이 걸린다.
+- **DLQ 발행 결과**(`OutboxRelayService.publishDlq` → `DlqRelayStorePort`): 저장소마다 최대 batchSize 건을 한 번에 조회하고, 오래된 순으로 한 건씩 보내 브로커 ACK 를 기다린 뒤 성공 → `markPublished()`, 실패 → `markPublishFailed()`(재시도 카운트 개념 없음).
 
 ## 5. 발행 · 복구 제어
 
@@ -153,16 +153,16 @@ DB `event`(`mysql.event.*`), persistence unit `event`, 단일 write 데이터소
 
 ## MongoDB 릴레이
 
-- `MongoOutbox`는 이벤트 본문·발행 상태·선점 정보를, `MongoOutboxSequence`는 목적지와 파티션 키별 순번을 표현한다. MongoDB 드라이버의 record 코덱을 사용해 서비스별 Spring 필드명 변환을 피한다. 기존 BSON과 호환되도록 `stream`과 순번 문서의 `_id`는 destination, key 순서를 유지한다.
+- `MongoOutbox`는 이벤트 본문·발행 상태·재시도 시각을, `MongoOutboxSequence`는 목적지와 파티션 키별 순번을 표현한다. MongoDB 드라이버의 record 코덱을 사용해 서비스별 Spring 필드명 변환을 피한다. 기존 BSON과 호환되도록 `stream`과 순번 문서의 `_id`는 destination, key 순서를 유지한다.
 - 폴러 전용 계정은 `admin`에서 인증한다. 인프라 저장소의 `infra/mongo/apply-outbox-access.sh`로 역할을 적용하고, 계정은 Vault 키(`mongo.outbox-poller.username`·`password`)로 넣는다.
 
 - 기존 MySQL 경로와 병행한다. MongoDB replica set에서 chat이 `outbox_sequence` 증가와 `outbox` 세 건 삽입을 함께 커밋한다. 메시지 본문과 집계는 Kafka 소비 단계에서 반영한다. 생산자에 인덱스 생성 권한을 주거나 배포 전에 `MongoOutboxAdapter.ensureIndexes`의 두 인덱스와 DLQ 인덱스(`dispatch, status, availableAt, _id`)를 만든다.
 - 폴러는 `mysql`처럼 공용 `infrastructure/mongo.yml` 연결 템플릿을 쓴다(config name `mongo`). `outbox-poller.yml`의 최상위 `mongo.user`·`pass`(Vault 키)·`db`(admin)·`authSource`로 연결 하나를 만들고, `mongo.databases`의 각 DB(chat, notification)를 그 연결로 읽는다. DB 이름이 빈 저장소는 폴링하지 않는다. 전용 계정에는 각 DB의 outbox 조회·수정만 허용한다. 생산 서비스용 Mongo 빈(`MongoOutboxAdapter`·`MongoDlqAdapter`)은 기록·인덱스 생성 권한이 없으므로 폴러에서 띄우지 않는다. Mongo 자동 설정은 켜 두어 헬스체크가 연결을 본다.
 - MySQL 과 MongoDB 는 스레드가 나뉜다. MongoDB 저장소끼리는 한 작업 안에서 차례로 처리하되 저장소마다 오류를 따로 잡아, 한 저장소가 실패해도 다른 저장소는 처리한다. 한 저장소가 느리면 다른 저장소는 그만큼 기다린다(배치 하나가 상한). MongoDB 일시 장애는 다음 주기에 재시도한다. 폴러 자체가 기동하려면 여전히 MySQL이 필요하다. 브로커와 프로세스 자원은 공유한다.
-- 목적지와 파티션 키별로 가장 이른 미완료 건만 선점한다. 5분 내 ACK를 기록하지 못하면 다시 선점할 수 있다. 이전 소유자의 상태 갱신은 거부한다. 늦은 전송 자체와 ACK 직후 종료에 따른 중복은 차단할 수 없다. 서로 다른 토픽 사이의 도착 순서도 보장하지 않는다.
+- 목적지와 파티션 키별로 가장 이른 미완료 건부터 이어서 가져오되, 한 키가 배치를 다 차지하지 않게 키마다 앞 건부터 고르게 담는다. MySQL 과 같이 선점 표시를 남기지 않으며, 폴러는 한 대만 돌린다([ADR-002](../decisions/ADR-002-outbox-for-kafka-delivery.md)). ACK를 기록하기 전에 폴러가 종료되면 다음 폴러가 바로 다시 보낸다. 완료·실패 기록은 `PENDING`인 행에만 하고, 이미 바뀐 행이면 `lost_lease` 지표로 센다(지표 이름은 유지). 이전 버전이 문서에 남긴 `owner` 필드는 읽지 않는다. 늦은 전송 자체와 ACK 직후 종료에 따른 중복은 차단할 수 없다. 서로 다른 토픽 사이의 도착 순서도 보장하지 않는다.
 - `outbox_relay_poll_errors_total`과 `outbox_relay_delivery_total`을 store(`mysql`·`chat`·`notification`)별로 확인한다. failed가 발생하면 해당 키의 후속 발행도 정지한다. 원인을 조치한 뒤 기존 실패 폴러를 시작해 재등록하고 복구 뒤 중지한다. 이 스위치는 연결된 모든 저장소에 적용된다. PUBLISHED 보관량과 키별 카운터 크기를 점검한다. 카운터를 초기화하지 않는다.
 
 ### chat 전환과 DLQ
 
 - 폴러를 먼저 기동하고 MongoDB 연결을 확인한다. chat 유입을 멈추고 MySQL의 chat 미발행·실패 건, Kafka lag, 발행 후 완료 대기 중인 DLQ까지 처리한 뒤 chat 설정과 앱을 전환한다. 복귀할 때도 MongoDB 쪽 대기 건부터 처리한다. 두 저장소의 DLQ ID를 서로 조회하지 않는다.
-- 기존 DLQ 스위치를 켜면 `dispatch=DLQ`인 PENDING 문서를 선점한다. 브로커 ACK 후 PUBLISHED, 발행 실패 시 PUBLISH_FAILED로 기록한다. 소비자가 먼저 완료한 상태는 덮어쓰지 않는다. PUBLISH_FAILED와 CONSUME_FAILED는 원인을 확인한 뒤 별도 재처리가 필요하다.
+- 기존 DLQ 스위치를 켜면 `dispatch=DLQ`인 PENDING 문서를 가져온다. 브로커 ACK 후 PUBLISHED, 발행 실패 시 PUBLISH_FAILED로 기록한다. 소비자가 먼저 완료한 상태는 덮어쓰지 않는다. PUBLISH_FAILED와 CONSUME_FAILED는 원인을 확인한 뒤 별도 재처리가 필요하다.

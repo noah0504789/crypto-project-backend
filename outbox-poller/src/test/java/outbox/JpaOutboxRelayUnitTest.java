@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.common.dlq.adapter.out.JpaDlqRepository;
 
 import org.example.common.outbox.application.port.out.EventPublisherPort;
+import org.example.common.outbox.application.port.out.OutboxMessage;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxDomainType;
 import org.example.common.outbox.domain.OutboxStatus;
@@ -35,9 +36,16 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -60,18 +68,14 @@ class JpaOutboxRelayUnitTest {
     @Mock
     private ObjectMapper objectMapper;
 
+    private final SimpleMeterRegistry metrics = new SimpleMeterRegistry();
 
     private OutboxRelayService relay;
-
-    private List<JpaOutbox> table = List.of();
 
     @BeforeEach
     void setUp() {
         lenient().when(clock.now()).thenReturn(NOW);
-        relay = new OutboxRelayService(
-                new OutboxRelayStores(List.of(new OutboxRelayStore("mysql", new JpaOutboxRelayAdapter(jpaOutboxRepository),
-                        new JpaDlqRelayAdapter(mock(JpaDlqRepository.class))))),
-                outboxPublisher, new SimpleMeterRegistry(), clock);
+        relay = relayOf(store("mysql", jpaOutboxRepository));
     }
 
     @Test
@@ -250,25 +254,260 @@ class JpaOutboxRelayUnitTest {
         assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
 
-    // 저장 결과가 다음 조회에 보이도록 행 목록을 상태 그대로 돌려주는 가짜 저장소.
+    @Test
+    @DisplayName("같은 키의 다음 행은 앞 행의 완료 표시 뒤에 보내고 다른 키는 함께 보낸다")
+    void publishPending_sendsSameKeyAfterMarkPublishedAndOtherKeysTogether() {
+        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
+        CompletableFuture<Void> firstAck = new CompletableFuture<>();
+        givenPending(first, next, other);
+        when(outboxPublisher.publish(first.toMessage())).thenReturn(firstAck);
+        when(outboxPublisher.publish(other.toMessage())).thenAnswer(invocation -> {
+            assertThat(firstAck.isDone()).isFalse();
+            firstAck.complete(null);
+            return CompletableFuture.completedFuture(null);
+        });
+        when(outboxPublisher.publish(next.toMessage())).thenAnswer(invocation -> {
+            assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+            return CompletableFuture.completedFuture(null);
+        });
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO));
+
+        assertThat(List.of(first, next, other)).extracting(JpaOutbox::getStatus).containsOnly(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    @DisplayName("중간 행이 재시도를 기다리면 그 앞까지만 보낸다")
+    void publishPending_whenMiddleRowWaitsForRetry_stopsBeforeIt() {
+        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox waiting = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox last = createOutbox("c", OutboxDispatchType.GENERAL, "room-1");
+        waiting.increaseRetryCnt();
+        ReflectionTestUtils.setField(waiting, "updatedAt", LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()));
+        givenPending(first, waiting, last);
+        when(outboxPublisher.publish(first.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 21, Duration.ofSeconds(30));
+
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        verify(outboxPublisher, never()).publish(waiting.toMessage());
+        verify(outboxPublisher, never()).publish(last.toMessage());
+    }
+
+    @Test
+    @DisplayName("완료 표시 전에 행이 이미 바뀌었으면 그 키만 이번 차례에서 멈춘다")
+    void publishPending_whenRowAlreadyChanged_stopsOnlyThatKey() {
+        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
+        JpaOutbox otherNext = createOutbox("d", OutboxDispatchType.GENERAL, "room-2");
+        givenPending(first, next, other, otherNext);
+        when(outboxPublisher.publish(first.toMessage())).thenAnswer(invocation -> {
+            ReflectionTestUtils.setField(first, "status", OutboxStatus.PUBLISHED);
+            return CompletableFuture.completedFuture(null);
+        });
+        when(outboxPublisher.publish(other.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
+        when(outboxPublisher.publish(otherNext.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
+
+        verify(outboxPublisher, never()).publish(next.toMessage());
+        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(otherNext.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    @DisplayName("publish가 바로 예외를 던지면 실패로 기록하고 그 키만 멈춘다")
+    void publishPending_whenPublishThrows_recordsFailureAndStopsOnlyThatKey() {
+        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
+        givenPending(first, next, other);
+        when(outboxPublisher.publish(first.toMessage())).thenThrow(new IllegalStateException("producer closed"));
+        when(outboxPublisher.publish(other.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
+
+        assertThat(first.getRetryCnt()).isEqualTo(1);
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        verify(outboxPublisher, never()).publish(next.toMessage());
+        assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    @DisplayName("한 차례에 보내는 전체 건수는 batchSize를 넘지 않는다")
+    void publishPending_limitsTotalSendsToBatchSize() {
+        JpaOutbox a = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox d = createOutbox("d", OutboxDispatchType.GENERAL, "room-2");
+        JpaOutbox b = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox e = createOutbox("e", OutboxDispatchType.GENERAL, "room-2");
+        JpaOutbox c = createOutbox("c", OutboxDispatchType.GENERAL, "room-1");
+        givenPending(a, d, b, e, c);
+        when(outboxPublisher.publish(any(OutboxMessage.class))).thenReturn(CompletableFuture.completedFuture(null));
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 3, 3, Duration.ZERO);
+
+        verify(outboxPublisher, times(3)).publish(any(OutboxMessage.class));
+        assertThat(List.of(a, d, b, e, c)).filteredOn(row -> row.getStatus() == OutboxStatus.PUBLISHED).hasSize(3);
+    }
+
+    @Test
+    @DisplayName("키가 256개를 넘어도 모든 키의 첫 행을 함께 보낸다")
+    void publishPending_whenKeysExceedDefaultConcurrency_sendsAllKeysTogether() {
+        int keys = 300;
+        JpaOutbox[] rows = IntStream.range(0, keys)
+                .mapToObj(i -> createOutbox("row-" + i, OutboxDispatchType.GENERAL, "room-" + i))
+                .toArray(JpaOutbox[]::new);
+        givenPending(rows);
+        List<CompletableFuture<Void>> acks = new ArrayList<>();
+        when(outboxPublisher.publish(any(OutboxMessage.class))).thenAnswer(invocation -> {
+            CompletableFuture<Void> ack = new CompletableFuture<>();
+            acks.add(ack);
+            if (acks.size() == keys) {
+                acks.forEach(pending -> pending.complete(null));
+            }
+            return ack;
+        });
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5),
+                () -> relay.publishPending(OutboxDispatchType.GENERAL, keys, 3, Duration.ZERO));
+
+        assertThat(rows).extracting(JpaOutbox::getStatus).containsOnly(OutboxStatus.PUBLISHED);
+    }
+
+    @Test
+    @DisplayName("DB 오류는 실패로 기록하지 않고 그 저장소만 건너뛴 뒤 다음 저장소를 처리한다")
+    void publishPending_whenStorageFails_skipsStoreWithoutRecordingFailure() {
+        JpaOutboxRepository secondRepository = mock(JpaOutboxRepository.class);
+        relay = relayOf(store("mysql", jpaOutboxRepository), store("chat", secondRepository));
+        JpaOutbox broken = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox healthy = createOutbox("b", OutboxDispatchType.GENERAL, "room-2");
+        givenPending(jpaOutboxRepository, broken);
+        givenPending(secondRepository, healthy);
+        when(jpaOutboxRepository.save(any())).thenThrow(new IllegalStateException("db down"));
+        when(outboxPublisher.publish(any(OutboxMessage.class))).thenReturn(CompletableFuture.completedFuture(null));
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
+
+        assertThat(broken.getRetryCnt()).isZero();
+        assertThat(healthy.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(metrics.counter("outbox.relay.poll.errors", "store", "mysql").count()).isEqualTo(1);
+        assertThat(delivery("retry") + delivery("failed")).isZero();
+    }
+
+    @Test
+    @DisplayName("발행 결과마다 outbox.relay.delivery 지표를 같은 이름과 태그로 센다")
+    void publishPending_countsDeliveryResults() {
+        JpaOutbox published = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox retry = createOutbox("b", OutboxDispatchType.GENERAL, "room-2");
+        JpaOutbox failed = createOutbox("c", OutboxDispatchType.GENERAL, "room-3");
+        JpaOutbox lost = createOutbox("d", OutboxDispatchType.GENERAL, "room-4");
+        failed.increaseRetryCnt();
+        failed.increaseRetryCnt();
+        givenPending(published, retry, failed, lost);
+        when(outboxPublisher.publish(published.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
+        when(outboxPublisher.publish(retry.toMessage())).thenReturn(CompletableFuture.failedFuture(new RuntimeException("nack")));
+        when(outboxPublisher.publish(failed.toMessage())).thenReturn(CompletableFuture.failedFuture(new RuntimeException("nack")));
+        when(outboxPublisher.publish(lost.toMessage())).thenAnswer(invocation -> {
+            ReflectionTestUtils.setField(lost, "status", OutboxStatus.PUBLISHED);
+            return CompletableFuture.completedFuture(null);
+        });
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
+
+        assertThat(List.of(delivery("published"), delivery("retry"), delivery("failed"), delivery("lost_lease")))
+                .containsExactly(1.0, 1.0, 1.0, 1.0);
+    }
+
+    @Test
+    @DisplayName("ACK가 늦게 와도 모든 ACK를 처리한 뒤에 반환하고 DB는 Kafka 콜백 스레드에서 만지지 않는다")
+    void publishPending_waitsForLateAcksAndKeepsStorageOffAckThread() throws InterruptedException {
+        JpaOutbox outbox = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        givenPending(outbox);
+        ScheduledExecutorService kafka = Executors.newSingleThreadScheduledExecutor(task -> new Thread(task, "kafka-ack"));
+        List<String> saveThreads = new ArrayList<>();
+        when(jpaOutboxRepository.save(any())).thenAnswer(invocation -> {
+            saveThreads.add(Thread.currentThread().getName());
+            return invocation.getArgument(0);
+        });
+        when(outboxPublisher.publish(outbox.toMessage())).thenAnswer(invocation -> {
+            CompletableFuture<Void> ack = new CompletableFuture<>();
+            kafka.schedule(() -> ack.complete(null), 200, TimeUnit.MILLISECONDS);
+            return ack;
+        });
+
+        try {
+            relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
+        } finally {
+            kafka.shutdownNow();
+            kafka.awaitTermination(1, TimeUnit.SECONDS);
+        }
+
+        assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(saveThreads).hasSize(1).doesNotContain("kafka-ack");
+    }
+
+    @Test
+    @DisplayName("종료로 스케줄러를 정리한 뒤 성공 ACK가 오면 실패로 기록하지 않고 행을 PENDING으로 둔다")
+    void publishPending_whenAckArrivesAfterClose_doesNotRecordFailure() throws Exception {
+        JpaOutbox outbox = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        givenPending(outbox);
+        CompletableFuture<Void> ack = new CompletableFuture<>();
+        CountDownLatch sent = new CountDownLatch(1);
+        when(outboxPublisher.publish(outbox.toMessage())).thenAnswer(invocation -> {
+            sent.countDown();
+            return ack;
+        });
+        ExecutorService threads = Executors.newFixedThreadPool(2, task -> new Thread(task, "kafka-ack"));
+
+        try {
+            Future<?> poll = threads.submit(() -> relay.publishPending(OutboxDispatchType.GENERAL, 10, 1, Duration.ZERO));
+            assertThat(sent.await(5, TimeUnit.SECONDS)).isTrue();
+            relay.close();
+            threads.submit(() -> ack.complete(null)).get(5, TimeUnit.SECONDS);
+            poll.get(5, TimeUnit.SECONDS);
+        } finally {
+            threads.shutdownNow();
+        }
+
+        assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(outbox.getRetryCnt()).isZero();
+        verify(jpaOutboxRepository, never()).save(any());
+        assertThat(delivery("retry") + delivery("failed")).isZero();
+        assertThat(metrics.counter("outbox.relay.poll.errors", "store", "mysql").count()).isEqualTo(1);
+    }
+
+    private OutboxRelayService relayOf(OutboxRelayStore... stores) {
+        return new OutboxRelayService(new OutboxRelayStores(List.of(stores)), outboxPublisher, metrics, clock);
+    }
+
+    private OutboxRelayStore store(String name, JpaOutboxRepository repository) {
+        return new OutboxRelayStore(name, new JpaOutboxRelayAdapter(repository),
+                new JpaDlqRelayAdapter(mock(JpaDlqRepository.class)));
+    }
+
+    private double delivery(String result) {
+        return metrics.counter("outbox.relay.delivery", "store", "mysql", "dispatch", "GENERAL", "result", result).count();
+    }
+
     private void givenPending(JpaOutbox... rows) {
-        table = List.of(rows);
-        lenient().when(jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
+        givenPending(jpaOutboxRepository, rows);
+    }
+
+    // 저장 결과가 다음 조회에 보이도록 행 목록을 상태 그대로 돌려주는 가짜 저장소.
+    private void givenPending(JpaOutboxRepository repository, JpaOutbox... rows) {
+        List<JpaOutbox> table = List.of(rows);
+        lenient().when(repository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 any(), eq(OutboxStatus.PENDING), any(Pageable.class)
         )).thenAnswer(invocation -> table.stream()
                 .filter(row -> row.getDispatchType() == invocation.getArgument(0))
                 .filter(row -> row.getStatus() == OutboxStatus.PENDING)
                 .limit(invocation.<Pageable>getArgument(2).getPageSize())
                 .toList());
-        lenient().when(jpaOutboxRepository.findFirstByDispatchTypeAndStatusAndAggregateTypeAndPartitionKeyOrderByCreatedAtAscIdAsc(
-                any(), eq(OutboxStatus.PENDING), any(), any()
-        )).thenAnswer(invocation -> table.stream()
-                .filter(row -> row.getDispatchType() == invocation.getArgument(0))
-                .filter(row -> row.getStatus() == OutboxStatus.PENDING)
-                .filter(row -> Objects.equals(row.getDestination(), invocation.getArgument(2)))
-                .filter(row -> Objects.equals(row.getPartitionKey(), invocation.getArgument(3)))
-                .findFirst());
-        lenient().when(jpaOutboxRepository.findById(any())).thenAnswer(invocation -> table.stream()
+        lenient().when(repository.findById(any())).thenAnswer(invocation -> table.stream()
                 .filter(row -> row.getId().equals(invocation.getArgument(0)))
                 .findFirst());
     }

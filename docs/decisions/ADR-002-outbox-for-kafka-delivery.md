@@ -17,6 +17,14 @@ MySQL 생산자는 `OutboxEventListPublishPort` → `SpringOutboxEventListPublis
 - topic/header/payload/`__TypeId__` 변경은 producer·consumer·DLQ·설정의 계약 변경이다.
 - 상태 필드를 직접 수정하거나 실패를 로그만 남기고 삼키지 않는다. 의미적 적합성은 `arch-reviewer`, 관련 테스트, 계약 영향 조사를 함께 사용한다.
 
+## 폴러는 한 대만 돌린다
+
+릴레이는 MySQL·MongoDB 모두 행에 선점(lease)을 표시하지 않는다. MongoDB에만 있던 5분 선점은 제거했다.
+
+- **근거**: 배포가 이전 컨테이너를 지운 뒤 새로 띄우는 safe recreate라 폴러가 겹치지 않는다. 선점이 있으면 강제 종료 때 전송 중이던 행과 같은 키의 뒤 행이 최대 5분 막힌다.
+- **대가**: 이 전제를 코드가 지켜 주지 않는다. 두 대가 뜨면 같은 행을 둘 다 보내 중복이 늘고, 같은 키의 순서도 보장하지 못한다.
+- **다시 볼 때**: 폴러를 여러 대로 늘리거나 blue/green으로 배포하려면 두 저장소에 선점을 먼저 넣는다.
+
 ## 관련 근거
 
 - `docs/ARCHITECTURE.md` §8.4–8.5

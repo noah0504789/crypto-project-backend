@@ -1,11 +1,10 @@
 package org.example.common.outbox.adapter.out.mongo;
 
-import org.example.common.outbox.application.port.out.OutboxLease;
+import org.example.common.outbox.application.port.out.ReadyOutbox;
 import org.example.common.outbox.application.port.out.OutboxRelayStorePort;
 import org.example.common.outbox.application.port.out.OutboxStream;
 import com.mongodb.client.MongoCollection;
-import com.mongodb.client.model.FindOneAndUpdateOptions;
-import com.mongodb.client.model.ReturnDocument;
+import com.mongodb.client.model.Window;
 import lombok.RequiredArgsConstructor;
 import org.bson.Document;
 import org.bson.conversions.Bson;
@@ -16,65 +15,79 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.UUID;
+import java.util.Map;
+import java.util.Set;
 
 import static com.mongodb.client.model.Aggregates.*;
-import static com.mongodb.client.model.Accumulators.first;
 import static com.mongodb.client.model.Filters.*;
+import static com.mongodb.client.model.Projections.include;
 import static com.mongodb.client.model.Sorts.ascending;
 import static com.mongodb.client.model.Updates.*;
+import static com.mongodb.client.model.WindowOutputFields.documentNumber;
+import static com.mongodb.client.model.WindowOutputFields.first;
+import static com.mongodb.client.model.Windows.Bound.UNBOUNDED;
+import static com.mongodb.client.model.Windows.documents;
 import static org.example.common.outbox.domain.OutboxStatus.*;
 
 @RequiredArgsConstructor
 public class MongoOutboxRelayAdapter implements OutboxRelayStorePort {
 
+    private static final Window WHOLE_STREAM = documents(UNBOUNDED, UNBOUNDED);
+
     private final MongoCollection<Document> rows;
 
-
     @Override
-    public List<OutboxStream> readyStreams(OutboxDispatchType type, int size, Instant now, Duration retryDelay) {
-        // Select the head before filtering retries and leases (availableAt holds the retry time, so retryDelay is unused). A failed head must block its successors.
+    public List<ReadyOutbox> findReady(OutboxDispatchType type, int limit, Instant now, Duration retryDelay) {
+        Map<String, MongoOutbox> found = new LinkedHashMap<>();
+        candidateIds(type, limit, now).forEach(id -> found.put(id, null));
+        if (found.isEmpty()) return List.of();
+        rows.withDocumentClass(MongoOutbox.class).find(in("_id", found.keySet())).forEach(row -> found.put(row.id(), row));
+
+        Set<OutboxStream> blocked = new HashSet<>();
+        List<ReadyOutbox> ready = new ArrayList<>();
+        for (MongoOutbox row : found.values()) {
+            OutboxStream stream = new OutboxStream(row.stream().destination(), row.stream().key());
+            if (row.status() != PENDING || row.availableAt().isAfter(now)) {
+                blocked.add(stream);
+            }
+            if (!blocked.contains(stream)) {
+                ready.add(new ReadyOutbox(row.toMessage(), stream, row.attempts()));
+            }
+        }
+        return ready;
+    }
+
+    // Rank rows within their stream so one busy key cannot take the whole batch. A blocked head excludes its stream before the limit applies.
+    // availableAt holds the retry time, so retryDelay is unused. Payloads are read afterwards to keep the sort small.
+    private List<String> candidateIds(OutboxDispatchType type, int limit, Instant now) {
+        Document sequence = new Document("sequence", 1);
         return rows.aggregate(List.of(
                         match(and(eq("dispatch", type.name()), eq("active", true))),
-                        sort(ascending("stream", "sequence")),
-                        group("$stream", first("status", "$status"), first("due", "$availableAt"),
-                                first("created", "$createdAt")),
-                        match(and(eq("status", PENDING.name()), lte("due", Date.from(now)))),
-                        sort(ascending("created", "_id")), limit(size)))
+                        project(include("stream", "sequence", "status", "availableAt", "createdAt")),
+                        setWindowFields("$stream", sequence, documentNumber("position"),
+                                first("headStatus", "$status", WHOLE_STREAM), first("headDue", "$availableAt", WHOLE_STREAM)),
+                        match(and(eq("headStatus", PENDING.name()), lte("headDue", Date.from(now)))),
+                        sort(ascending("position", "createdAt", "_id")), limit(limit),
+                        project(include("_id"))))
                 .allowDiskUse(true)
-                .map(row -> row.get("_id", Document.class))
-                .map(stream -> new OutboxStream(stream.getString("destination"), stream.getString("key")))
+                .map(row -> row.getString("_id"))
                 .into(new ArrayList<>());
     }
 
     @Override
-    public OutboxLease claim(OutboxDispatchType type, OutboxStream stream, Instant now, Instant until, Duration retryDelay) {
-        Document head = rows.find(and(eq("dispatch", type.name()), eq("active", true), eq("stream", streamDocument(stream))))
-                .sort(ascending("sequence"))
-                .projection(new Document("_id", 1))
-                .first();
-        if (head == null) return null;
-        String owner = UUID.randomUUID().toString();
-        MongoOutbox row = rows.withDocumentClass(MongoOutbox.class).findOneAndUpdate(and(eq("_id", head.getString("_id")), eq("status", PENDING.name()),
-                        lte("availableAt", Date.from(now))),
-                combine(set("owner", owner), set("availableAt", Date.from(until))),
-                new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER));
-        if (row == null) return null;
-        return new OutboxLease(row.toMessage(), stream, row.owner(), row.attempts());
+    public boolean markPublished(ReadyOutbox outbox) {
+        return rows.updateOne(pending(outbox), combine(set("status", PUBLISHED.name()), set("active", false),
+                currentDate("publishedAt"))).getModifiedCount() == 1;
     }
 
     @Override
-    public boolean markPublished(OutboxLease lease) {
-        return rows.updateOne(owned(lease), combine(set("status", PUBLISHED.name()), set("active", false),
-                unset("owner"), currentDate("publishedAt"))).getModifiedCount() == 1;
-    }
-
-    @Override
-    public void recordFailure(OutboxLease lease, int maxAttempts, Instant retryAt) {
-        String status = lease.attempts() + 1 >= maxAttempts ? FAILED.name() : PENDING.name();
-        rows.updateOne(owned(lease), combine(set("status", status), inc("attempts", 1),
-                set("availableAt", Date.from(retryAt)), unset("owner")));
+    public void recordFailure(ReadyOutbox outbox, int maxAttempts, Instant retryAt) {
+        String status = outbox.attempts() + 1 >= maxAttempts ? FAILED.name() : PENDING.name();
+        rows.updateOne(pending(outbox), combine(set("status", status), inc("attempts", 1),
+                set("availableAt", Date.from(retryAt))));
     }
 
     @Override
@@ -97,13 +110,8 @@ public class MongoOutboxRelayAdapter implements OutboxRelayStorePort {
         return Arrays.stream(OutboxDispatchType.values()).map(Enum::name).toList();
     }
 
-    // 저장된 stream 하위 문서와 필드 순서까지 같아야 일치한다(MongoOutbox.Stream 순서).
-    private static Document streamDocument(OutboxStream stream) {
-        return new Document("destination", stream.destination()).append("key", stream.partitionKey());
-    }
-
-    private Bson owned(OutboxLease lease) {
-        return and(eq("_id", lease.message().id()), eq("owner", lease.owner()), eq("status", PENDING.name()));
+    private Bson pending(ReadyOutbox outbox) {
+        return and(eq("_id", outbox.message().id()), eq("status", PENDING.name()));
     }
 
 }
