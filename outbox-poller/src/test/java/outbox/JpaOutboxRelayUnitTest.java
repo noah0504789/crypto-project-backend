@@ -40,7 +40,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
@@ -428,6 +431,36 @@ class JpaOutboxRelayUnitTest {
 
         assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         assertThat(saveThreads).hasSize(1).doesNotContain("kafka-ack");
+    }
+
+    @Test
+    @DisplayName("종료로 스케줄러를 정리한 뒤 성공 ACK가 오면 실패로 기록하지 않고 행을 PENDING으로 둔다")
+    void publishPending_whenAckArrivesAfterClose_doesNotRecordFailure() throws Exception {
+        JpaOutbox outbox = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        givenPending(outbox);
+        CompletableFuture<Void> ack = new CompletableFuture<>();
+        CountDownLatch sent = new CountDownLatch(1);
+        when(outboxPublisher.publish(outbox.toMessage())).thenAnswer(invocation -> {
+            sent.countDown();
+            return ack;
+        });
+        ExecutorService threads = Executors.newFixedThreadPool(2, task -> new Thread(task, "kafka-ack"));
+
+        try {
+            Future<?> poll = threads.submit(() -> relay.publishPending(OutboxDispatchType.GENERAL, 10, 1, Duration.ZERO));
+            assertThat(sent.await(5, TimeUnit.SECONDS)).isTrue();
+            relay.close();
+            threads.submit(() -> ack.complete(null)).get(5, TimeUnit.SECONDS);
+            poll.get(5, TimeUnit.SECONDS);
+        } finally {
+            threads.shutdownNow();
+        }
+
+        assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(outbox.getRetryCnt()).isZero();
+        verify(jpaOutboxRepository, never()).save(any());
+        assertThat(delivery("retry") + delivery("failed")).isZero();
+        assertThat(metrics.counter("outbox.relay.poll.errors", "store", "mysql").count()).isEqualTo(1);
     }
 
     private OutboxRelayService relayOf(OutboxRelayStore... stores) {

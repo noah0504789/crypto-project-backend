@@ -21,6 +21,7 @@ import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
@@ -87,11 +88,16 @@ public class OutboxRelayService implements OutboxRelayUseCase {
         return Mono.fromCompletionStage(() -> publisher.publish(lease.message()))
                 .publishOn(run.storage())
                 .thenReturn(true)
-                .onErrorResume(error -> {
+                .onErrorResume(error -> !isShutdownRejection(run, error), error -> {
                     recordFailure(run, lease, error);
                     return Mono.just(false);
                 })
                 .map(sent -> sent && markPublished(run, lease));
+    }
+
+    // 종료로 정리된 스케줄러가 ACK를 넘겨받지 못한 경우다. 전송 실패가 아니므로 행을 PENDING 으로 둔다.
+    private static boolean isShutdownRejection(Run run, Throwable error) {
+        return error instanceof RejectedExecutionException && run.storage().isDisposed();
     }
 
     private boolean markPublished(Run run, OutboxLease lease) {
