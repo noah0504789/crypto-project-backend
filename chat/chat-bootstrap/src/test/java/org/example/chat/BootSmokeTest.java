@@ -110,11 +110,12 @@ class BootSmokeTest {
         dlqAdapter.publish(ChatMessageDlqEventList.of(new ChatMessagePersistDlqEvent(event.payload(),"retry")));
         MongoDlqRelayAdapter dlq = new MongoDlqRelayAdapter(mongo.getCollection("outbox"));
         Instant now = Instant.now().plusSeconds(1);
-        DlqMessage message = dlq.claim(now);
+        DlqMessage message = dlq.findReady(10, now).get(0);
         assertThat(message.partitionKey()).isEqualTo(event.payload().id());
-        assertThat(dlq.claim(now)).isEqualTo(message);
+        assertThat(dlq.findReady(10, now)).containsExactly(message);
         dlqRecord.complete(message.id());
         assertThat(dlq.finish(message, true)).isFalse();
+        assertThat(dlq.findReady(10, now)).isEmpty();
         dlqRecord.fail(message.id(),"late");
         assertThat(mongo.getCollection("outbox").find(eq("_id",message.id())).first().getString("status")).isEqualTo("COMPLETED");
     }

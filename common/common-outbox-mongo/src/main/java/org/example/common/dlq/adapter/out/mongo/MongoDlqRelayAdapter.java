@@ -6,6 +6,8 @@ import com.mongodb.client.MongoCollection;
 import org.bson.Document;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
@@ -26,11 +28,12 @@ public class MongoDlqRelayAdapter implements DlqRelayStorePort {
     }
 
     @Override
-    public DlqMessage claim(Instant now) {
-        MongoDlq row = rows.find(and(eq("dispatch", MongoDlq.DISPATCH), eq("status", PENDING.name()), lte("availableAt", now)))
+    public List<DlqMessage> findReady(int limit, Instant now) {
+        return rows.find(and(eq("dispatch", MongoDlq.DISPATCH), eq("status", PENDING.name()), lte("availableAt", now)))
                 .sort(ascending("availableAt", "_id"))
-                .first();
-        return row == null ? null : row.message();
+                .limit(limit)
+                .map(MongoDlq::message)
+                .into(new ArrayList<>());
     }
 
     // A fast consumer can finish before the producer records its broker acknowledgement.

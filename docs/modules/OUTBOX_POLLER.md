@@ -48,7 +48,7 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 
 - **dispatchType 분리**: 실시간성이 중요한 `BROADCAST`(chat/notification push 등)는 300ms로 빠르게, 일반 `GENERAL`은 5s로 폴링한다. `OutboxRelayService.publishPending(dispatchType)`가 `createdAt, id` 오름차순으로 PENDING 배치를 조회한다.
 - **Outbox 발행 결과**(`OutboxRelayService.publishPending` → `OutboxRelayStorePort`): 브로커 ACK를 받은 행은 `markPublished()`로 전이한다. 실패한 행은 `retryCnt`를 늘리고 한도에 도달하면 `markFailed()`로 전이한다. 같은 토픽·파티션 키의 다음 행은 앞 행이 ACK를 받은 후 전송한다. 앞 행이 실패하거나 재시도 대기 중이면 해당 키의 뒤 행은 다음 폴링으로 넘긴다. 발행할 행은 차례마다 `findReady`로 한 번에 조회하고, 그 뒤에 들어온 행은 다음 차례에 보낸다. 발행은 키마다 Reactor 파이프라인(전송 → ACK → 완료 표시를 `concatMap`으로 차례대로)이고 동시 키 수와 한 차례 전송 건수는 batchSize가 상한이다. 저장소 접근은 Kafka 콜백 스레드가 아니라 `dispatchType`별 전용 단일 스레드(`outbox-relay-general`·`outbox-relay-broadcast`, 종료 시 정리)에서만 하고, 스케줄 메서드는 모든 ACK를 처리한 뒤 반환해 다음 `fixedDelay` 차례와 겹치지 않는다. 저장소 오류는 실패 기록으로 삼키지 않고 그 저장소의 차례를 끝낸다. MySQL(`JpaOutboxRelayAdapter`)은 건마다 트랜잭션 하나로 상태를 저장하고(조회 1·갱신 1), 재시도 대기는 마지막 실패 시각(`updatedAt`)으로 판단한다. MongoDB 는 실패 때 기록한 다음 시도 시각(`availableAt`)으로 판단한다. 즉시 실패해도 첫 실패부터 재시도 소진까지 최소 10분이 걸린다.
-- **DLQ 발행 결과**(`OutboxRelayService.publishDlq` → `DlqRelayStorePort`): 한 건씩 가져와 브로커 ACK 를 기다린 뒤 성공 → `markPublished()`, 실패 → `markPublishFailed()`(재시도 카운트 개념 없음). 저장소마다 최대 batchSize 건.
+- **DLQ 발행 결과**(`OutboxRelayService.publishDlq` → `DlqRelayStorePort`): 저장소마다 최대 batchSize 건을 한 번에 조회하고, 오래된 순으로 한 건씩 보내 브로커 ACK 를 기다린 뒤 성공 → `markPublished()`, 실패 → `markPublishFailed()`(재시도 카운트 개념 없음).
 
 ## 5. 발행 · 복구 제어
 

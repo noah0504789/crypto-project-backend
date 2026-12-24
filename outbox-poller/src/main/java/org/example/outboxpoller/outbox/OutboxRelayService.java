@@ -113,11 +113,7 @@ public class OutboxRelayService implements OutboxRelayUseCase {
     @Override
     public void publishDlq(int batchSize) {
         forEachStore(store -> {
-            for (int i = 0; i < batchSize; i++) {
-                DlqMessage message = store.deadLetters().claim(clock.now());
-                if (message == null) {
-                    return;
-                }
+            for (DlqMessage message : store.deadLetters().findReady(batchSize, clock.now())) {
                 boolean sent = true;
                 try {
                     publisher.publish(message).toCompletableFuture().join();

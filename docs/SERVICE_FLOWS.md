@@ -456,7 +456,7 @@ graph TB
   subgraph OP["outbox-poller"]
     SCH1["OutboxEventScheduler<br/>@Scheduled general · broadcast"]
     SCH2["DlqEventScheduler<br/>@Scheduled dlq"]
-    PUB["OutboxRelayService<br/>publishPending: 한 번에 조회 → 키마다 전송 → ACK → 완료 표시 파이프라인<br/>publishDlq: 한 건씩 ACK 대기"]
+    PUB["OutboxRelayService<br/>publishPending: 한 번에 조회 → 키마다 전송 → ACK → 완료 표시 파이프라인<br/>publishDlq: 한 번에 조회 → 한 건씩 ACK 대기"]
     KP["KafkaEventPublisher<br/>StreamBridge.send(destination, message)"]
     CTL["DlqPollerController<br/>POST /dlq-poller/start · /stop"]
   end
