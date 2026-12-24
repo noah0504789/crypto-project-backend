@@ -103,6 +103,7 @@ mongodb-bson = { group = "org.mongodb", name = "bson" }
 hibernate-core = { group = "org.hibernate.orm", name = "hibernate-core" }
 jackson-annotations = { group = "com.fasterxml.jackson.core", name = "jackson-annotations" }
 jackson-databind = { group = "com.fasterxml.jackson.core", name = "jackson-databind" }
+reactor-core = { group = "io.projectreactor", name = "reactor-core" }
 tomcat-annotations-api = { group = "org.apache.tomcat", name = "annotations-api", version.ref = "tomcat-annotations-api" }
 
 # Test
