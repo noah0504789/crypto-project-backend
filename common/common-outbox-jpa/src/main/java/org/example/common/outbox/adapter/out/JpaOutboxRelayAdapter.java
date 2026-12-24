@@ -1,7 +1,7 @@
 package org.example.common.outbox.adapter.out;
 
 import lombok.RequiredArgsConstructor;
-import org.example.common.outbox.application.port.out.OutboxLease;
+import org.example.common.outbox.application.port.out.ClaimedOutbox;
 import org.example.common.outbox.application.port.out.OutboxRelayStorePort;
 import org.example.common.outbox.application.port.out.OutboxStream;
 import org.example.common.outbox.domain.OutboxDispatchType;
@@ -19,7 +19,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * MySQL Outbox 의 릴레이 접근. 선점 컬럼이 없어 단일 폴러를 전제로 하고, 재시도 대기는 마지막 실패 시각(updatedAt)으로 판단한다.
+ * MySQL Outbox 의 릴레이 접근. 재시도 대기는 마지막 실패 시각(updatedAt)으로 판단한다.
  * 상태 변경은 건마다 Repository 호출 하나로 커밋된다.
  */
 @Component
@@ -48,17 +48,17 @@ public class JpaOutboxRelayAdapter implements OutboxRelayStorePort {
     }
 
     @Override
-    public OutboxLease claim(OutboxDispatchType type, OutboxStream stream, Instant now, Instant leaseUntil, Duration retryDelay) {
+    public ClaimedOutbox claim(OutboxDispatchType type, OutboxStream stream, Instant now, Duration retryDelay) {
         return jpaOutboxRepository.findFirstByDispatchTypeAndStatusAndAggregateTypeAndPartitionKeyOrderByCreatedAtAscIdAsc(
                         type, OutboxStatus.PENDING, stream.destination(), stream.partitionKey())
                 .filter(head -> !isWaitingForRetry(head, retryCutoff(now, retryDelay)))
-                .map(head -> new OutboxLease(head.toMessage(), stream, null, head.getRetryCnt() == null ? 0 : head.getRetryCnt()))
+                .map(head -> new ClaimedOutbox(head.toMessage(), stream, head.getRetryCnt() == null ? 0 : head.getRetryCnt()))
                 .orElse(null);
     }
 
     @Override
-    public boolean markPublished(OutboxLease lease) {
-        return jpaOutboxRepository.findById(lease.message().id())
+    public boolean markPublished(ClaimedOutbox claimed) {
+        return jpaOutboxRepository.findById(claimed.message().id())
                 .filter(row -> row.getStatus() == OutboxStatus.PENDING)
                 .map(row -> {
                     row.markPublished();
@@ -69,8 +69,8 @@ public class JpaOutboxRelayAdapter implements OutboxRelayStorePort {
     }
 
     @Override
-    public void recordFailure(OutboxLease lease, int maxAttempts, Instant retryAt) {
-        jpaOutboxRepository.findById(lease.message().id()).ifPresent(row -> {
+    public void recordFailure(ClaimedOutbox claimed, int maxAttempts, Instant retryAt) {
+        jpaOutboxRepository.findById(claimed.message().id()).ifPresent(row -> {
             row.increaseRetryCnt();
             if (row.isRetryExhausted(maxAttempts)) {
                 row.markFailed();

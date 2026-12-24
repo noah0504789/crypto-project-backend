@@ -1,7 +1,7 @@
 package org.example.common.outbox.adapter.out.mongo;
 
 import org.example.common.time.ClockService;
-import org.example.common.outbox.application.port.out.OutboxLease;
+import org.example.common.outbox.application.port.out.ClaimedOutbox;
 import org.example.common.outbox.application.port.out.OutboxStream;
 import java.util.concurrent.atomic.AtomicReference;
 import com.mongodb.client.MongoCollection;
@@ -64,11 +64,12 @@ class MongoOutboxIntegrationTest {
                 .append("transactionId", "tx").append("aggregateId", "id").append("eventType", "event.v1")
                 .append("payload", "original").append("dispatch", "BROADCAST").append("active", true)
                 .append("status", "PENDING").append("createdAt", new java.util.Date(0))
-                .append("availableAt", new java.util.Date(0)).append("attempts", 0));
+                .append("availableAt", new java.util.Date(0)).append("attempts", 0)
+                .append("owner", "previous-poller"));
 
         tx.executeWithoutResult(status -> writer.saveAll(events("room")));
         Instant now = Instant.now();
-        OutboxLease first = store.claim(BROADCAST, new OutboxStream("topic", "room"), now, now.plusSeconds(5), Duration.ZERO);
+        ClaimedOutbox first = store.claim(BROADCAST, new OutboxStream("topic", "room"), now, Duration.ZERO);
         assertThat(first.message().id()).isEqualTo("old");
         assertThat(first.message().payload()).isEqualTo("original");
         assertThat(store.markPublished(first)).isTrue();
@@ -78,7 +79,7 @@ class MongoOutboxIntegrationTest {
         assertThat(next.getString("status")).isEqualTo("PENDING");
         assertThat(next.getString("dispatch")).isEqualTo("BROADCAST");
         assertThat(next.getDate("availableAt").toInstant()).isEqualTo(Instant.EPOCH);
-        OutboxLease second = store.claim(BROADCAST, new OutboxStream("topic", "room"), now, now.plusSeconds(5), Duration.ZERO);
+        ClaimedOutbox second = store.claim(BROADCAST, new OutboxStream("topic", "room"), now, Duration.ZERO);
         assertThat(second.message().id()).isEqualTo(next.getString("_id"));
         assertThat(second.message().destination()).isEqualTo("topic");
         assertThat(second.message().partitionKey()).isEqualTo("room");
@@ -114,16 +115,20 @@ class MongoOutboxIntegrationTest {
     }
 
     @Test
-    void expiredLeaseCannotCompleteAnotherWorkersRetry() {
+    @DisplayName("결과를 기록하지 못한 건은 바로 다시 나오고 완료 표시는 한 번만 된다")
+    void unfinishedRowIsClaimedAgainAndCompletedOnce() {
         tx.executeWithoutResult(status -> writer.saveAll(events("room")));
         Instant now = Instant.now();
         OutboxStream key = store.readyStreams(BROADCAST, 10, now, Duration.ZERO).get(0);
-        OutboxLease stale = store.claim(BROADCAST, key, now, now.plusSeconds(5), Duration.ZERO);
-        assertThat(store.claim(BROADCAST, key, now, now.plusSeconds(5), Duration.ZERO)).isNull();
-        OutboxLease current = store.claim(BROADCAST, key, now.plusSeconds(6), now.plusSeconds(12), Duration.ZERO);
-        assertThat(stale.message()).isEqualTo(current.message());
-        assertThat(store.markPublished(stale)).isFalse();
-        assertThat(store.markPublished(current)).isTrue();
+        ClaimedOutbox interrupted = store.claim(BROADCAST, key, now, Duration.ZERO);
+        assertThat(store.readyStreams(BROADCAST, 10, now, Duration.ZERO)).containsExactly(key);
+        ClaimedOutbox again = store.claim(BROADCAST, key, now, Duration.ZERO);
+        assertThat(again).isEqualTo(interrupted);
+        assertThat(store.markPublished(again)).isTrue();
+        assertThat(store.markPublished(interrupted)).isFalse();
+        store.recordFailure(interrupted, 1, now);
+        assertThat(mongo.getCollection("outbox").find(new Document("_id", again.message().id())).first().getString("status"))
+                .isEqualTo("PUBLISHED");
         assertThat(store.readyStreams(BROADCAST, 10, now, Duration.ZERO)).isEmpty();
     }
 
@@ -135,18 +140,19 @@ class MongoOutboxIntegrationTest {
         });
         Instant now = Instant.now();
         OutboxStream key = store.readyStreams(BROADCAST, 10, now, Duration.ZERO).get(0);
-        OutboxLease first = store.claim(BROADCAST, key, now, now.plusSeconds(5), Duration.ZERO);
+        ClaimedOutbox first = store.claim(BROADCAST, key, now, Duration.ZERO);
         store.recordFailure(first, 2, now.plusSeconds(2));
         assertThat(store.readyStreams(BROADCAST, 10, now, Duration.ZERO)).isEmpty();
-        OutboxLease retry = store.claim(BROADCAST, key, now.plusSeconds(3), now.plusSeconds(9), Duration.ZERO);
+        assertThat(store.claim(BROADCAST, key, now, Duration.ZERO)).isNull();
+        ClaimedOutbox retry = store.claim(BROADCAST, key, now.plusSeconds(3), Duration.ZERO);
         store.recordFailure(retry, 2, now);
         tx.executeWithoutResult(status -> writer.saveAll(events("two")));
         assertThat(store.readyStreams(BROADCAST, 10, now, Duration.ZERO)).extracting(OutboxStream::partitionKey).containsExactly("two");
         store.requeueFailed(1);
-        OutboxLease recovered = store.claim(BROADCAST, key, now, now.plusSeconds(5), Duration.ZERO);
+        ClaimedOutbox recovered = store.claim(BROADCAST, key, now, Duration.ZERO);
         assertThat(recovered.message()).isEqualTo(first.message());
         assertThat(store.markPublished(recovered)).isTrue();
-        assertThat(store.claim(BROADCAST, key, now, now.plusSeconds(5), Duration.ZERO).message().id()).isNotEqualTo(first.message().id());
+        assertThat(store.claim(BROADCAST, key, now, Duration.ZERO).message().id()).isNotEqualTo(first.message().id());
     }
 
     @Test

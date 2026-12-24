@@ -3,10 +3,10 @@ package org.example.outboxpoller.outbox;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
-import org.example.common.dlq.application.port.out.DlqLease;
+import org.example.common.dlq.application.port.out.DlqMessage;
 import org.example.common.outbox.application.port.in.OutboxRelayUseCase;
+import org.example.common.outbox.application.port.out.ClaimedOutbox;
 import org.example.common.outbox.application.port.out.EventPublisherPort;
-import org.example.common.outbox.application.port.out.OutboxLease;
 import org.example.common.outbox.application.port.out.OutboxStream;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.time.Clock;
@@ -17,7 +17,6 @@ import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
-import java.time.Instant;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -29,8 +28,6 @@ import java.util.function.Consumer;
 @Slf4j
 @Service
 public class OutboxRelayService implements OutboxRelayUseCase {
-
-    private static final Duration LEASE = Duration.ofMinutes(5);
 
     private final List<OutboxRelayStore> stores;
     private final EventPublisherPort publisher;
@@ -79,20 +76,19 @@ public class OutboxRelayService implements OutboxRelayUseCase {
         if (run.submitted().get() == run.batchSize()) {
             return Mono.just(false);
         }
-        Instant now = clock.now();
-        OutboxLease lease = run.store().outbox().claim(run.type(), stream, now, now.plus(LEASE), run.retryDelay());
-        if (lease == null) {
+        ClaimedOutbox claimed = run.store().outbox().claim(run.type(), stream, clock.now(), run.retryDelay());
+        if (claimed == null) {
             return Mono.just(false);
         }
         run.submitted().incrementAndGet();
-        return Mono.fromCompletionStage(() -> publisher.publish(lease.message()))
+        return Mono.fromCompletionStage(() -> publisher.publish(claimed.message()))
                 .publishOn(run.storage())
                 .thenReturn(true)
                 .onErrorResume(error -> !isShutdownRejection(run, error), error -> {
-                    recordFailure(run, lease, error);
+                    recordFailure(run, claimed, error);
                     return Mono.just(false);
                 })
-                .map(sent -> sent && markPublished(run, lease));
+                .map(sent -> sent && markPublished(run, claimed));
     }
 
     // 종료로 정리된 스케줄러가 ACK를 넘겨받지 못한 경우다. 전송 실패가 아니므로 행을 PENDING 으로 둔다.
@@ -100,39 +96,38 @@ public class OutboxRelayService implements OutboxRelayUseCase {
         return error instanceof RejectedExecutionException && run.storage().isDisposed();
     }
 
-    private boolean markPublished(Run run, OutboxLease lease) {
-        boolean recorded = run.store().outbox().markPublished(lease);
+    private boolean markPublished(Run run, ClaimedOutbox claimed) {
+        boolean recorded = run.store().outbox().markPublished(claimed);
         count(run.store().name(), run.type(), recorded ? "published" : "lost_lease");
         return recorded;
     }
 
-    private void recordFailure(Run run, OutboxLease lease, Throwable error) {
+    private void recordFailure(Run run, ClaimedOutbox claimed, Throwable error) {
         OutboxRelayStore store = run.store();
-        count(store.name(), run.type(), lease.attempts() + 1 >= run.maxRetryCnt() ? "failed" : "retry");
+        count(store.name(), run.type(), claimed.attempts() + 1 >= run.maxRetryCnt() ? "failed" : "retry");
         log.warn("[outbox] publish failed. store={}, id={}, txId={}, topic={}, attempts={}",
-                store.name(), lease.message().id(), lease.message().transactionId(),
-                lease.message().destination(), lease.attempts() + 1, error);
-        store.outbox().recordFailure(lease, run.maxRetryCnt(), clock.now().plus(run.retryDelay()));
+                store.name(), claimed.message().id(), claimed.message().transactionId(),
+                claimed.message().destination(), claimed.attempts() + 1, error);
+        store.outbox().recordFailure(claimed, run.maxRetryCnt(), clock.now().plus(run.retryDelay()));
     }
 
     @Override
     public void publishDlq(int batchSize) {
         forEachStore(store -> {
             for (int i = 0; i < batchSize; i++) {
-                Instant now = clock.now();
-                DlqLease lease = store.deadLetters().claim(now, now.plus(LEASE));
-                if (lease == null) {
+                DlqMessage message = store.deadLetters().claim(clock.now());
+                if (message == null) {
                     return;
                 }
                 boolean sent = true;
                 try {
-                    publisher.publish(lease.message()).toCompletableFuture().join();
+                    publisher.publish(message).toCompletableFuture().join();
                 } catch (RuntimeException e) {
                     sent = false;
                     log.warn("[dlq] publish failed. store={}, dlqId={}, txId={}",
-                            store.name(), lease.message().id(), lease.message().transactionId(), e);
+                            store.name(), message.id(), message.transactionId(), e);
                 }
-                store.deadLetters().finish(lease, sent);
+                store.deadLetters().finish(message, sent);
             }
         });
     }

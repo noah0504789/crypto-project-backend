@@ -23,7 +23,6 @@ public record MongoOutbox(
         int attempts,
         boolean active,
         OutboxStatus status,
-        String owner,
         Instant publishedAt
 ) {
 
@@ -33,7 +32,7 @@ public record MongoOutbox(
                                       Stream stream, long sequence, Instant createdAt) {
         return new MongoOutbox(event.generateId(), transactionId, event.getMessageType(), event.getAggregateId(),
                 stream, sequence, event.getDispatchType(), payload, createdAt, Instant.EPOCH,
-                0, true, OutboxStatus.PENDING, null, null);
+                0, true, OutboxStatus.PENDING, null);
     }
 
     public OutboxMessage toMessage() {

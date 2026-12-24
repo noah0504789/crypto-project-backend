@@ -23,7 +23,6 @@ import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Filters.ne;
 import static com.mongodb.client.model.Updates.combine;
 import static com.mongodb.client.model.Updates.set;
-import static com.mongodb.client.model.Updates.unset;
 import static org.example.common.dlq.domain.DlqStatus.COMPLETED;
 import static org.example.common.dlq.domain.DlqStatus.CONSUME_FAILED;
 
@@ -68,12 +67,12 @@ public class MongoDlqAdapter implements DlqPersistencePort {
     @Override
     public void complete(String id) {
         rows.updateOne(and(eq("_id", id), eq("dispatch", MongoDlq.DISPATCH)),
-                combine(set("status", COMPLETED.name()), unset("owner")));
+                set("status", COMPLETED.name()));
     }
 
     @Override
     public void fail(String id, String errorMessage) {
         rows.updateOne(and(eq("_id", id), eq("dispatch", MongoDlq.DISPATCH), ne("status", COMPLETED.name())),
-                combine(set("status", CONSUME_FAILED.name()), set("errorMessage", errorMessage), unset("owner")));
+                combine(set("status", CONSUME_FAILED.name()), set("errorMessage", errorMessage)));
     }
 }
