@@ -38,7 +38,6 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -281,8 +280,26 @@ class JpaOutboxRelayUnitTest {
     }
 
     @Test
-    @DisplayName("완료 표시가 선점을 잃으면 그 키만 이번 차례에서 멈춘다")
-    void publishPending_whenMarkPublishedLosesLease_stopsOnlyThatKey() {
+    @DisplayName("중간 행이 재시도를 기다리면 그 앞까지만 보낸다")
+    void publishPending_whenMiddleRowWaitsForRetry_stopsBeforeIt() {
+        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox waiting = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
+        JpaOutbox last = createOutbox("c", OutboxDispatchType.GENERAL, "room-1");
+        waiting.increaseRetryCnt();
+        ReflectionTestUtils.setField(waiting, "updatedAt", LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()));
+        givenPending(first, waiting, last);
+        when(outboxPublisher.publish(first.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 21, Duration.ofSeconds(30));
+
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        verify(outboxPublisher, never()).publish(waiting.toMessage());
+        verify(outboxPublisher, never()).publish(last.toMessage());
+    }
+
+    @Test
+    @DisplayName("완료 표시 전에 행이 이미 바뀌었으면 그 키만 이번 차례에서 멈춘다")
+    void publishPending_whenRowAlreadyChanged_stopsOnlyThatKey() {
         JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
@@ -490,14 +507,6 @@ class JpaOutboxRelayUnitTest {
                 .filter(row -> row.getStatus() == OutboxStatus.PENDING)
                 .limit(invocation.<Pageable>getArgument(2).getPageSize())
                 .toList());
-        lenient().when(repository.findFirstByDispatchTypeAndStatusAndAggregateTypeAndPartitionKeyOrderByCreatedAtAscIdAsc(
-                any(), eq(OutboxStatus.PENDING), any(), any()
-        )).thenAnswer(invocation -> table.stream()
-                .filter(row -> row.getDispatchType() == invocation.getArgument(0))
-                .filter(row -> row.getStatus() == OutboxStatus.PENDING)
-                .filter(row -> Objects.equals(row.getDestination(), invocation.getArgument(2)))
-                .filter(row -> Objects.equals(row.getPartitionKey(), invocation.getArgument(3)))
-                .findFirst());
         lenient().when(repository.findById(any())).thenAnswer(invocation -> table.stream()
                 .filter(row -> row.getId().equals(invocation.getArgument(0)))
                 .findFirst());

@@ -12,16 +12,16 @@ import java.util.List;
  */
 public interface OutboxRelayStorePort {
 
-    /** 선두 건이 발행 가능한 스트림을 오래된 순으로 돌려준다. 선두가 막힌 스트림은 뒤 건도 기다린다. */
-    List<OutboxStream> readyStreams(OutboxDispatchType type, int limit, Instant now, Duration retryDelay);
-
-    /** 스트림의 선두 건을 가져온다. 잡았다는 표시를 남기지 않아 결과를 기록하기 전에는 같은 건이 다시 나온다. 발행할 수 없으면 null. */
-    ClaimedOutbox claim(OutboxDispatchType type, OutboxStream stream, Instant now, Duration retryDelay);
+    /**
+     * 지금 발행할 수 있는 건을 최대 limit 건 돌려준다. 같은 스트림의 건은 발행 순서대로 나온다.
+     * 재시도 대기나 실패로 막힌 건이 있으면 그 스트림의 뒤 건은 빼고 돌려준다.
+     */
+    List<ReadyOutbox> findReady(OutboxDispatchType type, int limit, Instant now, Duration retryDelay);
 
     /** 브로커 ACK 뒤 완료로 기록한다. 이미 PENDING 이 아니면 false. */
-    boolean markPublished(ClaimedOutbox claimed);
+    boolean markPublished(ReadyOutbox outbox);
 
-    void recordFailure(ClaimedOutbox claimed, int maxAttempts, Instant retryAt);
+    void recordFailure(ReadyOutbox outbox, int maxAttempts, Instant retryAt);
 
     int requeueFailed(int limit);
 }

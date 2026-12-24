@@ -5,9 +5,8 @@ import jakarta.annotation.PreDestroy;
 import lombok.extern.slf4j.Slf4j;
 import org.example.common.dlq.application.port.out.DlqMessage;
 import org.example.common.outbox.application.port.in.OutboxRelayUseCase;
-import org.example.common.outbox.application.port.out.ClaimedOutbox;
 import org.example.common.outbox.application.port.out.EventPublisherPort;
-import org.example.common.outbox.application.port.out.OutboxStream;
+import org.example.common.outbox.application.port.out.ReadyOutbox;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.time.Clock;
 import org.springframework.stereotype.Service;
@@ -17,12 +16,14 @@ import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
+import java.util.Collection;
 import java.util.EnumMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.RejectedExecutionException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 /** 저장소(MySQL·서비스별 MongoDB)의 미발행 Outbox·DLQ 를 Kafka 로 보낸다. 저장소 접근은 포트로만 한다. */
 @Slf4j
@@ -50,9 +51,9 @@ public class OutboxRelayService implements OutboxRelayUseCase {
     public void publishPending(OutboxDispatchType type, int batchSize, int maxRetryCnt, Duration retryDelay) {
         forEachStore(store -> {
             Scheduler storage = storageSchedulers.get(type);
-            Run run = new Run(store, type, batchSize, maxRetryCnt, retryDelay, storage, new AtomicInteger());
-            Mono.fromCallable(() -> store.outbox().readyStreams(type, batchSize, clock.now(), retryDelay))
-                    .flatMapMany(Flux::fromIterable)
+            Run run = new Run(store, type, maxRetryCnt, retryDelay, storage);
+            Mono.fromCallable(() -> store.outbox().findReady(type, batchSize, clock.now(), retryDelay))
+                    .flatMapIterable(OutboxRelayService::groupByStream)
                     .flatMap(stream -> publishStream(run, stream), batchSize)
                     .subscribeOn(storage)
                     .blockLast();
@@ -64,31 +65,29 @@ public class OutboxRelayService implements OutboxRelayUseCase {
         storageSchedulers.values().forEach(Scheduler::dispose);
     }
 
-    // 한 키는 앞 건의 완료 표시가 끝나야 다음 건을 잡는다.
-    private Mono<Void> publishStream(Run run, OutboxStream stream) {
-        return Mono.defer(() -> publishHead(run, stream))
-                .repeat()
+    private static Collection<List<ReadyOutbox>> groupByStream(List<ReadyOutbox> ready) {
+        return ready.stream()
+                .collect(Collectors.groupingBy(ReadyOutbox::stream, LinkedHashMap::new, Collectors.toList()))
+                .values();
+    }
+
+    // 한 키는 앞 건의 완료 표시가 끝나야 다음 건을 보내고, 실패하면 나머지를 다음 차례로 넘긴다.
+    private Mono<Void> publishStream(Run run, List<ReadyOutbox> stream) {
+        return Flux.fromIterable(stream)
+                .concatMap(outbox -> publish(run, outbox))
                 .takeWhile(Boolean::booleanValue)
                 .then();
     }
 
-    private Mono<Boolean> publishHead(Run run, OutboxStream stream) {
-        if (run.submitted().get() == run.batchSize()) {
-            return Mono.just(false);
-        }
-        ClaimedOutbox claimed = run.store().outbox().claim(run.type(), stream, clock.now(), run.retryDelay());
-        if (claimed == null) {
-            return Mono.just(false);
-        }
-        run.submitted().incrementAndGet();
-        return Mono.fromCompletionStage(() -> publisher.publish(claimed.message()))
+    private Mono<Boolean> publish(Run run, ReadyOutbox outbox) {
+        return Mono.fromCompletionStage(() -> publisher.publish(outbox.message()))
                 .publishOn(run.storage())
                 .thenReturn(true)
                 .onErrorResume(error -> !isShutdownRejection(run, error), error -> {
-                    recordFailure(run, claimed, error);
+                    recordFailure(run, outbox, error);
                     return Mono.just(false);
                 })
-                .map(sent -> sent && markPublished(run, claimed));
+                .map(sent -> sent && markPublished(run, outbox));
     }
 
     // 종료로 정리된 스케줄러가 ACK를 넘겨받지 못한 경우다. 전송 실패가 아니므로 행을 PENDING 으로 둔다.
@@ -96,19 +95,19 @@ public class OutboxRelayService implements OutboxRelayUseCase {
         return error instanceof RejectedExecutionException && run.storage().isDisposed();
     }
 
-    private boolean markPublished(Run run, ClaimedOutbox claimed) {
-        boolean recorded = run.store().outbox().markPublished(claimed);
+    private boolean markPublished(Run run, ReadyOutbox outbox) {
+        boolean recorded = run.store().outbox().markPublished(outbox);
         count(run.store().name(), run.type(), recorded ? "published" : "lost_lease");
         return recorded;
     }
 
-    private void recordFailure(Run run, ClaimedOutbox claimed, Throwable error) {
+    private void recordFailure(Run run, ReadyOutbox outbox, Throwable error) {
         OutboxRelayStore store = run.store();
-        count(store.name(), run.type(), claimed.attempts() + 1 >= run.maxRetryCnt() ? "failed" : "retry");
+        count(store.name(), run.type(), outbox.attempts() + 1 >= run.maxRetryCnt() ? "failed" : "retry");
         log.warn("[outbox] publish failed. store={}, id={}, txId={}, topic={}, attempts={}",
-                store.name(), claimed.message().id(), claimed.message().transactionId(),
-                claimed.message().destination(), claimed.attempts() + 1, error);
-        store.outbox().recordFailure(claimed, run.maxRetryCnt(), clock.now().plus(run.retryDelay()));
+                store.name(), outbox.message().id(), outbox.message().transactionId(),
+                outbox.message().destination(), outbox.attempts() + 1, error);
+        store.outbox().recordFailure(outbox, run.maxRetryCnt(), clock.now().plus(run.retryDelay()));
     }
 
     @Override
@@ -156,7 +155,7 @@ public class OutboxRelayService implements OutboxRelayUseCase {
                 .increment();
     }
 
-    private record Run(OutboxRelayStore store, OutboxDispatchType type, int batchSize, int maxRetryCnt,
-                       Duration retryDelay, Scheduler storage, AtomicInteger submitted) {
+    private record Run(OutboxRelayStore store, OutboxDispatchType type, int maxRetryCnt,
+                       Duration retryDelay, Scheduler storage) {
     }
 }

@@ -1,26 +1,27 @@
 package org.example.common.outbox.adapter.out;
 
 import lombok.RequiredArgsConstructor;
-import org.example.common.outbox.application.port.out.ClaimedOutbox;
+import org.example.common.outbox.application.port.out.ReadyOutbox;
 import org.example.common.outbox.application.port.out.OutboxRelayStorePort;
 import org.example.common.outbox.application.port.out.OutboxStream;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.outbox.domain.OutboxStatus;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Set;
 
 /**
  * MySQL Outbox 의 릴레이 접근. 재시도 대기는 마지막 실패 시각(updatedAt)으로 판단한다.
- * 상태 변경은 건마다 Repository 호출 하나로 커밋된다.
+ * 상태 변경은 건마다 트랜잭션 하나로 커밋된다.
  */
 @Component
 @RequiredArgsConstructor
@@ -29,36 +30,29 @@ public class JpaOutboxRelayAdapter implements OutboxRelayStorePort {
     private final JpaOutboxRepository jpaOutboxRepository;
 
     @Override
-    public List<OutboxStream> readyStreams(OutboxDispatchType type, int limit, Instant now, Duration retryDelay) {
+    public List<ReadyOutbox> findReady(OutboxDispatchType type, int limit, Instant now, Duration retryDelay) {
         List<JpaOutbox> pendings = jpaOutboxRepository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
                 type, OutboxStatus.PENDING, PageRequest.of(0, limit)
         );
-        Map<OutboxStream, JpaOutbox> heads = new LinkedHashMap<>();
-        for (JpaOutbox outbox : pendings) {
-            heads.putIfAbsent(streamOf(outbox), outbox);
-        }
         LocalDateTime retryCutoff = retryCutoff(now, retryDelay);
-        List<OutboxStream> ready = new ArrayList<>();
-        heads.forEach((stream, head) -> {
-            if (!isWaitingForRetry(head, retryCutoff)) {
-                ready.add(stream);
+        Set<OutboxStream> blocked = new HashSet<>();
+        List<ReadyOutbox> ready = new ArrayList<>();
+        for (JpaOutbox outbox : pendings) {
+            OutboxStream stream = streamOf(outbox);
+            if (isWaitingForRetry(outbox, retryCutoff)) {
+                blocked.add(stream);
             }
-        });
+            if (!blocked.contains(stream)) {
+                ready.add(new ReadyOutbox(outbox.toMessage(), stream, outbox.getRetryCnt() == null ? 0 : outbox.getRetryCnt()));
+            }
+        }
         return ready;
     }
 
     @Override
-    public ClaimedOutbox claim(OutboxDispatchType type, OutboxStream stream, Instant now, Duration retryDelay) {
-        return jpaOutboxRepository.findFirstByDispatchTypeAndStatusAndAggregateTypeAndPartitionKeyOrderByCreatedAtAscIdAsc(
-                        type, OutboxStatus.PENDING, stream.destination(), stream.partitionKey())
-                .filter(head -> !isWaitingForRetry(head, retryCutoff(now, retryDelay)))
-                .map(head -> new ClaimedOutbox(head.toMessage(), stream, head.getRetryCnt() == null ? 0 : head.getRetryCnt()))
-                .orElse(null);
-    }
-
-    @Override
-    public boolean markPublished(ClaimedOutbox claimed) {
-        return jpaOutboxRepository.findById(claimed.message().id())
+    @Transactional("transactionManager")
+    public boolean markPublished(ReadyOutbox outbox) {
+        return jpaOutboxRepository.findById(outbox.message().id())
                 .filter(row -> row.getStatus() == OutboxStatus.PENDING)
                 .map(row -> {
                     row.markPublished();
@@ -69,8 +63,9 @@ public class JpaOutboxRelayAdapter implements OutboxRelayStorePort {
     }
 
     @Override
-    public void recordFailure(ClaimedOutbox claimed, int maxAttempts, Instant retryAt) {
-        jpaOutboxRepository.findById(claimed.message().id()).ifPresent(row -> {
+    @Transactional("transactionManager")
+    public void recordFailure(ReadyOutbox outbox, int maxAttempts, Instant retryAt) {
+        jpaOutboxRepository.findById(outbox.message().id()).ifPresent(row -> {
             row.increaseRetryCnt();
             if (row.isRetryExhausted(maxAttempts)) {
                 row.markFailed();
