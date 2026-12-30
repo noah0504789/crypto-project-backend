@@ -25,6 +25,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -456,7 +457,7 @@ class UserControllerE2ETest {
                 "encoded-password"
         );
 
-        user.addRole(User.getDefaultRole());
+        user.addRole(User.getDefaultRole(), Instant.now());
 
         ReflectionTestUtils.setField(user, "publicId", publicId);
         ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.now());

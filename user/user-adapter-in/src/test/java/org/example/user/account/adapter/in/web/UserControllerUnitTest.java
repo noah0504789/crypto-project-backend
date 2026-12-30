@@ -21,6 +21,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.net.URI;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -225,7 +226,7 @@ class UserControllerUnitTest {
                 "encoded-password"
         );
 
-        user.addRole(role);
+        user.addRole(role, Instant.now());
 
         ReflectionTestUtils.setField(user, "publicId", publicId);
         ReflectionTestUtils.setField(user, "createdAt", LocalDateTime.now());

@@ -17,4 +17,5 @@ dependencies {
     implementation(libs.micrometer.registry.prometheus)
 
     testImplementation project(':common:common-test')
+    testImplementation(libs.spring.boot.starter.data.jpa)
 }

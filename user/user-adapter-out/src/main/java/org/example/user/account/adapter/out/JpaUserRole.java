@@ -1,43 +1,39 @@
 package org.example.user.account.adapter.out;
 
-import jakarta.persistence.*;
-import lombok.*;
-import org.example.common.id.annotation.SnowflakeId;
-import org.example.common.jpa.BaseEntity;
-import org.example.user.role.adapter.out.JpaRole;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embeddable;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
 import org.example.user.role.domain.model.RoleEnum;
+import org.example.user.role.domain.model.UserRole;
 
-@Entity
-@Table(name = "user_role")
+import java.time.Instant;
+
+/** Hibernate 가 값 비교로 바뀐 행만 고르므로 equals/hashCode 가 없으면 저장할 때마다 역할 행을 지우고 다시 넣는다. */
+@Embeddable
 @Getter
-@Builder(access = AccessLevel.PRIVATE)
+@EqualsAndHashCode
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-public class JpaUserRole extends BaseEntity {
+public class JpaUserRole {
 
-    @Id
-    @SnowflakeId
-    private Long id;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 20)
+    private RoleEnum role;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", nullable = false)
-    private JpaUser user;
+    @Column(name = "granted_at", nullable = false)
+    private Instant grantedAt;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "role_id", nullable = false)
-    private JpaRole role;
-
-    public static JpaUserRole of(
-            JpaUser user,
-            JpaRole role
-    ) {
-        return JpaUserRole.builder()
-                .user(user)
-                .role(role)
-                .build();
+    public static JpaUserRole fromDomain(UserRole userRole) {
+        return new JpaUserRole(userRole.role(), userRole.grantedAt());
     }
 
-    public RoleEnum toDomainRole() {
-        return role.getName();
+    public UserRole toDomain() {
+        return new UserRole(role, grantedAt);
     }
 }

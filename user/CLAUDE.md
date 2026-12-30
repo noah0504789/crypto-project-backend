@@ -18,13 +18,13 @@
 
 - **의존 방향 유지**: adapter-in/out → application → domain. `user-domain`은 프레임워크 비의존(코어만). domain 객체가 Repository/gRPC를 직접 호출하지 않는다. 상세는 `../.claude/rules/architecture.md`.
 - **Command/Query 분리 유지**: `UserCommandService`(write, `@Transactional`) / `UserQueryService`(read, `@Transactional(readOnly=true)`). UseCase 인터페이스(`UserCommandUseCase`/`UserQueryUseCase`)를 통해서만 어댑터가 호출한다.
-- **Port & Adapter**: 영속성은 `UserPersistencePort`(application) ↔ `JpaUserAdapter`(adapter-out)를 경유한다. 도메인은 `RoleEnum`으로 역할을 다루고, 어댑터에서만 DB 역할 행과 연결한다. 서비스에서 JPA Repository를 직접 주입하지 않는다.
+- **Port & Adapter**: 영속성은 `UserPersistencePort`(application) ↔ `JpaUserAdapter`(adapter-out)를 경유한다. 역할은 `UserRole`(역할 + 부여 시각) 값으로 다루고 별도 엔티티를 두지 않는다. 서비스에서 JPA Repository를 직접 주입하지 않는다.
 - **도메인 상태 변경은 도메인 메서드로**: 닉네임은 `User.updateNickname`, 권한은 `User.addRole`. 엔티티 setter/public builder를 열지 않는다(현재 builder는 `PRIVATE`).
 - **식별자 구분**: 내부 PK `id`(Snowflake)는 외부로 노출하지 않는다. 외부 식별자는 `publicId`(UUID)다. REST/gRPC 응답의 `id`는 `publicId`를 담는다 — 이 규칙을 깨지 않는다.
 - **권한 문자열은 계약**: `RoleEnum.getName()`이 만드는 `ROLE_USER`/`ROLE_ADMIN`은 게이트웨이 `hasRole` 및 JWT `roles` claim과 맞물린 외부 계약이다(`RoleKey.PREFIX`). 임의 변경 금지(→ `../.claude/rules/external-contracts.md`).
 - **gRPC 계약(`user.v1`) 변경은 external-contracts 절차**: `protobuf/.../user/v1/user-service.proto`를 바꾸면 소비자(oauth2-client, oauth2-authorization-server)를 함께 재빌드하고 field number 재사용을 금지한다. proto 재생성: `./gradlew :protobuf:build`.
 - **REST 경로·포트·DB 설정은 원격 Config**: `git-config-repo/dynamic/user-service.yml`(`api-path.user.*`, 포트, `mysql.*`). 경로를 바꾸면 게이트웨이 route/security(`spring-cloud-api-gateway`)와 함께 검토한다.
-- **스키마 변경은 계약**: `user-bootstrap/.../sql/schema.sql`의 unique(`uk_user_public_id`, `uk_user_email`), FK, 기본 role 시드(`INSERT ... 'USER'`)를 영향 분석 없이 바꾸지 않는다. `nickname`에는 현재 DB unique가 없다(§확인 필요).
+- **스키마 변경은 계약**: `user-bootstrap/.../sql/schema.sql`의 unique(`uk_user_public_id`, `uk_user_email`), `user_role`의 PK·FK·CHECK를 영향 분석 없이 바꾸지 않는다. `nickname`에는 현재 DB unique가 없다(§확인 필요).
 - **X-User-Id 신뢰**: `UserController`는 게이트웨이가 넣는 `X-User-Id`(`HttpHeaderKey.USER_ID_VALUE`)를 `publicId`로 신뢰한다. 이 헤더 소비/신뢰 방식을 바꿀 때는 게이트웨이의 헤더 주입·외부 헤더 제거 동작과 함께 본다(`../docs/modules/API_GATEWAY.md` §10).
 - 보안 관련(비밀번호 인코딩, 권한, 헤더 신뢰) 변경은 `../.claude/rules/security.md`도 함께 적용한다.
 

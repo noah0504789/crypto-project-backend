@@ -5,13 +5,10 @@ import lombok.*;
 import org.example.common.id.annotation.SnowflakeId;
 import org.example.common.jpa.BaseEntity;
 import org.example.user.account.domain.model.User;
-import org.example.user.role.adapter.out.JpaRole;
-import org.example.user.role.domain.model.RoleEnum;
 
 import java.util.HashSet;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 @Entity
@@ -38,11 +35,8 @@ public class JpaUser extends BaseEntity {
     private String password;
 
     @Builder.Default
-    @OneToMany(
-            mappedBy = "user",
-            cascade = CascadeType.ALL,
-            orphanRemoval = true
-    )
+    @ElementCollection
+    @CollectionTable(name = "user_role", joinColumns = @JoinColumn(name = "user_id", nullable = false))
     private Set<JpaUserRole> roles = new HashSet<>();
 
     @PrePersist
@@ -56,26 +50,16 @@ public class JpaUser extends BaseEntity {
         }
     }
 
-    public static JpaUser fromDomain(
-            User user,
-            Function<RoleEnum, JpaRole> roleResolver
-    ) {
-        JpaUser jpaUser = JpaUser.builder()
+    public static JpaUser fromDomain(User user) {
+        return JpaUser.builder()
                 .id(user.getId())
                 .publicId(user.getPublicId())
                 .sub(user.getSub())
                 .email(user.getEmail())
                 .nickname(user.getNickname())
                 .password(user.getPassword())
-                .roles(new HashSet<>())
+                .roles(user.getRoles().stream().map(JpaUserRole::fromDomain).collect(Collectors.toSet()))
                 .build();
-
-        user.getRoles().forEach(role -> {
-            JpaRole jpaRole = roleResolver.apply(role);
-            jpaUser.roles.add(JpaUserRole.of(jpaUser, jpaRole));
-        });
-
-        return jpaUser;
     }
 
     public User toDomain() {
@@ -86,7 +70,7 @@ public class JpaUser extends BaseEntity {
                 email,
                 nickname,
                 password,
-                roles == null ? new HashSet<>() : roles.stream().map(JpaUserRole::toDomainRole).collect(Collectors.toSet()),
+                roles == null ? new HashSet<>() : roles.stream().map(JpaUserRole::toDomain).collect(Collectors.toSet()),
                 createdAt,
                 updatedAt
         );

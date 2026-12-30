@@ -1,5 +1,6 @@
 package org.example.user.account.application.service;
 
+import org.example.common.time.Clock;
 import org.example.user.account.application.port.out.UserPersistencePort;
 import org.example.user.account.application.service.command.SignUpLocalCommand;
 import org.example.user.account.application.service.command.SignUpOauth2Command;
@@ -8,18 +9,19 @@ import org.example.user.account.application.exception.UserNotFoundException;
 import org.example.user.account.domain.exception.UserAccessDeniedException;
 import org.example.user.account.domain.model.User;
 import org.example.user.role.domain.model.RoleEnum;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,7 +45,9 @@ class UserCommandServiceUnitTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
-    @InjectMocks
+    @Mock
+    private Clock clock;
+
     private UserCommandService sut;
 
     private static final UUID PUBLIC_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -54,6 +58,13 @@ class UserCommandServiceUnitTest {
     private static final String PASSWORD = "raw-password";
     private static final String ENCODED_PASSWORD = "encoded-password";
     private static final String SUB = "oauth2-sub";
+    private static final Instant NOW = Instant.parse("2026-01-01T00:00:00.123456789Z");
+    private static final Instant GRANTED_AT = Instant.parse("2026-01-01T00:00:00.123Z");
+
+    @BeforeEach
+    void setUp() {
+        sut = new UserCommandService(userRepository, passwordEncoder, clock);
+    }
 
     @Nested
     @DisplayName("updateProfile")
@@ -135,10 +146,11 @@ class UserCommandServiceUnitTest {
     class SignUpOauth2Test {
 
         @Test
-        @DisplayName("기본 권한을 부여하고 OAuth2 유저를 저장한다")
+        @DisplayName("기본 권한과 밀리초로 맞춘 부여 시각을 넣어 OAuth2 유저를 저장한다")
         void signUpOauth2_should_create_oauth2_user_with_default_role_and_save() {
             // given
             RoleEnum defaultRole = RoleEnum.USER;
+            given(clock.now()).willReturn(NOW);
             User newUser = mock(User.class);
             User savedUser = mock(User.class);
 
@@ -166,7 +178,7 @@ class UserCommandServiceUnitTest {
                 InOrder inOrder = inOrder(newUser, userRepository);
 
                 inOrder.verify(userRepository).existsByNickname(NICKNAME);
-                inOrder.verify(newUser).addRole(defaultRole);
+                inOrder.verify(newUser).addRole(defaultRole, GRANTED_AT);
                 inOrder.verify(userRepository).save(newUser);
 
                 mockedUser.verify(User::getDefaultRole);
@@ -179,6 +191,7 @@ class UserCommandServiceUnitTest {
         void signUpOauth2_should_append_numeric_suffix_when_nickname_exists() {
             // given
             RoleEnum defaultRole = RoleEnum.USER;
+            given(clock.now()).willReturn(NOW);
             User newUser = mock(User.class);
             User savedUser = mock(User.class);
 
@@ -207,7 +220,7 @@ class UserCommandServiceUnitTest {
                 verify(userRepository).existsByNickname("noah");
                 verify(userRepository).existsByNickname("noah_1");
                 verify(userRepository).existsByNickname("noah_2");
-                verify(newUser).addRole(defaultRole);
+                verify(newUser).addRole(defaultRole, GRANTED_AT);
                 verify(userRepository).save(newUser);
                 mockedUser.verify(() -> User.ofOAuth2(SUB, EMAIL, "noah_2"));
             }
@@ -219,10 +232,11 @@ class UserCommandServiceUnitTest {
     class SignUpLocalTest {
 
         @Test
-        @DisplayName("비밀번호를 암호화하고 기본 권한을 부여한 뒤 로컬 유저를 저장한다")
+        @DisplayName("비밀번호를 암호화하고 기본 권한과 밀리초로 맞춘 부여 시각을 넣은 뒤 로컬 유저를 저장한다")
         void signUpLocal_should_encode_password_create_local_user_with_default_role_and_save() {
             // given
             RoleEnum defaultRole = RoleEnum.USER;
+            given(clock.now()).willReturn(NOW);
             User newUser = mock(User.class);
             User savedUser = mock(User.class);
 
@@ -254,7 +268,7 @@ class UserCommandServiceUnitTest {
                 );
 
                 inOrder.verify(passwordEncoder).encode(PASSWORD);
-                inOrder.verify(newUser).addRole(defaultRole);
+                inOrder.verify(newUser).addRole(defaultRole, GRANTED_AT);
                 inOrder.verify(userRepository).save(newUser);
 
                 mockedUser.verify(User::getDefaultRole);

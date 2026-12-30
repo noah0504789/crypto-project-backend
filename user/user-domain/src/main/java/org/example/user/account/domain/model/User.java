@@ -4,6 +4,7 @@ import lombok.*;
 import org.example.common.time.ServiceTimeConverter;
 import org.example.user.account.domain.exception.UserAccessDeniedException;
 import org.example.user.role.domain.model.RoleEnum;
+import org.example.user.role.domain.model.UserRole;
 
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -28,7 +29,7 @@ public class User {
     private String password;
 
     @Builder.Default
-    private Set<RoleEnum> roles = new HashSet<>();
+    private Set<UserRole> roles = new HashSet<>();
 
     protected LocalDateTime createdAt;
     protected LocalDateTime updatedAt;
@@ -60,7 +61,7 @@ public class User {
             String email,
             String nickname,
             String password,
-            Set<RoleEnum> roles,
+            Set<UserRole> roles,
             LocalDateTime createdAt,
             LocalDateTime updatedAt
     ) {
@@ -83,11 +84,11 @@ public class User {
 
     public List<String> getRoleNames() {
         return getRoles().stream()
-                .map(RoleEnum::getName)
+                .map(userRole -> userRole.role().getName())
                 .toList();
     }
 
-    public Set<RoleEnum> getRoles() {
+    public Set<UserRole> getRoles() {
         return roles == null ? Set.of() : Collections.unmodifiableSet(roles);
     }
 
@@ -96,10 +97,11 @@ public class User {
             return false;
         }
 
-        return roles.contains(role);
+        return roles.stream().anyMatch(userRole -> userRole.role() == role);
     }
 
-    public void addRole(RoleEnum role) {
+    /** 이미 가진 역할이면 처음 부여한 시각을 유지한다. */
+    public void addRole(RoleEnum role, Instant grantedAt) {
         if (role == null) {
             throw new IllegalArgumentException("role must not be null");
         }
@@ -108,7 +110,9 @@ public class User {
             this.roles = new HashSet<>();
         }
 
-        this.roles.add(role);
+        if (!hasRole(role)) {
+            this.roles.add(new UserRole(role, grantedAt));
+        }
     }
 
     public void validateOwner(UUID actorPublicId) {

@@ -198,7 +198,7 @@ graph TB
 ## 6. 데이터 저장소
 
 - **MySQL**: user, market, outbox-poller. `spring.sql.init`로 `classpath:sql/schema.sql` 초기화. 스키마 힌트:
-  - `user`: PK `id`(Snowflake), `public_id` UUID unique(updatable=false), `email` not null. `role`(name unique), `user_role`. (`JpaUser`, `JpaRole.java`, `JpaUserRole.java`)
+  - `user`: PK `id`(Snowflake), `public_id` UUID unique(updatable=false), `email` not null. `user_role`: PK `(user_id, role)`, `granted_at`, `role` CHECK(`USER`·`ADMIN`). (`JpaUser`, `JpaUserRole`)
   - `market`: unique `uk_markets_market_code`. (`JpaMarket`)
   - `price_alert_setting`: 복합 unique `(user_public_id, market_id)` + index `(market_id)`. (`JpaPriceAlertSetting`)
 - **MongoDB**: chat, notification.
