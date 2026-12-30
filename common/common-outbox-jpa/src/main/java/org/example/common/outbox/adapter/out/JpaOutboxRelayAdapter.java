@@ -64,14 +64,18 @@ public class JpaOutboxRelayAdapter implements OutboxRelayStorePort {
 
     @Override
     @Transactional("transactionManager")
-    public void recordFailure(ReadyOutbox outbox, int maxAttempts, Instant retryAt) {
-        jpaOutboxRepository.findById(outbox.message().id()).ifPresent(row -> {
-            row.increaseRetryCnt();
-            if (row.isRetryExhausted(maxAttempts)) {
-                row.markFailed();
-            }
-            jpaOutboxRepository.save(row);
-        });
+    public boolean recordFailure(ReadyOutbox outbox, int maxAttempts, Instant retryAt) {
+        return jpaOutboxRepository.findById(outbox.message().id())
+                .map(row -> {
+                    row.increaseRetryCnt();
+                    boolean exhausted = row.isRetryExhausted(maxAttempts);
+                    if (exhausted) {
+                        row.markFailed();
+                    }
+                    jpaOutboxRepository.save(row);
+                    return exhausted;
+                })
+                .orElse(false);
     }
 
     @Override

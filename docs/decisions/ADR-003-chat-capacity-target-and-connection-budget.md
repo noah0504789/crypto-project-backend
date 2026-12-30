@@ -3,7 +3,7 @@
 - 상태: 채택됨
 - 범위: chat 메시지 실시간 경로(websocket-gateway STOMP 팬아웃, chat outbox 기록)와 MySQL 커넥션 배분
 
-> MongoDB Outbox 전환 이후 chat의 MySQL 커넥션 예산은 0이다. 아래 MySQL 풀 크기와 지연 수치는 이전 경로의 측정 기록이다. 새 경로의 ACK 지연과 방별 순번 충돌률은 같은 부하로 다시 측정해야 한다.
+> MongoDB Outbox 전환 이후 chat의 MySQL 커넥션 예산은 0이다. 아래 MySQL 풀 크기와 지연 수치는 이전 경로의 측정 기록이다. 새 경로의 ACK 지연은 같은 부하로 다시 측정해야 한다.
 
 ## 한 줄 요약
 

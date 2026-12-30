@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.example.common.outbox.domain.OutboxDispatchType.BROADCAST;
@@ -55,10 +56,9 @@ class MongoOutboxIntegrationTest {
     }
 
     @Test
-    @DisplayName("기존 BSON 순번과 문서를 이어서 발행하고 토픽·키·이벤트 ID를 유지한다")
+    @DisplayName("이전 버전이 순번과 함께 남긴 문서부터 이어서 발행하고 토픽·키·이벤트 ID를 유지한다")
     void continuesLegacyStream() {
         Document stream = new Document("destination", "topic").append("key", "room");
-        mongo.getCollection("outbox_sequence").insertOne(new Document("_id", stream).append("sequence", 8L));
         MongoCollection<Document> rows = mongo.getCollection("outbox");
         rows.insertOne(new Document("_id", "old").append("stream", stream).append("sequence", 8L)
                 .append("transactionId", "tx").append("aggregateId", "id").append("eventType", "event.v1")
@@ -76,7 +76,8 @@ class MongoOutboxIntegrationTest {
         assertThat(first.message().payload()).isEqualTo("original");
         assertThat(store.markPublished(first)).isTrue();
         assertThat(rows.find(new Document("_id", "old")).first().getDate("publishedAt")).isNotNull();
-        Document next = rows.find(new Document("sequence", 9L)).first();
+        Document next = rows.find(new Document("_id", new Document("$ne", "old"))).first();
+        assertThat(next).doesNotContainKey("sequence");
         assertThat(next.get("stream")).isEqualTo(stream);
         assertThat(next.getString("status")).isEqualTo("PENDING");
         assertThat(next.getString("dispatch")).isEqualTo("BROADCAST");
@@ -113,7 +114,6 @@ class MongoOutboxIntegrationTest {
         });
         assertThat(mongo.getCollection("messages").countDocuments()).isZero();
         assertThat(mongo.getCollection("outbox").countDocuments()).isZero();
-        assertThat(mongo.getCollection("outbox_sequence").countDocuments()).isZero();
     }
 
     @Test
@@ -126,34 +126,42 @@ class MongoOutboxIntegrationTest {
         assertThat(again).isEqualTo(interrupted);
         assertThat(store.markPublished(again)).isTrue();
         assertThat(store.markPublished(interrupted)).isFalse();
-        store.recordFailure(interrupted, 1, now);
+        assertThat(store.recordFailure(interrupted, 1, now)).isFalse();
         assertThat(mongo.getCollection("outbox").find(new Document("_id", again.message().id())).first().getString("status"))
                 .isEqualTo("PUBLISHED");
         assertThat(store.findReady(BROADCAST, 10, now, Duration.ZERO)).isEmpty();
     }
 
     @Test
-    void failedHeadBlocksOnlyItsOwnKeyUntilRequeued() {
-        tx.executeWithoutResult(status -> {
-            writer.saveAll(events("one"));
-            writer.saveAll(events("one"));
-        });
+    @DisplayName("재시도를 기다리는 건은 같은 키를 막고, FAILED가 되면 건너뛰며, 복구하면 다시 보낸다")
+    void waitingHeadBlocksItsKeyButFailedHeadIsSkippedUntilRequeued() {
+        tx.executeWithoutResult(status -> writer.saveAll(AbstractOutboxEventList.of(Events::new,
+                envelope("a", "one"), envelope("b", "one"), envelope("c", "two"))));
         Instant now = Instant.now();
-        ReadyOutbox first = store.findReady(BROADCAST, 10, now, Duration.ZERO).get(0);
-        store.recordFailure(first, 2, now.plusSeconds(2));
-        assertThat(store.findReady(BROADCAST, 10, now, Duration.ZERO)).isEmpty();
-        ReadyOutbox retry = store.findReady(BROADCAST, 10, now.plusSeconds(3), Duration.ZERO).get(0);
-        assertThat(retry.message()).isEqualTo(first.message());
+        ReadyOutbox first = ready("a", now);
+        assertThat(store.recordFailure(first, 2, now.plusSeconds(2))).isFalse();
+        assertThat(readyAggregates(now)).containsExactly("c");
+
+        ReadyOutbox retry = ready("a", now.plusSeconds(3));
         assertThat(retry.attempts()).isEqualTo(1);
-        store.recordFailure(retry, 2, now);
-        tx.executeWithoutResult(status -> writer.saveAll(events("two")));
-        assertThat(store.findReady(BROADCAST, 10, now, Duration.ZERO)).extracting(row -> row.stream().partitionKey()).containsExactly("two");
+        assertThat(store.recordFailure(retry, 2, now.plusSeconds(60))).isTrue();
+        assertThat(readyAggregates(now)).containsExactlyInAnyOrder("b", "c");
+
         store.requeueFailed(1);
-        List<ReadyOutbox> recovered = store.findReady(BROADCAST, 10, now, Duration.ZERO).stream()
-                .filter(row -> row.stream().partitionKey().equals("one")).toList();
-        assertThat(recovered).hasSize(2);
-        assertThat(recovered.get(0).message()).isEqualTo(first.message());
-        assertThat(store.markPublished(recovered.get(0))).isTrue();
+        assertThat(readyAggregates(now)).containsExactlyInAnyOrder("a", "b", "c").containsSubsequence("a", "b");
+        assertThat(ready("a", now).message()).isEqualTo(first.message());
+    }
+
+    @Test
+    @DisplayName("키가 겹치는 두 트랜잭션이 동시에 열려 있어도 둘 다 커밋된다")
+    void overlappingKeysDoNotConflict() {
+        tx.executeWithoutResult(outer -> {
+            writer.saveAll(AbstractOutboxEventList.of(Events::new, envelope("first", "shared"), envelope("first", "user-1")));
+            CompletableFuture.runAsync(() -> tx.executeWithoutResult(inner -> writer.saveAll(
+                    AbstractOutboxEventList.of(Events::new, envelope("second", "shared"), envelope("second", "user-2"))))).join();
+        });
+
+        assertThat(readyAggregates(Instant.now())).containsExactlyInAnyOrder("first", "first", "second", "second");
     }
 
     @Test
@@ -166,7 +174,7 @@ class MongoOutboxIntegrationTest {
 
         assertThat(ready).filteredOn(row -> row.stream().partitionKey().equals("quiet")).hasSize(1);
         List<String> busy = ready.stream().filter(row -> row.stream().partitionKey().equals("busy"))
-                .map(row -> mongo.getCollection("outbox").find(new Document("_id", row.message().id())).first().getString("aggregateId"))
+                .map(this::aggregateOf)
                 .toList();
         assertThat(busy).containsExactly("busy-1", "busy-2");
     }
@@ -197,17 +205,26 @@ class MongoOutboxIntegrationTest {
     }
 
     @Test
-    @DisplayName("한 목록 안의 같은 키 이벤트는 목록 순서대로 이어지는 순번을 받고, 다른 키와는 따로 센다")
-    void assignsSequencesPerStreamInListOrder() {
+    @DisplayName("한 목록 안의 같은 키 이벤트는 목록 순서대로 나온다")
+    void keepsListOrderWithinStream() {
         tx.executeWithoutResult(status -> writer.saveAll(AbstractOutboxEventList.of(Events::new,
-                envelope("first", "a"), envelope("second", "b"), envelope("third", "a"))));
-        tx.executeWithoutResult(status -> writer.saveAll(events("a")));
+                envelope("first", "a"), envelope("second", "a"), envelope("third", "a"))));
 
-        MongoCollection<Document> rows = mongo.getCollection("outbox");
-        assertThat(rows.find(new Document("aggregateId", "first")).first().getLong("sequence")).isEqualTo(1L);
-        assertThat(rows.find(new Document("aggregateId", "third")).first().getLong("sequence")).isEqualTo(2L);
-        assertThat(rows.find(new Document("aggregateId", "second")).first().getLong("sequence")).isEqualTo(1L);
-        assertThat(rows.find(new Document("aggregateId", "id")).first().getLong("sequence")).isEqualTo(3L);
+        assertThat(readyAggregates(Instant.now())).containsExactly("first", "second", "third");
+    }
+
+    private ReadyOutbox ready(String aggregateId, Instant now) {
+        return store.findReady(BROADCAST, 10, now, Duration.ZERO).stream()
+                .filter(row -> aggregateOf(row).equals(aggregateId))
+                .findFirst().orElseThrow();
+    }
+
+    private List<String> readyAggregates(Instant now) {
+        return store.findReady(BROADCAST, 10, now, Duration.ZERO).stream().map(this::aggregateOf).toList();
+    }
+
+    private String aggregateOf(ReadyOutbox row) {
+        return mongo.getCollection("outbox").find(new Document("_id", row.message().id())).first().getString("aggregateId");
     }
 
     private static OutboxEnvelope<String> envelope(String aggregateId, String key) {

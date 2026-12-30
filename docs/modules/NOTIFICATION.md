@@ -32,7 +32,7 @@
 |---|---|
 | Gradle·실행 | `:notification:*` 헥사고날 멀티모듈, `:notification:notification-bootstrap`(`crypto-notification-service`) |
 | 진입점·네트워크 | `org.example.notification.Main`, REST `8300`, gRPC 서버 없음, 컨텍스트 `/api/v1` |
-| 저장소 | MongoDB(`notification` DB, `notification`·`notification_recipient`·`inbox`·`outbox`·`outbox_sequence`) |
+| 저장소 | MongoDB(`notification` DB, `notification`·`notification_recipient`·`inbox`·`outbox`) |
 | 메시징 | Kafka 직접 발행 없음; MongoDB Outbox 저장 후 `outbox-poller`가 발행, binder 트랜잭션 비활성 |
 | 공통·플랫폼 | `common-actuator-webmvc`, Config Client, Eureka Client, `spring-cloud-starter-bus-kafka`, Micrometer/Prometheus |
 | 원격 설정 | `notification-service,eureka-client,mongo,kafka,monitoring`; 공유 `api-contract.*`는 Config Repository 루트에서 병합 |
@@ -196,7 +196,7 @@ DB `notification`(authSource `notification`). `MongoConfig`가 커넥션 풀(min
 | `PriceAlertDetectedEvent` | 알림·수신자 ID 를 정하고 묶음별 `NotificationSaveEvent`·수신자별 `WebNotificationBroadcastEvent`를 Outbox에 기록 | `consumer_name:event_id` Inbox 를 Outbox 저장과 같은 MongoDB 트랜잭션에서 선점; 중복이면 알림 생성 전에 성공 종료 |
 | `NotificationSaveEvent` | 알림 본문과 그 묶음의 수신자 레코드를 MongoDB에 저장 | `notificationId` 문서 저장 + `(notificationId,receiverId)` 자연 키 bulk upsert. Mongo 트랜잭션 없이 반복 저장을 동일 결과로 수렴(묶음마다 본문을 다시 upsert 해도 내용이 같다) |
 
-market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급해 Kafka `event_id` 헤더에 기록하고, notification Binder는 payload가 아니라 이 헤더를 Command에 전달한다. Inbox INSERT가 성공한 consumer만 알림 ID 생성과 Outbox fan-out을 수행하며(알림 ID 는 원본 `event_id`, 수신자 ID 는 알림 ID + 수신자 ID 에서 `ObjectIdGenerator.generateFrom` 으로 결정), 처리 중 실패하면 Inbox row와 Outbox row가 함께 롤백된다. `NotificationSaveEvent`는 트랜잭션 없이 도메인 자연 키로 재전달을 흡수한다. 시세 알림 하나의 Outbox 기록(묶음별 저장 이벤트 + 수신자별 방송)은 한 MongoDB 트랜잭션이므로, 수신자별 순번은 키마다 왕복하지 않고 한 번에 올린다(`MongoOutboxAdapter`). 기존 수신자 레코드는 `$setOnInsert` upsert로 보존하므로 이미 읽은 알림의 상태를 중복 이벤트가 되돌리지 않는다.
+market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급해 Kafka `event_id` 헤더에 기록하고, notification Binder는 payload가 아니라 이 헤더를 Command에 전달한다. Inbox INSERT가 성공한 consumer만 알림 ID 생성과 Outbox fan-out을 수행하며(알림 ID 는 원본 `event_id`, 수신자 ID 는 알림 ID + 수신자 ID 에서 `ObjectIdGenerator.generateFrom` 으로 결정), 처리 중 실패하면 Inbox row와 Outbox row가 함께 롤백된다. `NotificationSaveEvent`는 트랜잭션 없이 도메인 자연 키로 재전달을 흡수한다. 시세 알림 하나의 Outbox 기록(묶음별 저장 이벤트 + 수신자별 방송)은 한 MongoDB 트랜잭션이다. 이벤트 문서만 추가하므로 수신자가 겹치는 알림을 동시에 만들어도 서로 충돌하지 않는다(`MongoOutboxAdapter`). 기존 수신자 레코드는 `$setOnInsert` upsert로 보존하므로 이미 읽은 알림의 상태를 중복 이벤트가 되돌리지 않는다.
 
 ## 10. Kafka 계약
 

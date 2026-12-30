@@ -112,7 +112,7 @@ class BootSmokeTest {
                      new StringDeserializer(), new StringDeserializer())) {
             MongoCollection<Document> rows = client.getDatabase("chat").getCollection("outbox");
             rows.withDocumentClass(MongoOutbox.class).insertOne(new MongoOutbox("broadcast", "tx", "broadcast.v1",
-                    "id", new MongoOutbox.Stream(topic, "room"), 1L, OutboxDispatchType.BROADCAST,
+                    "id", new MongoOutbox.Stream(topic, "room"), OutboxDispatchType.BROADCAST,
                     "{}", Instant.now(), Instant.EPOCH, 0, true, OutboxStatus.PENDING, null));
             rows.withDocumentClass(MongoDlq.class).insertOne(new MongoDlq("retry", "tx", "retry.v1", "room",
                     topic, OutboxDomainType.CHAT, "id", "error", "{}", Instant.now(), Instant.EPOCH,

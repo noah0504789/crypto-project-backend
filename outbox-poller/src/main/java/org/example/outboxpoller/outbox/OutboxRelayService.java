@@ -103,11 +103,17 @@ public class OutboxRelayService implements OutboxRelayUseCase {
 
     private void recordFailure(Run run, ReadyOutbox outbox, Throwable error) {
         OutboxRelayStore store = run.store();
-        count(store.name(), run.type(), outbox.attempts() + 1 >= run.maxRetryCnt() ? "failed" : "retry");
+        int attempts = outbox.attempts() + 1;
         log.warn("[outbox] publish failed. store={}, id={}, txId={}, topic={}, attempts={}",
                 store.name(), outbox.message().id(), outbox.message().transactionId(),
-                outbox.message().destination(), outbox.attempts() + 1, error);
-        store.outbox().recordFailure(outbox, run.maxRetryCnt(), clock.now().plus(run.retryDelay()));
+                outbox.message().destination(), attempts, error);
+        boolean gaveUp = store.outbox().recordFailure(outbox, run.maxRetryCnt(), clock.now().plus(run.retryDelay()));
+        count(store.name(), run.type(), gaveUp ? "failed" : "retry");
+        if (gaveUp) {
+            log.error("[outbox] publish gave up. store={}, topic={}, key={}, id={}, attempts={}",
+                    store.name(), outbox.message().destination(), outbox.message().partitionKey(),
+                    outbox.message().id(), attempts);
+        }
     }
 
     @Override

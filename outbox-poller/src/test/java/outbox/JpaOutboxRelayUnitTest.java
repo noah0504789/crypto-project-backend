@@ -29,6 +29,8 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
@@ -51,7 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.mockito.Mockito.*;
 
-@ExtendWith(MockitoExtension.class)
+@ExtendWith({MockitoExtension.class, OutputCaptureExtension.class})
 class JpaOutboxRelayUnitTest {
 
     private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
@@ -396,6 +398,23 @@ class JpaOutboxRelayUnitTest {
         assertThat(healthy.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
         assertThat(metrics.counter("outbox.relay.poll.errors", "store", "mysql").count()).isEqualTo(1);
         assertThat(delivery("retry") + delivery("failed")).isZero();
+    }
+
+    @Test
+    @DisplayName("재시도 중에는 WARN만 남기고 FAILED로 저장할 때만 본문 없이 ERROR를 한 번 남긴다")
+    void publishPending_logsErrorOnlyWhenGivingUp(CapturedOutput output) {
+        JpaOutbox outbox = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
+        givenPending(outbox);
+        when(outboxPublisher.publish(outbox.toMessage())).thenReturn(CompletableFuture.failedFuture(new RuntimeException("nack")));
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 2, Duration.ZERO);
+        assertThat(output).contains("[outbox] publish failed.").doesNotContain("[outbox] publish gave up.");
+
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 2, Duration.ZERO);
+        assertThat(outbox.getStatus()).isEqualTo(OutboxStatus.FAILED);
+        assertThat(output.getAll().lines().filter(line -> line.contains("[outbox] publish gave up."))).singleElement()
+                .asString().contains("ERROR", "store=mysql", "topic=" + outbox.getDestination(), "key=room-1", "id=a", "attempts=2")
+                .doesNotContain(outbox.getPayload());
     }
 
     @Test
