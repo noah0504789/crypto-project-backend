@@ -259,7 +259,7 @@ graph TB
 
 | 실패 | 영향 범위 | 복구 | 지금까지 한 것 |
 |---|---|---|---|
-| Redis 캐시 반영 실패 | 캐시만 | 조회 시 `*QueryRepairService`가 Mongo에서 재적재 | — |
+| Redis 캐시 반영 실패 | 캐시만 | `ChatMessageCacheRefillEvent`(`chatmessage-cache-event`)로 Redis 가 살아날 때까지 재시도해 채움 | — |
 | **outbox `FAILED`** | **전원** | 운영자가 복구 폴러를 시작하면 `PENDING`으로 재등록 | 복구 폴러 기본 비활성 |
 | Kafka 발행 재시도 중 | 지연 | outbox-poller 재시도 | — |
 | **broker 큐 거절 — 브로드캐스트** | **방 전원** | 없음 | 프레임 수 감소 (#263 #265) |

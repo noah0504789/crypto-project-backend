@@ -1,5 +1,7 @@
 package org.example.chat.chatroom.adapter.in.stream;
 
+import org.example.chat.chatmessage.application.event.ChatMessageCacheRefillEvent;
+import org.example.chat.chatmessage.application.event.dlq.ChatMessageCacheRefillDlqEvent;
 import org.example.chat.chatroom.application.event.dlq.ChatRoomInfoCacheInvalidateDlqEvent;
 import org.example.chat.chatroom.application.event.ChatRoomInfoCacheInvalidateEvent;
 import org.example.chat.chatmessage.application.event.ChatMessagePersistEvent;
@@ -35,6 +37,8 @@ class KafkaConsumerTypeMappingUnitTest {
 
     private static final Map<KafkaMessageType, Class<?>> CONSUMED_EVENTS = Map.ofEntries(
             entry(KafkaMessageType.CHAT_MESSAGE_PERSIST, ChatMessagePersistEvent.class),
+            entry(KafkaMessageType.CHAT_MESSAGE_CACHE_REFILL, ChatMessageCacheRefillEvent.class),
+            entry(KafkaMessageType.CHAT_MESSAGE_CACHE_REFILL_DLQ, ChatMessageCacheRefillDlqEvent.class),
             entry(KafkaMessageType.CHAT_ROOM_ACTIVE, ChatRoomActiveEvent.class),
             entry(KafkaMessageType.CHAT_ROOM_CACHE_DELETE, ChatRoomCacheDeleteEvent.class),
             entry(KafkaMessageType.CHAT_ROOM_INFO_CACHE_INVALIDATE, ChatRoomInfoCacheInvalidateEvent.class),

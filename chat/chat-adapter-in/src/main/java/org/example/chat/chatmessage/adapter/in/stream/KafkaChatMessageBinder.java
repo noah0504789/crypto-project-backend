@@ -1,6 +1,7 @@
 package org.example.chat.chatmessage.adapter.in.stream;
 
 import lombok.extern.slf4j.Slf4j;
+import org.example.chat.chatmessage.application.port.in.ChatMessageCacheRefillHandler;
 import org.example.chat.chatmessage.application.port.in.ChatMessageDlqHandler;
 import org.example.chat.chatmessage.application.port.in.ChatMessageEventHandler;
 import org.example.chat.chatmessage.application.event.ChatMessagePersistEvent;
@@ -37,6 +38,11 @@ public class KafkaChatMessageBinder {
                     .toList();
             handler.handleBatch(events, txId);
         });
+    }
+
+    @Bean
+    public Consumer<Message<HandleableEvent<ChatMessageCacheRefillHandler>>> chatMessageCacheEventConsumer(ChatMessageCacheRefillHandler handler) {
+        return message -> message.getPayload().handle(handler, message.getHeaders().get(KafkaHeaderKey.TRANSACTION_ID.value()) + "");
     }
 
     @Bean

@@ -17,6 +17,10 @@ public class ChatMessageEventList extends AbstractOutboxEventList {
         super();
     }
 
+    public static ChatMessageEventList forCacheRefill(ChatMessagePayload message) {
+        return AbstractOutboxEventList.of(ChatMessageEventList::new, new ChatMessageCacheRefillEvent(message));
+    }
+
     public static ChatMessageEventList forSavedMessage(
             ChatMessagePayload message,
             MyChatRoomBadgePayload badge,

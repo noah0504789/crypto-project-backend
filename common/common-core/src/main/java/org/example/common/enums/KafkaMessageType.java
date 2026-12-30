@@ -14,6 +14,7 @@ public enum KafkaMessageType {
     UPBIT_TICKER("upbit.ticker.v1"),
     PRICE_ALERT_DETECTED("price.alert.detected.v1"),
     CHAT_MESSAGE_PERSIST("chat.message.persist.v1"),
+    CHAT_MESSAGE_CACHE_REFILL("chat.message.cache.refill.v1"),
     CHAT_MESSAGE_BROADCAST("chat.message.broadcast.v1"),
     CHAT_ROOM_BADGE_BROADCAST("chat.room.badge.broadcast.v1"),
 
@@ -23,6 +24,7 @@ public enum KafkaMessageType {
     CHAT_ROOM_MEMBER_ACTIVITY_CACHE_INVALIDATE("chat.room.member-activity-cache.invalidate.v1"),
 
     CHAT_MESSAGE_PERSIST_DLQ("chat.message.persist.dlq.v1"),
+    CHAT_MESSAGE_CACHE_REFILL_DLQ("chat.message.cache.refill.dlq.v1"),
     CHAT_ROOM_ACTIVE_DLQ("chat.room.active.dlq.v1"),
     CHAT_ROOM_CACHE_DELETE_DLQ("chat.room.cache.delete.dlq.v1"),
     CHAT_ROOM_INFO_CACHE_INVALIDATE_DLQ("chat.room.info-cache.invalidate.dlq.v1"),

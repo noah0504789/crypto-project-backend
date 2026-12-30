@@ -1,6 +1,7 @@
 package org.example.chat.chatmessage.application.port.out;
 
 import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
+import org.example.chat.chatmessage.application.service.result.ChatMessageStoredState;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 
 import java.util.List;
@@ -17,6 +18,8 @@ public interface ChatMessagePersistencePort {
 
     /** 본문을 지우고 같은 ID 로 삭제 표식(deleted=true)을 남긴다. 본문이 없어도 표식을 만든다. 다른 방의 메시지면 거절한다. */
     ChatMessageDeleteOutcome markDeleted(String id, String roomId);
+
+    ChatMessageStoredState findStoredState(String id);
 
     Optional<ChatMessage> findLatestMessageExcluding(String roomId, String id);
 

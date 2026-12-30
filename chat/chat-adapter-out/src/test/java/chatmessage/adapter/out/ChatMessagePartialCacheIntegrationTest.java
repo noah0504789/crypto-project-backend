@@ -1,5 +1,13 @@
 package chatmessage.adapter.out;
 
+import org.example.chat.chatmessage.application.event.ChatMessageCacheRefillEvent;
+import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
+import org.example.chat.chatmessage.application.service.ChatMessageCacheRefillService;
+import org.example.common.enums.RedisKey;
+import org.example.common.outbox.domain.event.AbstractOutboxEventList;
+import org.mockito.ArgumentCaptor;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import java.nio.charset.StandardCharsets;
 import config.TestMongoConfig;
 import config.TestRedisConfig;
 import org.bson.types.ObjectId;
@@ -43,6 +51,8 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -52,8 +62,14 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.then;
+import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.times;
 
 /**
  * 메시지 캐시에 일부만 있을 때 목록에서 메시지가 빠지지 않는지 실제 MongoDB·Redis 로 확인한다.
@@ -96,6 +112,11 @@ class ChatMessagePartialCacheIntegrationTest {
     private ChatMessageCommandService commands;
     private ChatMessageEventService events;
     private ChatMessageQueryService queries;
+    private ChatMessageCacheRefillService refills;
+    private ChatMessageCachePort commandCache;
+
+    private final OutboxEventListPublishPort outbox = mock(OutboxEventListPublishPort.class);
+    private final DlqEventListPublishPort dlq = mock(DlqEventListPublishPort.class);
 
     private final ObjectId roomId = new ObjectId();
 
@@ -104,9 +125,13 @@ class ChatMessagePartialCacheIntegrationTest {
         mongoTemplate.getDb().drop();
         clearCache();
 
+        commandCache = mock(ChatMessageCachePort.class, delegatesTo(messageCache));
         MongoChatMessageAdapter messages = new MongoChatMessageAdapter(messageRepository, clock);
-        commands = new ChatMessageCommandService(messages, messageCache, roomAdapter, mock(OutboxEventListPublishPort.class), clock);
+        commands = new ChatMessageCommandService(messages, commandCache, roomAdapter, outbox, clock,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
         events = new ChatMessageEventService(messages, roomAdapter, mock(DlqEventListPublishPort.class), runningMetrics());
+
+        refills = new ChatMessageCacheRefillService(messages, roomAdapter, messageCache, dlq);
 
         roomRepository.save(MongoChatRoom.fromDomain(ChatRoom.create(
                 roomId.toHexString(), WRITER_ID, "부분 캐시방", "설명", ChatRoomCategory.values()[0], LocalDateTime.of(2026, 1, 1, 12, 0))));
@@ -157,7 +182,7 @@ class ChatMessagePartialCacheIntegrationTest {
     void pendingMessageIsListedWithStoredMessages() {
         List<String> ids = sendMany(3);
         clearCache();
-        ChatMessageSaveCommand pending = new ChatMessageSaveCommand(new ObjectId().toHexString(), roomId.toHexString(), WRITER_ID, "pending", null);
+        ChatMessageSaveCommand pending = command("pending");
 
         commands.save(pending);
 
@@ -165,6 +190,77 @@ class ChatMessagePartialCacheIntegrationTest {
         CursorPage<ChatMessage> page = page(null);
         assertThat(page.items()).extracting(ChatMessage::getId).containsExactlyElementsOf(newestFirst(ids));
         assertThat(page.hasNext()).isFalse();
+    }
+
+    @Test
+    @DisplayName("중간 메시지의 캐시 저장이 실패해도 본문이 저장되기 전에 채우기 이벤트로 목록에 돌아온다")
+    void refillsMiddleMessageBeforePersist() {
+        List<String> ids = sendMany(10);
+        ChatMessageSaveCommand missed = command("missed");
+        ChatMessageCacheRefillEvent refill = saveWithCacheFailure(missed);
+        ids.add(missed.messageId());
+        ids.addAll(sendMany(3));
+        assertThat(page(null).items()).extracting(ChatMessage::getId).doesNotContain(missed.messageId());
+
+        refills.handle(refill, "tx");
+        refills.handle(refill, "tx");
+
+        assertThat(page(null).items()).extracting(ChatMessage::getId)
+                .containsExactlyElementsOf(newestFirst(ids).subList(0, PAGE_SIZE));
+        assertThat(cachedMessageCount()).isEqualTo("14");
+    }
+
+    @Test
+    @DisplayName("본문이 이미 저장된 메시지를 채우면 방 정보 캐시를 지워 메시지 수를 두 번 세지 않는다")
+    void refillAfterPersistDropsRoomInfo() {
+        sendMany(3);
+        ChatMessageSaveCommand missed = command("missed");
+        ChatMessageCacheRefillEvent refill = saveWithCacheFailure(missed);
+        events.handleBatch(List.of(new ChatMessagePersistEvent(refill.getPayload())), "tx");
+
+        refills.handle(refill, "tx");
+
+        assertThat(messageCache.listLatestMessages(roomId.toHexString(), PAGE_SIZE)).extracting(ChatMessage::getId).contains(missed.messageId());
+        assertThat(cachedMessageCount()).isNull();
+        assertThat(roomAdapter.findById(roomId.toHexString()).orElseThrow().getMsgCnt()).isEqualTo(4L);
+    }
+
+    @Test
+    @DisplayName("캐시에 삭제 표식이 없어도 MongoDB 에서 취소된 메시지는 다시 채우지 않는다")
+    void doesNotRefillCancelledMessage() {
+        ChatMessageSaveCommand missed = command("missed");
+        ChatMessageCacheRefillEvent refill = saveWithCacheFailure(missed);
+        commands.hardDelete(missed.messageId(), missed.roomId());
+        clearCache();
+
+        refills.handle(refill, "tx");
+
+        assertThat(messageCache.listLatestMessages(roomId.toHexString(), PAGE_SIZE)).isEmpty();
+    }
+
+    private ChatMessageCacheRefillEvent saveWithCacheFailure(ChatMessageSaveCommand command) {
+        reset(outbox);
+        willThrow(new RedisConnectionFailureException("redis down")).willAnswer(delegatesTo(messageCache))
+                .given(commandCache).save(any());
+
+        commands.save(command);
+
+        ArgumentCaptor<AbstractOutboxEventList> published = ArgumentCaptor.forClass(AbstractOutboxEventList.class);
+        then(outbox).should(times(2)).publish(published.capture());
+        return (ChatMessageCacheRefillEvent) published.getAllValues().get(1).getEventList().get(0).getBody();
+    }
+
+    private String cachedMessageCount() {
+        try (RedisConnection connection = redisConnectionFactory.getConnection()) {
+            byte[] count = connection.hashCommands().hGet(
+                    RedisKey.CHAT_ROOM_INFO.keyFor(roomId.toHexString()).getBytes(StandardCharsets.UTF_8),
+                    "msg_cnt".getBytes(StandardCharsets.UTF_8));
+            return count == null ? null : new String(count, StandardCharsets.UTF_8);
+        }
+    }
+
+    private ChatMessageSaveCommand command(String content) {
+        return new ChatMessageSaveCommand(new ObjectId().toHexString(), roomId.toHexString(), WRITER_ID, content, null);
     }
 
     /** 컨트롤러와 같은 방식으로 한 건 더 읽어 hasNext 를 정한다. */
@@ -184,7 +280,7 @@ class ChatMessagePartialCacheIntegrationTest {
     }
 
     private String send(String content) {
-        ChatMessageSaveCommand command = new ChatMessageSaveCommand(new ObjectId().toHexString(), roomId.toHexString(), WRITER_ID, content, null);
+        ChatMessageSaveCommand command = command(content);
         commands.save(command);
         ChatMessage stored = ChatMessage.create(command.messageId(), command.roomId(), WRITER_ID, content, clock.nowLocalDateTime());
         events.handleBatch(List.of(new ChatMessagePersistEvent(ChatMessagePayloadMapper.fromDomain(stored))), "tx");
