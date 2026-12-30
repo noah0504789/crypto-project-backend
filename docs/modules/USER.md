@@ -128,18 +128,7 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 - `user`: PK `id`, unique `uk_user_public_id`, unique `uk_user_email`, unique `uk_user_nickname`.
 - `user_role`: PK `(user_id, role)`, `granted_at TIMESTAMP(3)`, FK `user_id`(`ON DELETE CASCADE`), CHECK `ck_user_role_role`(`USER`·`ADMIN`). `role` 컬럼은 대소문자와 끝 공백까지 구분한다(`utf8mb4_0900_bin`).
 
-### 9.1 기존 DB의 역할 테이블 이전
-
-`schema.sql`은 `CREATE TABLE IF NOT EXISTS`라 이미 있는 `user_role`을 바꾸지 않는다. `role`·`user_role(role_id)` 구조의 DB는 `user-bootstrap/src/main/resources/sql/migration/`의 스크립트를 직접 실행해 옮긴다. 자동 실행되지 않는다.
-
-**새 버전은 이전 스크립트를 실행한 뒤에만 띄운다.** 새 테이블이 옛 테이블과 이름이 같아 두 버전을 함께 돌릴 수 없다. 이전 전에 띄우면 기동은 되지만 가입과 이메일 조회(로그인)가 SQL 오류로 실패한다.
-
-1. user 서비스를 멈춘다. 이 동안 가입·로그인·프로필 요청이 실패한다.
-2. `user-role-1-migrate.sql`을 master에 실행한다. `role.name`과 `user_role.created_at`을 옮기고 건수와 값을 비교한 뒤 테이블 이름을 바꾼다. 하나라도 다르면 이름을 바꾸기 전에 멈추고 옛 테이블은 그대로다. 원인을 고친 뒤 다시 실행한다.
-3. 새 버전을 띄우고 가입과 로그인을 확인한다.
-4. 되돌릴 일이 없어지면 `user-role-2-drop-legacy.sql`로 `user_role_old`와 `role`을 지운다.
-
-4번 전에 되돌리려면 user 서비스를 멈추고 `user-role-rollback.sql`을 실행한 뒤 이전 버전을 띄운다. 전환 뒤 부여된 역할도 옛 테이블로 옮긴다.
+`schema.sql`은 `CREATE TABLE IF NOT EXISTS`라 이미 있는 테이블의 구조를 바꾸지 않는다. 구조를 바꾸면 기존 DB는 배포 전에 따로 옮긴다.
 
 ## 10. 트랜잭션 · 데이터소스 현황
 
@@ -170,7 +159,7 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 | application | `UserCommandServiceTest`, `UniqueUserNicknameValidatorTest` |
 | adapter-in | `UserControllerTest`, `UserControllerWebMvcTest` |
 | adapter-out | `JpaUserAdapterTest` |
-| bootstrap | `BootSmokeTest`, `UserRolePersistenceIntegrationTest`(`schema.sql` 위에서 역할 저장·제약), `UserRoleMigrationIntegrationTest`(§9.1 스크립트) |
+| bootstrap | `BootSmokeTest`, `UserRolePersistenceIntegrationTest`(`schema.sql` 위에서 역할 저장·제약) |
 
 (개별 테스트 세부 내용은 이 문서 검증 범위 밖. 필요 시 파일을 직접 확인한다.)
 
@@ -188,7 +177,7 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 |---|---|
 | `protobuf/.../user/v1/user-service.proto` | gRPC 외부 계약. 변경 시 oauth2-* 재빌드 |
 | `git-config-repo/dynamic/user-service.yml` | REST 경로·포트·DB. 게이트웨이 route/security와 함께 봐야 함 |
-| `schema.sql` | DB 스키마·unique·역할 CHECK. 이미 있는 테이블은 바꾸지 않으므로 별도 이전 스크립트 필요(§9.1) |
+| `schema.sql` | DB 스키마·unique·역할 CHECK. 이미 있는 테이블은 바꾸지 않으므로 배포 전에 따로 옮겨야 한다(§9) |
 | `User.java` / `RoleEnum.java` | 도메인 불변식·권한 문자열(`ROLE_*`) |
 | `DataSourceConfig.java` | 라우팅 DataSource. read/write 분리 동작 |
 | `UserResponse`(web/contract 2종) | REST/gRPC 응답 계약 |
