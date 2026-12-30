@@ -9,13 +9,20 @@ import org.example.chat.chatmessage.application.service.query.ListChatMessagesQu
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.springframework.stereotype.Service;
 
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class ChatMessageQueryRepairService {
+
+    private static final Comparator<ChatMessage> LATEST_FIRST = Comparator.comparingLong(ChatMessage::createdAtEpochMillis)
+            .thenComparing(ChatMessage::getId)
+            .reversed();
 
     private final ChatMessageCachePort cache;
     private final ChatMessagePersistencePort persistence;
@@ -25,8 +32,10 @@ public class ChatMessageQueryRepairService {
         return cacheRepair.repair(
                 "chatmessage:listLatest:" + roomId + ":" + limit,
                 () -> repairCachedMessages(
+                        roomId,
+                        limit,
                         cache.listLatestMessages(roomId, limit),
-                        () -> loadLatestAndWarmUp(roomId, limit)
+                        () -> persistence.listLatestMessages(roomId, limit)
                 )
         );
     }
@@ -35,42 +44,38 @@ public class ChatMessageQueryRepairService {
         return cacheRepair.repair(
                 "chatmessage:listPrev:" + query.roomId() + ":" + query.lastMsgId() + ":" + query.cursorCreatedAtMs() + ":" + query.limit(),
                 () -> repairCachedMessages(
+                        query.roomId(),
+                        query.limit(),
                         cache.listMessagesBefore(query.roomId(), query.lastMsgId(), query.cursorCreatedAtMs(), query.limit()),
-                        () -> loadPrevAndWarmUp(query)
+                        () -> persistence.listMessagesBefore(query.roomId(), query.lastMsgId(), query.cursorCreatedAtMs(), query.limit())
                 )
         );
     }
 
-    private List<ChatMessage> repairCachedMessages(List<ChatMessage> cached, Supplier<List<ChatMessage>> noCacheLoader) {
-        if (!cached.isEmpty()) {
+    private List<ChatMessage> repairCachedMessages(String roomId, int limit, List<ChatMessage> cached, Supplier<List<ChatMessage>> storedLoader) {
+        if (cached.size() >= limit) {
             return cached;
         }
 
-        return noCacheLoader.get();
-    }
+        List<ChatMessage> stored = storedLoader.get();
 
-    private List<ChatMessage> loadLatestAndWarmUp(String roomId, int limit) {
-        List<ChatMessage> stored = persistence.listLatestMessages(roomId, limit);
-
-        if (stored.isEmpty()) {
-            return List.of();
+        if (!stored.isEmpty()) {
+            warmUpListSafely(stored, roomId);
         }
 
-        warmUpListSafely(stored, roomId);
-
-        return stored;
+        return cached.isEmpty() ? stored : merge(cached, stored, limit);
     }
 
-    private List<ChatMessage> loadPrevAndWarmUp(ListChatMessagesQuery query) {
-        List<ChatMessage> stored = persistence.listMessagesBefore(query.roomId(), query.lastMsgId(), query.cursorCreatedAtMs(), query.limit());
+    // 방금 보낸 메시지는 본문이 저장되기 전까지 캐시에만 있어 MongoDB 결과로 바꾸지 않고 합친다.
+    private static List<ChatMessage> merge(List<ChatMessage> cached, List<ChatMessage> stored, int limit) {
+        Map<String, ChatMessage> messagesById = new HashMap<>();
+        stored.forEach(message -> messagesById.put(message.getId(), message));
+        cached.forEach(message -> messagesById.put(message.getId(), message));
 
-        if (stored.isEmpty()) {
-            return List.of();
-        }
-
-        warmUpListSafely(stored, query.roomId());
-
-        return stored;
+        return messagesById.values().stream()
+                .sorted(LATEST_FIRST)
+                .limit(limit)
+                .toList();
     }
 
     private void warmUpListSafely(List<ChatMessage> messages, String roomId) {

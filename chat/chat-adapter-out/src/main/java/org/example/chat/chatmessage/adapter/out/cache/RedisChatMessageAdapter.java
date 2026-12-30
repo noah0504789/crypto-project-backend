@@ -8,6 +8,10 @@ import org.example.common.time.Clock;
 import org.example.common.redis.codec.RedisValueCodec;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.example.chat.exception.ChatCacheException;
+import org.example.chat.exception.TemporaryChatCacheException;
+import org.springframework.dao.QueryTimeoutException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.stereotype.Repository;
@@ -136,6 +140,19 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
 
         if (!masterHashRedisTemplate.execute(storeChatMessage_lua, keys, args.toArray())) {
             throw new ChatCacheException("[redis] chatmessage save failed!");
+        }
+    }
+
+    @Override
+    public void refill(ChatMessage message, boolean stored) {
+        try {
+            save(message);
+
+            if (stored) {
+                masterHashRedisTemplate.unlink(CHAT_ROOM_INFO.keyFor(message.getRoomId()));
+            }
+        } catch (RedisConnectionFailureException | RedisSystemException | QueryTimeoutException e) {
+            throw new TemporaryChatCacheException("[redis] chatmessage refill failed. messageId=" + message.getId(), e);
         }
     }
 

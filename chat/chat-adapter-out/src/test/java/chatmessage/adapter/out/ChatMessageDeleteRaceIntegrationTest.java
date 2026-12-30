@@ -43,6 +43,8 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -101,7 +103,8 @@ class ChatMessageDeleteRaceIntegrationTest {
         }
 
         MongoChatMessageAdapter messages = new MongoChatMessageAdapter(messageRepository, clock);
-        commands = new ChatMessageCommandService(messages, messageCache, roomAdapter, mock(OutboxEventListPublishPort.class), clock);
+        commands = new ChatMessageCommandService(messages, messageCache, roomAdapter, mock(OutboxEventListPublishPort.class), clock,
+                new TransactionTemplate(mock(PlatformTransactionManager.class)));
         events = new ChatMessageEventService(messages, roomAdapter, mock(DlqEventListPublishPort.class), runningMetrics());
 
         roomRepository.save(MongoChatRoom.fromDomain(ChatRoom.create(

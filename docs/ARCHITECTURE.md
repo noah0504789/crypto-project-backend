@@ -232,6 +232,8 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 | 논리 타입 헤더 | 수신 이벤트 |
 |---|---|
 | `chat.message.broadcast.v1` | `ChatMessageBroadcastEvent` |
+| `chat.message.cache.refill.dlq.v1` | `ChatMessageCacheRefillDlqEvent` |
+| `chat.message.cache.refill.v1` | `ChatMessageCacheRefillEvent` |
 | `chat.message.persist.dlq.v1` | `ChatMessagePersistDlqEvent` |
 | `chat.message.persist.v1` | `ChatMessagePersistEvent` |
 | `chat.room.active.dlq.v1` | `ChatRoomActiveDlqEvent` |
@@ -250,7 +252,7 @@ proto 4개(`protobuf/src/main/proto/**`)와 서버/클라이언트 매핑:
 | `price.alert.detected.v1` | `PriceAlertDetectedEvent` |
 | `upbit.ticker.v1` | `UpbitTickerEvent` |
 
-- 토픽 카탈로그(`common-core/KafkaTopic`): `chatroom-event(.dlq)`, `chatroom-broadcast-event`, `chatmessage-event(.dlq)`, `chatmessage-broadcast-event`, `notification-event(.dlq)`, `web-notification-broadcast-event`, `market-broadcast-event`, `price-alert-detected-event`. `upbit-ticker-event`는 `upbit-connector`가 발행하고 market-detection Kafka Streams가 소비한다.
+- 토픽 카탈로그(`common-core/KafkaTopic`): `chatroom-event(.dlq)`, `chatroom-broadcast-event`, `chatmessage-event(.dlq)`, `chatmessage-cache-event`(DLQ 는 `chatmessage-event.dlq`), `chatmessage-broadcast-event`, `notification-event(.dlq)`, `web-notification-broadcast-event`, `market-broadcast-event`, `price-alert-detected-event`. `upbit-ticker-event`는 `upbit-connector`가 발행하고 market-detection Kafka Streams가 소비한다.
 - Kafka Streams: `market-detection`의 `KafkaMarketDetectionBinder` + `PriceAlertDetectionProcessor`가 WindowStore `upbit-ticker-store`를 다루고, 계산은 `-application`의 `PriceChange`가 담당한다.
 
 ### 7.3 REST

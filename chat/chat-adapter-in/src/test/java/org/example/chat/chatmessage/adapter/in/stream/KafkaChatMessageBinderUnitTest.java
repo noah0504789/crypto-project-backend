@@ -1,5 +1,7 @@
 package org.example.chat.chatmessage.adapter.in.stream;
 
+import org.example.chat.chatmessage.application.port.in.ChatMessageCacheRefillHandler;
+import org.example.chat.exception.TemporaryChatCacheException;
 import org.example.chat.chatmessage.application.port.in.ChatMessageDlqHandler;
 import org.example.chat.chatmessage.application.port.in.ChatMessageEventHandler;
 import org.example.chat.chatmessage.application.port.out.ChatMessageMetricsPort;
@@ -21,6 +23,7 @@ import org.springframework.messaging.support.MessageBuilder;
 import java.util.function.Consumer;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -28,6 +31,9 @@ class KafkaChatMessageBinderUnitTest {
 
     @Mock
     private ChatMessageEventHandler chatMessageEventHandler;
+
+    @Mock
+    private ChatMessageCacheRefillHandler cacheRefillHandler;
 
     @Mock
     private ChatMessageDlqHandler chatMessageDlqHandler;
@@ -80,6 +86,23 @@ class KafkaChatMessageBinderUnitTest {
             verify(metrics).recordHandler(any(Runnable.class));
             verify(chatMessageEventHandler).handleBatch(List.of(event), txId);
         }
+    }
+
+    @Test
+    @DisplayName("캐시 채우기 실패는 소비자 밖으로 전파해 계속 다시 시도하게 한다")
+    void should_propagate_cache_refill_failure() {
+        // given
+        @SuppressWarnings("unchecked")
+        HandleableEvent<ChatMessageCacheRefillHandler> event = mock(HandleableEvent.class);
+        TemporaryChatCacheException failure = new TemporaryChatCacheException("redis down", new RuntimeException());
+        doThrow(failure).when(event).handle(cacheRefillHandler, txId);
+        Message<HandleableEvent<ChatMessageCacheRefillHandler>> message = MessageBuilder
+                .withPayload(event)
+                .setHeader(KafkaHeaderKey.TRANSACTION_ID.value(), txId)
+                .build();
+
+        // when & then
+        assertThatThrownBy(() -> sut.chatMessageCacheEventConsumer(cacheRefillHandler).accept(message)).isSameAs(failure);
     }
 
     @Nested

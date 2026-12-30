@@ -65,7 +65,7 @@ class ChatMessageQueryRepairServiceUnitTest {
     class RepairLatestTest {
 
         @Test
-        @DisplayName("캐시에 최신 메시지가 있으면 DB 조회와 warmUp 없이 캐시 결과를 반환한다")
+        @DisplayName("캐시에 요청한 만큼 있으면 DB 조회와 warmUp 없이 캐시 결과를 반환한다")
         void repairLatestReturnsCachedMessages() {
             // given
             List<ChatMessage> cached = List.of(
@@ -127,6 +127,40 @@ class ChatMessageQueryRepairServiceUnitTest {
         }
 
         @Test
+        @DisplayName("캐시가 요청보다 적으면 DB를 읽어 최신순으로 합치고, 아직 저장되지 않은 캐시 메시지도 유지한다")
+        void repairLatestMergesPartialCacheWithPersistence() {
+            // given
+            ChatMessage pending = chatMessage("100000000000000000000003", "pending", time2);
+            ChatMessage second = chatMessage("100000000000000000000002", "stored-2", time2);
+            ChatMessage first = chatMessage("100000000000000000000001", "stored-1", time1);
+
+            given(cache.listLatestMessages(roomId, 3)).willReturn(List.of(pending, second));
+            given(persistence.listLatestMessages(roomId, 3)).willReturn(List.of(second, first));
+
+            // when
+            List<ChatMessage> result = sut.repairLatest(roomId, 3);
+
+            // then
+            assertThat(result).containsExactly(pending, second, first);
+            verify(cache).warmUpList(List.of(second, first), roomId);
+        }
+
+        @Test
+        @DisplayName("합친 결과는 요청한 개수를 넘지 않는다")
+        void repairLatestLimitsMergedResult() {
+            // given
+            ChatMessage pending = chatMessage("100000000000000000000003", "pending", time2);
+            ChatMessage second = chatMessage("100000000000000000000002", "stored-2", time2);
+            ChatMessage first = chatMessage("100000000000000000000001", "stored-1", time1);
+
+            given(cache.listLatestMessages(roomId, limit)).willReturn(List.of(pending));
+            given(persistence.listLatestMessages(roomId, limit)).willReturn(List.of(second, first));
+
+            // when & then
+            assertThat(sut.repairLatest(roomId, limit)).containsExactly(pending, second);
+        }
+
+        @Test
         @DisplayName("캐시와 DB가 모두 비어 있으면 빈 리스트를 반환하고 warmUp하지 않는다")
         void repairLatestReturnsEmptyWhenPersistenceEmpty() {
             // given
@@ -179,7 +213,7 @@ class ChatMessageQueryRepairServiceUnitTest {
     class RepairPrevTest {
 
         @Test
-        @DisplayName("캐시에 이전 메시지가 있으면 DB 조회와 warmUp 없이 캐시 결과를 반환한다")
+        @DisplayName("캐시에 요청한 만큼 이전 메시지가 있으면 DB 조회와 warmUp 없이 캐시 결과를 반환한다")
         void repairPrevReturnsCachedMessages() {
             // given
             ListChatMessagesQuery query = prevPageQuery();
@@ -242,6 +276,20 @@ class ChatMessageQueryRepairServiceUnitTest {
             verify(cache).listMessagesBefore(roomId, lastId, lastCreatedAtMillis, limit);
             verify(persistence).listMessagesBefore(roomId, lastId, lastCreatedAtMillis, limit);
             verify(cache).warmUpList(stored, roomId);
+        }
+
+        @Test
+        @DisplayName("캐시에 이전 메시지가 요청보다 적으면 DB를 읽어 합친다")
+        void repairPrevMergesPartialCacheWithPersistence() {
+            // given
+            ChatMessage second = chatMessage("100000000000000000000002", "stored-2", time2);
+            ChatMessage first = chatMessage("100000000000000000000001", "stored-1", time1);
+
+            given(cache.listMessagesBefore(roomId, lastId, lastCreatedAtMillis, limit)).willReturn(List.of(second));
+            given(persistence.listMessagesBefore(roomId, lastId, lastCreatedAtMillis, limit)).willReturn(List.of(second, first));
+
+            // when & then
+            assertThat(sut.repairPrev(prevPageQuery())).containsExactly(second, first);
         }
 
         @Test

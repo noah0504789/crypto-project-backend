@@ -5,6 +5,7 @@ import org.bson.types.ObjectId;
 import org.example.chat.chatmessage.application.exception.DuplicateChatMessageException;
 import org.example.chat.chatmessage.application.port.out.ChatMessagePersistencePort;
 import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
+import org.example.chat.chatmessage.application.service.result.ChatMessageStoredState;
 import org.example.chat.chatmessage.domain.model.ChatMessage;
 import org.example.chat.exception.InvalidResourceRequestException;
 import org.example.chat.infra.exception.MongoChatPersistenceExceptionTranslator;
@@ -118,6 +119,18 @@ public class MongoChatMessageAdapter implements ChatMessagePersistencePort {
             }
             throw MongoChatPersistenceExceptionTranslator.translate("failed to mark chat message deleted. messageId=" + id, e);
         }
+    }
+
+    @Override
+    public ChatMessageStoredState findStoredState(String id) {
+        ObjectId messageId = objectId(id, "messageId");
+
+        return execute(
+                "failed to find chat message state. messageId=" + id,
+                () -> repository.findById(messageId)
+                        .map(message -> message.isDeleted() ? ChatMessageStoredState.DELETED : ChatMessageStoredState.STORED)
+                        .orElse(ChatMessageStoredState.NOT_STORED)
+        );
     }
 
     @Override

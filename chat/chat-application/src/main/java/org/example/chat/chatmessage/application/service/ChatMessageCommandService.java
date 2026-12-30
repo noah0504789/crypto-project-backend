@@ -1,6 +1,5 @@
 package org.example.chat.chatmessage.application.service;
 
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.example.chat.chatmessage.application.event.ChatMessageEventList;
 import org.example.chat.chatmessage.application.mapper.ChatMessagePayloadMapper;
@@ -22,18 +21,19 @@ import org.example.common.outbox.exception.TemporaryOutboxPersistenceException;
 import org.example.common.tx.AfterCommitExecutor;
 import org.example.contract.chatmessage.ChatMessagePayload;
 import org.example.contract.chatroom.MyChatRoomBadgePayload;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.retry.annotation.Backoff;
 import org.springframework.retry.annotation.Recover;
 import org.springframework.retry.annotation.Retryable;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Set;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class ChatMessageCommandService implements ChatMessageCommandUseCase {
 
     private final ChatMessagePersistencePort chatMessagePersistencePort;
@@ -41,6 +41,23 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
     private final ChatRoomPersistencePort chatRoomPersistencePort;
     private final OutboxEventListPublishPort outboxEventListPublishPort;
     private final Clock clock;
+    private final TransactionTemplate newTransaction;
+
+    public ChatMessageCommandService(
+            ChatMessagePersistencePort chatMessagePersistencePort,
+            ChatMessageCachePort chatMessageCachePort,
+            ChatRoomPersistencePort chatRoomPersistencePort,
+            OutboxEventListPublishPort outboxEventListPublishPort,
+            Clock clock,
+            @Qualifier("chatMongoRequiresNewTransactionTemplate") TransactionTemplate newTransaction
+    ) {
+        this.chatMessagePersistencePort = chatMessagePersistencePort;
+        this.chatMessageCachePort = chatMessageCachePort;
+        this.chatRoomPersistencePort = chatRoomPersistencePort;
+        this.outboxEventListPublishPort = outboxEventListPublishPort;
+        this.clock = clock;
+        this.newTransaction = newTransaction;
+    }
 
     // 여러 요청이 같은 일시 장애를 만나도 재시도가 한꺼번에 몰리지 않도록 대기 시간을 흩는다.
     // 재시도는 트랜잭션 바깥이라 커밋 실패(TransactionSystemException)도 새 트랜잭션으로 다시 시도한다.
@@ -151,21 +168,37 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
 
     private void saveCacheSafely(ChatMessage message) {
         // outbox(영속 이벤트)가 커밋된 뒤에만 캐시에 반영한다. 커밋 전 캐싱 시 롤백되면 Mongo엔 없는데
-        // 캐시엔 있는 유령 메시지가 생긴다. 커밋 후 캐시 실패는 로그만 남기고 조회 repair 가 흡수한다.
+        // 캐시엔 있는 유령 메시지가 생긴다. 커밋 후 캐시 실패는 채우기 이벤트로 다시 시도한다.
         AfterCommitExecutor.run(() -> {
             try {
                 chatMessageCachePort.save(message);
             } catch (Exception e) {
                 log.warn(
-                        "[redis] chat message cache save failed after commit (repair will cover). chatMessageId={}, roomId={}",
+                        "[redis] chat message cache save failed after commit. chatMessageId={}, roomId={}",
                         message.getId(),
                         message.getRoomId(),
                         e
                 );
+                publishCacheRefillSafely(message);
             }
         });
     }
 
+
+    // 메시지는 이미 저장이 확정됐으므로, 채우기 이벤트 기록까지 실패해도 요청을 실패로 돌리지 않는다.
+    private void publishCacheRefillSafely(ChatMessage message) {
+        try {
+            ChatMessageEventList refill = ChatMessageEventList.forCacheRefill(ChatMessagePayloadMapper.fromDomain(message));
+            newTransaction.executeWithoutResult(status -> outboxEventListPublishPort.publish(refill));
+        } catch (Exception e) {
+            log.error(
+                    "[outbox] chat message cache refill publish failed. chatMessageId={}, roomId={}",
+                    message.getId(),
+                    message.getRoomId(),
+                    e
+            );
+        }
+    }
 
     private void hardDeleteCacheSafely(
             String messageId,

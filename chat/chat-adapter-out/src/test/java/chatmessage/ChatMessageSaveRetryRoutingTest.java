@@ -2,6 +2,7 @@ package chatmessage;
 
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.example.chat.chatmessage.application.port.in.ChatMessageCommandUseCase;
 import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
@@ -139,7 +140,8 @@ class ChatMessageSaveRetryRoutingTest {
             Clock clock = mock(Clock.class);
             given(clock.nowLocalDateTime()).willReturn(LocalDateTime.of(2026, 1, 1, 10, 1));
             return new ChatMessageCommandService(
-                    mock(ChatMessagePersistencePort.class), mock(ChatMessageCachePort.class), rooms, outbox, clock);
+                    mock(ChatMessagePersistencePort.class), mock(ChatMessageCachePort.class), rooms, outbox, clock,
+                    new TransactionTemplate(mock(PlatformTransactionManager.class)));
         }
     }
 }

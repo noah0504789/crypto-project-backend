@@ -259,7 +259,7 @@ graph TB
 
 | 실패 | 영향 범위 | 복구 | 지금까지 한 것 |
 |---|---|---|---|
-| Redis 캐시 반영 실패 | 캐시만 | 조회 시 `*QueryRepairService`가 Mongo에서 재적재 | — |
+| Redis 캐시 반영 실패 | 캐시만 | `ChatMessageCacheRefillEvent`(`chatmessage-cache-event`)로 Redis 가 살아날 때까지 재시도해 채움 | — |
 | **outbox `FAILED`** | **전원** | 운영자가 복구 폴러를 시작하면 `PENDING`으로 재등록 | 복구 폴러 기본 비활성 |
 | Kafka 발행 재시도 중 | 지연 | outbox-poller 재시도 | — |
 | **broker 큐 거절 — 브로드캐스트** | **방 전원** | 없음 | 프레임 수 감소 (#263 #265) |
@@ -435,7 +435,7 @@ membership 전체와 해당 방·최신 메시지를 primary에서 batch 조회�
 계산한 뒤 상위 `chat.my-room.rebuild-limit`개를 Redis에 재생성한다. 상한을 점수 계산 전에 적용하면
 최근 활동방을 누락할 수 있으므로 정렬 뒤에 적용한다.
 
-메시지 목록도 Redis 캐시를 먼저 읽고, miss일 때만 Mongo range 조회로 캐시를 복구한다. 내 방 커서
+메시지 목록도 Redis 캐시를 먼저 읽고, 요청한 개수보다 적을 때만 Mongo range 조회로 캐시를 복구한다. 내 방 커서
 페이지에서 인덱스가 없더라도 해당 페이지만 임시로 만들지 않고 전체 상위 인덱스를 재생성한 뒤 페이지를
 자른다. 그래야 다음 페이지가 다시 Mongo 복구를 반복하지 않는다. 상세 상태·설정·지표는
 `docs/modules/CHAT.md` §5·§14·§15를 따른다.

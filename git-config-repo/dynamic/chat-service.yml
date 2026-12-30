@@ -29,7 +29,7 @@ spring:
     encoding: UTF-8
   cloud:
     function:
-      definition: chatRoomEventConsumer;chatMessageEventConsumer;chatRoomDlqEventConsumer;chatMessageDlqEventConsumer
+      definition: chatRoomEventConsumer;chatMessageEventConsumer;chatMessageCacheEventConsumer;chatRoomDlqEventConsumer;chatMessageDlqEventConsumer
     stream:
       bindings:
         chatRoomEventConsumer-in-0:
@@ -42,6 +42,10 @@ spring:
           group: chat
           consumer:
             batch-mode: true
+        chatMessageCacheEventConsumer-in-0:
+          destination: chatmessage-cache-event
+          contentType: application/json
+          group: chat
         chatRoomDlqEventConsumer-in-0:
           destination: chatroom-event.dlq
           contentType: application/json
@@ -58,11 +62,13 @@ spring:
             # __TypeId__ 논리 이름 → 클래스. 이름 목록은 common-core KafkaMessageType.
             spring.json.type.mapping: >-
               chat.message.persist.v1:org.example.chat.chatmessage.application.event.ChatMessagePersistEvent,
+              chat.message.cache.refill.v1:org.example.chat.chatmessage.application.event.ChatMessageCacheRefillEvent,
               chat.room.active.v1:org.example.chat.chatroom.application.event.ChatRoomActiveEvent,
               chat.room.cache.delete.v1:org.example.chat.chatroom.application.event.ChatRoomCacheDeleteEvent,
               chat.room.info-cache.invalidate.v1:org.example.chat.chatroom.application.event.ChatRoomInfoCacheInvalidateEvent,
               chat.room.member-activity-cache.invalidate.v1:org.example.chat.chatroom.application.event.ChatRoomMemberActivityCacheInvalidateEvent,
               chat.message.persist.dlq.v1:org.example.chat.chatmessage.application.event.dlq.ChatMessagePersistDlqEvent,
+              chat.message.cache.refill.dlq.v1:org.example.chat.chatmessage.application.event.dlq.ChatMessageCacheRefillDlqEvent,
               chat.room.active.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomActiveDlqEvent,
               chat.room.cache.delete.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomCacheDeleteDlqEvent,
               chat.room.info-cache.invalidate.dlq.v1:org.example.chat.chatroom.application.event.dlq.ChatRoomInfoCacheInvalidateDlqEvent,
@@ -80,6 +86,13 @@ spring:
               reset-offsets: false
               start-offset: latest
               ack-mode: batch
+          # Redis 가 살아날 때까지 첫 이벤트를 계속 재시도한다. 커밋된 offset 없이 재시작해도 건너뛰지 않게 처음부터 읽는다.
+          chatMessageCacheEventConsumer-in-0:
+            consumer:
+              common-error-handler-bean-name: nonSkippingConsumerErrorHandler
+              reset-offsets: false
+              start-offset: earliest
+              ack-mode: record
           chatRoomDlqEventConsumer-in-0:
             consumer:
               common-error-handler-bean-name: nonSkippingConsumerErrorHandler

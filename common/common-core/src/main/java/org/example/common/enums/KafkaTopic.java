@@ -10,6 +10,7 @@ public enum KafkaTopic {
     CHAT_ROOM("chatroom-event", "chatroom-event.dlq", null),
     CHAT_ROOM_BROADCAST("chatroom-broadcast-event", "chatroom-broadcast-event.dlq", null),
     CHAT_MESSAGE("chatmessage-event", "chatmessage-event.dlq", null),
+    CHAT_MESSAGE_CACHE("chatmessage-cache-event", "chatmessage-event.dlq", null),
     CHAT_MESSAGE_BROADCAST("chatmessage-broadcast-event", "chatmessage-broadcast-event.dlq", null),
 
     NOTIFICATION("notification-event", "notification-event.dlq", null),

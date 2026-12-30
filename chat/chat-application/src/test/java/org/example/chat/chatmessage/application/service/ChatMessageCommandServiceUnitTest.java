@@ -1,5 +1,11 @@
 package org.example.chat.chatmessage.application.service;
 
+import org.example.chat.chatmessage.application.event.ChatMessageCacheRefillEvent;
+import org.example.common.outbox.domain.OutboxDispatchType;
+import org.example.common.outbox.domain.event.OutboxEnvelope;
+import org.mockito.ArgumentCaptor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.example.chat.chatmessage.application.service.result.ChatMessageDeleteOutcome;
@@ -25,7 +31,6 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -59,7 +64,6 @@ class ChatMessageCommandServiceUnitTest {
     @Mock
     private Clock clock;
 
-    @InjectMocks
     private ChatMessageCommandService sut;
 
     private final String messageId = "100000000000000000000001";
@@ -78,7 +82,15 @@ class ChatMessageCommandServiceUnitTest {
     private final LocalDateTime createdAt = LocalDateTime.of(2026, 8, 3, 20, 52);
 
     @BeforeEach
-    void stubClock() {
+    void setUp() {
+        sut = new ChatMessageCommandService(
+                chatMessagePersistencePort,
+                chatMessageCachePort,
+                chatRoomPersistencePort,
+                outboxEventListPublishPort,
+                clock,
+                new TransactionTemplate(mock(PlatformTransactionManager.class))
+        );
         lenient().when(clock.nowLocalDateTime()).thenReturn(createdAt);
     }
 
@@ -253,40 +265,48 @@ class ChatMessageCommandServiceUnitTest {
         }
 
         @Test
-        @DisplayName("캐시 저장 실패는 로그만 남기고 예외를 전파하지 않으며 저장은 정상 처리된다")
-        void save_shouldSwallowCacheFailure_whenCacheSaveFails() {
+        @DisplayName("캐시 저장이 실패하면 메시지 내용을 담은 채우기 이벤트를 발행하고 저장은 정상 처리된다")
+        void save_shouldPublishRefillEvent_whenCacheSaveFails() {
             // given
-            ChatMessageSaveCommand command = saveCommand();
-
-            ChatRoom chatRoom = chatRoomWithMembers(writerId, memberId1);
-
-            RuntimeException exception = new RuntimeException("cache save failed");
-
             given(chatRoomPersistencePort.findById(roomId))
-                    .willReturn(Optional.of(chatRoom));
-
-            doThrow(exception)
+                    .willReturn(Optional.of(chatRoomWithMembers(writerId, memberId1)));
+            doThrow(new RuntimeException("cache save failed"))
                     .when(chatMessageCachePort)
                     .save(any(ChatMessage.class));
 
-            // when & then: 캐시 실패해도 예외 전파 없이 정상 반환(조회 repair 가 흡수)
-            assertThatCode(() -> sut.save(command))
-                    .doesNotThrowAnyException();
+            // when
+            ChatMessageSaveResult result = sut.save(saveCommand());
 
-            InOrder inOrder = inOrder(
-                    chatRoomPersistencePort,
-                    outboxEventListPublishPort,
-                    chatMessageCachePort
-            );
+            // then
+            assertThat(result.id()).isEqualTo(messageId);
 
-            inOrder.verify(chatRoomPersistencePort)
-                    .findById(roomId);
+            ArgumentCaptor<ChatMessageEventList> published = ArgumentCaptor.forClass(ChatMessageEventList.class);
+            then(outboxEventListPublishPort).should(times(2)).publish(published.capture());
+            OutboxEnvelope<?> refill = published.getAllValues().get(1).getEventList().get(0);
+            assertThat(refill.getAggregateType()).isEqualTo("chatmessage-cache-event");
+            assertThat(refill.getPartitionKey()).isEqualTo(roomId);
+            assertThat(refill.getDispatchType()).isEqualTo(OutboxDispatchType.BROADCAST);
+            assertThat(refill.getBody()).isInstanceOfSatisfying(ChatMessageCacheRefillEvent.class, event -> {
+                assertThat(event.getPayload().id()).isEqualTo(messageId);
+                assertThat(event.getPayload().content()).isEqualTo(content);
+            });
+        }
 
-            inOrder.verify(outboxEventListPublishPort)
+        @Test
+        @DisplayName("채우기 이벤트 발행까지 실패해도 이미 확정된 저장은 성공으로 끝난다")
+        void save_shouldSucceed_whenRefillPublishFails() {
+            // given
+            given(chatRoomPersistencePort.findById(roomId))
+                    .willReturn(Optional.of(chatRoomWithMembers(writerId, memberId1)));
+            doThrow(new RuntimeException("cache save failed"))
+                    .when(chatMessageCachePort)
+                    .save(any(ChatMessage.class));
+            doNothing().doThrow(new RuntimeException("outbox failed"))
+                    .when(outboxEventListPublishPort)
                     .publish(any(ChatMessageEventList.class));
 
-            inOrder.verify(chatMessageCachePort)
-                    .save(any(ChatMessage.class));
+            // when & then
+            assertThat(sut.save(saveCommand()).id()).isEqualTo(messageId);
         }
     }
 
