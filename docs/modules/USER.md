@@ -7,7 +7,7 @@
 > - **재검증 조건**: 아래 중 하나라도 변경되면 이 문서를 다시 검증한다.
 >   - REST 경로(`git-config-repo/dynamic/user-service.yml`의 `api-path.user.*`) 또는 `UserController` 변경
 >   - gRPC 계약(`protobuf/src/main/proto/user/v1/user-service.proto`) 변경
->   - 도메인 모델(`User`, `RoleEnum`) 변경
+>   - 도메인 모델(`User`, `UserRole`, `RoleEnum`) 변경
 >   - 스키마(`user/user-bootstrap/.../sql/schema.sql`) 변경
 >   - 트랜잭션/데이터소스(`DataSourceConfig`, `UserQueryService`) 변경
 
@@ -37,10 +37,10 @@
 
 | Gradle 모듈 | 계층 | 핵심 내용 | 주요 의존 |
 |---|---|---|---|
-| `user-domain` | domain | `User`, `RoleEnum` (프레임워크 비의존) | `common-core` |
+| `user-domain` | domain | `User`, `UserRole`, `RoleEnum` (프레임워크 비의존) | `common-core` |
 | `user-application` | application | UseCase/Service, Port(in/out), Command, 검증, 예외 | `user-domain`(api), `common-jpa`, `spring-security-crypto` |
 | `user-adapter-in` | adapter-in | REST(`UserController`), gRPC(`GrpcUserService`), gRPC 예외 advice | `common-web`, `common-grpc-server`, `protobuf`, `user-application` |
-| `user-adapter-out` | adapter-out | JPA 영속성(`JpaUser*`, `JpaRole*`), infra config(DataSource, PasswordEncoder) | `common-exception`, `common-id`, `common-jpa`, `user-application`, `spring-security-crypto` |
+| `user-adapter-out` | adapter-out | JPA 영속성(`JpaUser*`), infra config(DataSource, PasswordEncoder) | `common-id`, `common-jpa`, `user-application`, `spring-security-crypto` |
 | `user-bootstrap` | 실행 | `Main`, `application.yml`, `schema.sql`, messages | 위 4개 + config/eureka/bus/prometheus |
 | `user-client` | 클라이언트 | future stub 기반 gRPC 클라이언트(`UserClient`/`GrpcUserClient`) | `protobuf`, `common-grpc-client` |
 
@@ -72,7 +72,7 @@
 | GET | `/api/v1/user/me/profile` | `hasRole(USER)` | 헤더 `X-User-Id`(publicId, UUID) | 200 `UserResponse` |
 | GET | `/api/v1/user/{publicId}/profile` | `hasRole(USER)` | path `publicId` | 200 `UserResponse` |
 
-- 두 프로필 조회는 `UserProfileResult`(ID·닉네임·이메일·가입일)만 JPQL 한 번으로 읽는다. 권한 목록(`user_role`·`role`)은 읽지 않는다. 수정용 도메인 복원(`UserPersistencePort.findByPublicId`)은 권한까지 읽는다.
+- 두 프로필 조회는 `UserProfileResult`(ID·닉네임·이메일·가입일)만 JPQL 한 번으로 읽는다. 권한 목록(`user_role`)은 읽지 않는다. 수정용 도메인 복원(`UserPersistencePort.findByPublicId`)은 권한까지 읽는다.
 | PATCH | `/api/v1/user/me/profile` | `hasRole(USER)` | 헤더 `X-User-Id` + `UserProfileUpdateRequest{nickname}` | 빈 body → 400, 아니면 204 No Content |
 
 - `UserResponse`(REST, `adapter-in/.../web/dto/UserResponse`): `{ id=publicId(UUID), nickname, email, createdAt(Instant) }`. 내부 PK(`id`, Snowflake)는 노출하지 않고 `publicId`를 `id`로 내보낸다.
@@ -102,27 +102,44 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 ## 8. 도메인 모델
 
 ### `User` (`User`)
-- 필드: `id`(내부 PK, Snowflake), `publicId`(UUID, 외부 식별자), `sub`(OAuth2 provider subject), `email`, `nickname`, `password`(로컬만), `roles: Set<RoleEnum>`, `createdAt`/`updatedAt`.
+- 필드: `id`(내부 PK, Snowflake), `publicId`(UUID, 외부 식별자), `sub`(OAuth2 provider subject), `email`, `nickname`, `password`(로컬만), `roles: Set<UserRole>`, `createdAt`/`updatedAt`.
 - 팩토리: `ofLocal(email,nickname,encodedPassword)`, `ofOAuth2(sub,email,nickname)`, `rehydrate(...)`(영속성 복원용).
 - 행위: `addRole`, `updateNickname`, `hasRole`, `getRoleNames`, `toInstant`(`ServiceZoneUtils.ZONE_ID` 기준), 정적 `getDefaultRole()=USER`.
 
+### `UserRole`
+- `UserRole(role, grantedAt)`: 역할과 부여 시각을 묶은 값. 역할을 빼면 부여 시각도 사라진다. 변경 이력은 남기지 않는다.
+- `User.addRole(role, grantedAt)`은 이미 가진 역할이면 처음 부여한 시각을 유지한다.
+- 부여 시각은 `UserCommandService`가 `Clock.now()`를 밀리초로 맞춰 넘긴다. DB가 밀리초까지만 저장하므로 저장 직후의 값과 다시 읽은 값이 같아야 한다.
+- 타입이 `createdAt`(`LocalDateTime`)과 달리 `Instant`다. 컨테이너 JVM은 UTC인데 `Clock.nowLocalDateTime()`은 서울 시각이라, `LocalDateTime`으로 넘기면 9시간 어긋난 시각이 저장된다.
+
 ### `RoleEnum`
 - `RoleEnum`: `USER`, `ADMIN`. `getName()`은 `RoleKey.PREFIX("ROLE_") + name` → `ROLE_USER`/`ROLE_ADMIN`.
-- 회원가입 시 `User.getDefaultRole()`로 `USER` 값을 부여한다. `JpaUserAdapter.save`가 영속화할 때 역할 행을 조회하고, 행이 없으면 `RoleNotFoundException`을 던진다.
+- 회원가입 시 `User.getDefaultRole()`로 `USER`를 부여한다. 역할을 추가하면 `schema.sql`의 `ck_user_role_role`도 함께 바꾼다(이미 있는 DB에는 `ALTER TABLE`이 필요하다).
 
 ## 9. 영속성 · 스키마
 
-매핑: 도메인 ↔ JPA는 `JpaUser.fromDomain(user, roleResolver)` / `toDomain()`에서 수행. `roleResolver`는 도메인 `Role`을 DB의 `JpaRole`(name으로 조회)로 연결한다(`JpaUserAdapter.save`).
+매핑: 도메인 ↔ JPA는 `JpaUser.fromDomain(user)` / `toDomain()`에서 수행.
 
-- `JpaUser`(`@Table("user")`): `id`(`@SnowflakeId`), `public_id`(UUID, unique, `updatable=false`), `sub`, `email`(not null), `nickname`, `password`, `roles`(`@OneToMany` → `JpaUserRole`, cascade ALL + orphanRemoval).
-- `JpaRole`(`@Table("role")`): `id`(IDENTITY), `name`(`@Enumerated(STRING)`, unique).
-- `JpaUserRole`(`@Table("user_role")`): `user`/`role` `@ManyToOne(LAZY)` 조인 엔티티.
-- 조회 최적화: `findByEmailWithRoles`는 `left join fetch`로 roles·role을 함께 로드(N+1 회피).
+- `JpaUser`(`@Table("user")`): `id`(`@SnowflakeId`), `public_id`(UUID, unique, `updatable=false`), `sub`, `email`(not null), `nickname`, `password`, `roles`(`@ElementCollection` → `user_role`).
+- `JpaUserRole`(`@Embeddable`): `role`(`@Enumerated(STRING)`), `granted_at`. Hibernate가 값 비교로 바뀐 행만 쓰므로 `equals`/`hashCode`가 필요하다. 없으면 저장할 때마다 역할 행을 지우고 다시 넣는다.
+- 조회 최적화: `findByEmailWithRoles`는 `left join fetch`로 roles를 함께 로드(SELECT 1회).
 
 스키마(`schema.sql`):
 - `user`: PK `id`, unique `uk_user_public_id`, unique `uk_user_email`, unique `uk_user_nickname`.
-- `role`: `name` unique. 초기 `INSERT ... ('USER')`로 기본 role 시드.
-- `user_role`: unique `(user_id, role_id)`, FK 2개(`ON DELETE CASCADE`).
+- `user_role`: PK `(user_id, role)`, `granted_at TIMESTAMP(3)`, FK `user_id`(`ON DELETE CASCADE`), CHECK `ck_user_role_role`(`USER`·`ADMIN`). `role` 컬럼은 대소문자와 끝 공백까지 구분한다(`utf8mb4_0900_bin`).
+
+### 9.1 기존 DB의 역할 테이블 이전
+
+`schema.sql`은 `CREATE TABLE IF NOT EXISTS`라 이미 있는 `user_role`을 바꾸지 않는다. `role`·`user_role(role_id)` 구조의 DB는 `user-bootstrap/src/main/resources/sql/migration/`의 스크립트를 직접 실행해 옮긴다. 자동 실행되지 않는다.
+
+**새 버전은 이전 스크립트를 실행한 뒤에만 띄운다.** 새 테이블이 옛 테이블과 이름이 같아 두 버전을 함께 돌릴 수 없다. 이전 전에 띄우면 기동은 되지만 가입과 이메일 조회(로그인)가 SQL 오류로 실패한다.
+
+1. user 서비스를 멈춘다. 이 동안 가입·로그인·프로필 요청이 실패한다.
+2. `user-role-1-migrate.sql`을 master에 실행한다. `role.name`과 `user_role.created_at`을 옮기고 건수와 값을 비교한 뒤 테이블 이름을 바꾼다. 하나라도 다르면 이름을 바꾸기 전에 멈추고 옛 테이블은 그대로다. 원인을 고친 뒤 다시 실행한다.
+3. 새 버전을 띄우고 가입과 로그인을 확인한다.
+4. 되돌릴 일이 없어지면 `user-role-2-drop-legacy.sql`로 `user_role_old`와 `role`을 지운다.
+
+4번 전에 되돌리려면 user 서비스를 멈추고 `user-role-rollback.sql`을 실행한 뒤 이전 버전을 띄운다. 전환 뒤 부여된 역할도 옛 테이블로 옮긴다.
 
 ## 10. 트랜잭션 · 데이터소스 현황
 
@@ -133,7 +150,7 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 ## 11. 검증 · 예외
 
 - 커스텀 제약 `@UniqueUserNickname` → `UniqueUserNicknameValidator`가 `UserPersistencePort.existsByNickname`로 중복 확인. null/blank는 통과(존재할 때만 검사).
-- 예외: `UserNotFoundException`(publicId), `RoleNotFoundException`(RoleEnum) — 모두 `common-exception/ResourceNotFoundException` 상속. REST 응답 형식은 모듈이 아니라 `common-web/GlobalExceptionHandler`가 관장. gRPC는 `GrpcUserExceptionAdvice`.
+- 예외: `UserNotFoundException`(publicId) — `common-exception/ResourceNotFoundException` 상속. REST 응답 형식은 모듈이 아니라 `common-web/GlobalExceptionHandler`가 관장. gRPC는 `GrpcUserExceptionAdvice`.
 
 ## 12. 설정 (Config Server: `user-service.yml`)
 
@@ -153,6 +170,7 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 | application | `UserCommandServiceTest`, `UniqueUserNicknameValidatorTest` |
 | adapter-in | `UserControllerTest`, `UserControllerWebMvcTest` |
 | adapter-out | `JpaUserAdapterTest` |
+| bootstrap | `BootSmokeTest`, `UserRolePersistenceIntegrationTest`(`schema.sql` 위에서 역할 저장·제약), `UserRoleMigrationIntegrationTest`(§9.1 스크립트) |
 
 (개별 테스트 세부 내용은 이 문서 검증 범위 밖. 필요 시 파일을 직접 확인한다.)
 
@@ -170,7 +188,7 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 |---|---|
 | `protobuf/.../user/v1/user-service.proto` | gRPC 외부 계약. 변경 시 oauth2-* 재빌드 |
 | `git-config-repo/dynamic/user-service.yml` | REST 경로·포트·DB. 게이트웨이 route/security와 함께 봐야 함 |
-| `schema.sql` | DB 스키마·unique·시드 role. 마이그레이션 영향 |
+| `schema.sql` | DB 스키마·unique·역할 CHECK. 이미 있는 테이블은 바꾸지 않으므로 별도 이전 스크립트 필요(§9.1) |
 | `User.java` / `RoleEnum.java` | 도메인 불변식·권한 문자열(`ROLE_*`) |
 | `DataSourceConfig.java` | 라우팅 DataSource. read/write 분리 동작 |
 | `UserResponse`(web/contract 2종) | REST/gRPC 응답 계약 |

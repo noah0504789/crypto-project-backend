@@ -5,9 +5,8 @@ import org.example.common.id.properties.IdGenProperties;
 import org.example.common.test.config.TestBootApplication;
 import org.example.user.account.application.service.result.UserProfileResult;
 import org.example.user.account.domain.model.User;
-import org.example.user.role.adapter.out.JpaRole;
 import org.example.user.role.domain.model.RoleEnum;
-import org.junit.jupiter.api.BeforeEach;
+import org.example.user.role.domain.model.UserRole;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -26,6 +25,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.MySQLContainer;
 
+import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 
@@ -42,6 +42,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ContextConfiguration(classes = {TestBootApplication.class, UserProfileQueryCountIntegrationTest.JpaConfig.class})
 class UserProfileQueryCountIntegrationTest {
+
+    private static final Set<UserRole> USER_AND_ADMIN = Set.of(
+            new UserRole(RoleEnum.USER, Instant.parse("2026-01-01T00:00:00.123Z")),
+            new UserRole(RoleEnum.ADMIN, Instant.parse("2026-02-01T00:00:00.456Z"))
+    );
 
     private static final MySQLContainer<?> MYSQL = new MySQLContainer<>("mysql:8.0")
             .withDatabaseName("user_db")
@@ -61,30 +66,17 @@ class UserProfileQueryCountIntegrationTest {
     @Autowired
     private JpaUserAdapter adapter;
 
-    @BeforeEach
-    void setUp() {
-        for (RoleEnum role : RoleEnum.values()) {
-            em.getEntityManager()
-                    .createNativeQuery("insert into role (name, created_at, updated_at) values (?, now(), now())")
-                    .setParameter(1, role.name())
-                    .executeUpdate();
-        }
-    }
-
     @ParameterizedTest(name = "권한 {0}개")
     @ValueSource(ints = {0, 2})
     @DisplayName("프로필 조회는 권한 수와 무관하게 SELECT 한 번이고 권한 테이블을 읽지 않으며, 응답 값은 도메인 복원과 같다")
     void profile_singleSelectWithoutRoles(int roleCount) {
-        Set<RoleEnum> roles = roleCount == 0 ? Set.of() : Set.of(RoleEnum.USER, RoleEnum.ADMIN);
+        Set<UserRole> roles = roleCount == 0 ? Set.of() : USER_AND_ADMIN;
         UUID publicId = saveUser("user" + roleCount + "@example.com", "user" + roleCount, roles);
         clearContextAndSql();
 
         UserProfileResult profile = adapter.findProfileByPublicId(publicId).orElseThrow();
 
-        assertThat(CapturedSql.selects()).singleElement().satisfies(sql -> {
-            assertThat(sql).doesNotContain("user_role");
-            assertThat(sql).doesNotContain(" role ");
-        });
+        assertThat(CapturedSql.selects()).singleElement().satisfies(sql -> assertThat(sql).doesNotContain("user_role"));
         User restored = adapter.findByPublicId(publicId).orElseThrow();
         assertThat(profile).isEqualTo(new UserProfileResult(
                 restored.getPublicId(), restored.getNickname(), restored.getEmail(), restored.getCreatedAt()));
@@ -97,35 +89,33 @@ class UserProfileQueryCountIntegrationTest {
     }
 
     @Test
-    @DisplayName("gRPC 이메일 조회는 권한 이름을 모두 돌려준다(권한 로딩 유지)")
+    @DisplayName("gRPC 이메일 조회는 SELECT 한 번으로 권한과 부여 시각을 모두 돌려준다")
     void emailLookup_returnsAllRoles() {
-        saveUser("roles@example.com", "roles", Set.of(RoleEnum.USER, RoleEnum.ADMIN));
+        saveUser("roles@example.com", "roles", USER_AND_ADMIN);
         clearContextAndSql();
 
         User user = adapter.findByEmailWithRoles("roles@example.com").orElseThrow();
 
-        assertThat(user.getRoles()).containsExactlyInAnyOrder(RoleEnum.USER, RoleEnum.ADMIN);
+        assertThat(user.getRoles()).containsExactlyInAnyOrderElementsOf(USER_AND_ADMIN);
+        assertThat(CapturedSql.selects()).hasSize(1);
     }
 
     @Test
-    @DisplayName("[측정] 수정용 도메인 복원(findByPublicId)은 권한 목록과 각 권한 이름까지 읽는다")
+    @DisplayName("[측정] 수정용 도메인 복원(findByPublicId)은 사용자와 권한을 SELECT 두 번으로 읽는다")
     void domainRestore_loadsRoles() {
-        UUID publicId = saveUser("many@example.com", "many", Set.of(RoleEnum.USER, RoleEnum.ADMIN));
+        UUID publicId = saveUser("many@example.com", "many", USER_AND_ADMIN);
         clearContextAndSql();
 
         User user = adapter.findByPublicId(publicId).orElseThrow();
 
-        assertThat(user.getRoles()).containsExactlyInAnyOrder(RoleEnum.USER, RoleEnum.ADMIN);
-        assertThat(CapturedSql.selects()).hasSizeGreaterThan(1)
+        assertThat(user.getRoles()).containsExactlyInAnyOrderElementsOf(USER_AND_ADMIN);
+        assertThat(CapturedSql.selects()).hasSize(2)
                 .anySatisfy(sql -> assertThat(sql).contains("user_role"));
     }
 
-    private UUID saveUser(String email, String nickname, Set<RoleEnum> roles) {
+    private UUID saveUser(String email, String nickname, Set<UserRole> roles) {
         User user = User.rehydrate(null, UUID.randomUUID(), null, email, nickname, null, roles, null, null);
-        JpaUser saved = em.persist(JpaUser.fromDomain(user, role -> em.getEntityManager()
-                .createQuery("select r from JpaRole r where r.name = :name", JpaRole.class)
-                .setParameter("name", role)
-                .getSingleResult()));
+        JpaUser saved = em.persist(JpaUser.fromDomain(user));
         return saved.getPublicId();
     }
 

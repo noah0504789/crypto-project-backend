@@ -24,8 +24,7 @@ public interface JpaUserRepository extends JpaRepository<JpaUser, Long> {
     @Query("""
         select distinct u
         from JpaUser u
-        left join fetch u.roles ur
-        left join fetch ur.role
+        left join fetch u.roles
         where u.email = :email
     """)
     Optional<JpaUser> findByEmailWithRoles(@Param("email") String email);
