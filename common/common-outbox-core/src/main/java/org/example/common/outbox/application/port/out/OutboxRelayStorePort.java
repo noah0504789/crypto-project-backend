@@ -13,15 +13,16 @@ import java.util.List;
 public interface OutboxRelayStorePort {
 
     /**
-     * 지금 발행할 수 있는 건을 최대 limit 건 돌려준다. 같은 스트림의 건은 발행 순서대로 나온다.
-     * 재시도 대기나 실패로 막힌 건이 있으면 그 스트림의 뒤 건은 빼고 돌려준다.
+     * PENDING 이고 재시도 시각이 된 건을 생성 시각순으로 최대 limit 건 돌려준다.
+     * 재시도를 기다리는 건과 FAILED 인 건은 건너뛴다.
      */
     List<ReadyOutbox> findReady(OutboxDispatchType type, int limit, Instant now, Duration retryDelay);
 
     /** 브로커 ACK 뒤 완료로 기록한다. 이미 PENDING 이 아니면 false. */
     boolean markPublished(ReadyOutbox outbox);
 
-    void recordFailure(ReadyOutbox outbox, int maxAttempts, Instant retryAt);
+    /** 실패를 기록한다. 재시도를 소진해 FAILED 로 저장했으면 true. */
+    boolean recordFailure(ReadyOutbox outbox, int maxAttempts, Instant retryAt);
 
     int requeueFailed(int limit);
 }

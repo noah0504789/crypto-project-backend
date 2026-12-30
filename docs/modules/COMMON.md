@@ -116,8 +116,8 @@ graph TB
 
 #### 폴링 흐름 (relay, 비동기 · outbox-poller)
 
-6. **`OutboxRelayService.publishPending(dispatchType)`**(`outbox-poller`가 스케줄 호출): 저장소마다 `OutboxRelayStorePort.findReady`로 지금 보낼 수 있는 행을 한 번에 조회해 토픽·키별로 묶는다. 재시도 대기나 실패로 막힌 행이 있으면 그 키의 뒤 행은 빠진다. MySQL 은 `createdAt, id` 순, MongoDB 는 키마다 앞 행부터 고르게 담는다. 조회 뒤에 들어온 행은 다음 차례에 보낸다.
-7. 각 건은 `EventPublisherPort.publish(outbox)`의 전송 future가 성공한 뒤 어댑터의 `markPublished`(MySQL 은 `outbox.markPublished()` 후 저장)로 전이한다. 실패 시 `recordFailure`(MySQL 은 `increaseRetryCnt()`, `maxRetryCnt`에 도달하면 `markFailed()`)로 전이한다. 같은 토픽·키의 다음 행은 앞 행의 완료 표시 뒤에 보내고, 서로 다른 키는 함께 전송한다. 이 흐름은 키마다 Reactor 파이프라인 하나(전송 → ACK → 완료 표시를 `concatMap`으로 차례대로)로 쓰여 있고, 저장소 접근은 `dispatchType`마다 전용 스레드 하나에서만 한다. 한 차례는 모든 ACK를 처리한 뒤 끝난다. 토픽은 `outbox.getDestination()`(= `aggregateType`), 발행 배치는 `dispatchType`(`GENERAL`/`BROADCAST`)으로 분리된다.
+6. **`OutboxRelayService.publishPending(dispatchType)`**(`outbox-poller`가 스케줄 호출): 저장소마다 `OutboxRelayStorePort.findReady`로 `PENDING`이고 재시도 시각이 된 행을 생성 시각순으로 한 번에 조회한다. 재시도를 기다리는 행과 `FAILED`는 건너뛴다. 조회 뒤에 들어온 행은 다음 차례에 보낸다.
+7. 각 건은 `EventPublisherPort.publish(outbox)`의 전송 future가 성공한 뒤 어댑터의 `markPublished`(MySQL 은 `outbox.markPublished()` 후 저장)로 전이한다. 실패 시 `recordFailure`(MySQL 은 `increaseRetryCnt()`, `maxRetryCnt`에 도달하면 `markFailed()`)로 전이한다. 키를 구분하지 않고 조회한 순서대로 ACK를 기다리지 않고 보낸다. 이 흐름은 건마다 Reactor 파이프라인 하나(전송 → ACK → 완료 표시)로 쓰여 있고, 저장소 접근은 `dispatchType`마다 전용 스레드 하나에서만 한다. 한 차례는 모든 ACK를 처리한 뒤 끝난다. 토픽은 `outbox.getDestination()`(= `aggregateType`), 발행 배치는 `dispatchType`(`GENERAL`/`BROADCAST`)으로 분리된다.
 
 #### 이벤트/엔티티 구성
 

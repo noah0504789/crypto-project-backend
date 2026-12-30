@@ -14,6 +14,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledExecutorService;
@@ -29,14 +30,25 @@ import java.util.concurrent.TimeUnit;
 @Component
 public class CoalescingMyChatRoomBadgeAdapter implements MyChatRoomBadgePort {
 
+    private static final int MAX_TRACKED_ROOMS = 10_000;
+
     private final DirectStompMyChatRoomBadgeAdapter delegate;
     private final BadgeCoalesceProperties properties;
 
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
     private final ScheduledExecutorService scheduler;
 
+    // drainPending 의 락 안에서만 만진다. 상한을 넘으면 가장 오래 배지가 없던 방부터 잊는다.
+    private final Map<String, Instant> lastSentAt = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Instant> eldest) {
+            return size() > MAX_TRACKED_ROOMS;
+        }
+    };
+
     private final Counter coalesced;
     private final Counter flushed;
+    private final Counter stale;
     private final Timer flushDuration;
 
     public CoalescingMyChatRoomBadgeAdapter(
@@ -54,6 +66,9 @@ public class CoalescingMyChatRoomBadgeAdapter implements MyChatRoomBadgePort {
                 .register(registry);
         this.flushed = Counter.builder("chat.badge.flushed")
                 .description("합치기 창이 닫혀 실제로 전송한 뱃지 건수")
+                .register(registry);
+        this.stale = Counter.builder("chat.badge.stale")
+                .description("이미 보낸 뱃지보다 오래돼 버린 건수")
                 .register(registry);
         this.flushDuration = Timer.builder("chat.badge.flush")
                 .description("뱃지 합치기 버퍼를 한 사이클 비우는 데 걸린 시간")
@@ -75,9 +90,8 @@ public class CoalescingMyChatRoomBadgeAdapter implements MyChatRoomBadgePort {
         return true;
     }
 
-    // Kafka 키가 roomId 라 같은 방은 같은 파티션·같은 스레드로 순서대로 들어온다.
-    // 그래도 타임스탬프로 한 번 더 거른다 — 파티션 재할당 중 순서가 흔들려도 과거 뱃지가
-    // 최신을 덮지 않게 한다.
+    // Outbox 는 생성 시각순으로 보내지만 순서를 보장하지 않는다(발행 포기 후 복구, 인스턴스 간 시계 차이).
+    // 과거 뱃지가 최신을 덮지 않도록 타임스탬프로 거른다.
     private Pending keepLatest(Pending oldValue, Pending newValue) {
         coalesced.increment();
 
@@ -107,7 +121,7 @@ public class CoalescingMyChatRoomBadgeAdapter implements MyChatRoomBadgePort {
         flushDuration.record(this::drainPending);
     }
 
-    private void drainPending() {
+    private synchronized void drainPending() {
         try {
             for (String roomId : pending.keySet()) {
                 Pending target = pending.remove(roomId);
@@ -116,13 +130,27 @@ public class CoalescingMyChatRoomBadgeAdapter implements MyChatRoomBadgePort {
                     continue;
                 }
 
+                if (isStale(target.command())) {
+                    stale.increment();
+                    continue;
+                }
+
                 delegate.send(target.command(), target.txId());
                 flushed.increment();
+                if (target.command().lastMsgCreatedAt() != null) {
+                    lastSentAt.put(roomId, target.command().lastMsgCreatedAt());
+                }
             }
         } catch (Exception e) {
             // 여기서 예외가 새면 스케줄러가 멈추고 뱃지가 영영 안 나간다.
             log.error("[badge] coalesce flush failed", e);
         }
+    }
+
+    private boolean isStale(MyChatRoomBadgeCommand command) {
+        Instant sentAt = lastSentAt.get(command.roomId());
+
+        return sentAt != null && command.lastMsgCreatedAt() != null && command.lastMsgCreatedAt().isBefore(sentAt);
     }
 
     @PreDestroy

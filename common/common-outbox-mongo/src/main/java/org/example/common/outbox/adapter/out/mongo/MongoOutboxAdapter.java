@@ -3,17 +3,11 @@ package org.example.common.outbox.adapter.out.mongo;
 import org.example.common.mongo.exception.MongoTransientFailures;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mongodb.client.MongoCollection;
 import org.bson.Document;
-import com.mongodb.client.model.BulkWriteOptions;
-import com.mongodb.client.model.UpdateOneModel;
-import com.mongodb.client.model.UpdateOptions;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.example.common.outbox.application.port.out.OutboxPersistencePort;
@@ -27,10 +21,7 @@ import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Sorts.ascending;
-import static com.mongodb.client.model.Filters.in;
-import static com.mongodb.client.model.Updates.inc;
 
 @Component
 @RequiredArgsConstructor
@@ -43,7 +34,7 @@ public class MongoOutboxAdapter implements OutboxPersistencePort {
     @PostConstruct
     public void ensureIndexes() {
         MongoCollection<Document> rows = mongo.getCollection(MongoOutbox.COLLECTION);
-        rows.createIndex(ascending("dispatch", "active", "stream", "sequence"));
+        rows.createIndex(ascending("dispatch", "status", "createdAt", "_id"));
         rows.createIndex(ascending("status", "availableAt", "_id"));
     }
 
@@ -64,17 +55,11 @@ public class MongoOutboxAdapter implements OutboxPersistencePort {
             payloads.add(serialize(event, list.getTxId()));
         }
         try {
-            Map<MongoOutbox.Stream, Long> counts = new LinkedHashMap<>();
-            events.forEach(event -> counts.merge(streamOf(event), 1L, Long::sum));
-            Map<MongoOutbox.Stream, Long> next = reserveSequences(counts);
-
             Instant now = clock.now();
             List<MongoOutbox> rows = new ArrayList<>();
             for (int i = 0; i < events.size(); i++) {
                 AbstractOutboxEvent event = events.get(i);
-                MongoOutbox.Stream stream = streamOf(event);
-                long sequence = next.merge(stream, 1L, Long::sum) - 1;
-                rows.add(MongoOutbox.pending(event, list.getTxId(), payloads.get(i), stream, sequence, now));
+                rows.add(MongoOutbox.pending(event, list.getTxId(), payloads.get(i), streamOf(event), now));
             }
             mongo.execute(db -> db.getCollection(MongoOutbox.COLLECTION, MongoOutbox.class).insertMany(rows));
         } catch (RuntimeException e) {
@@ -83,25 +68,6 @@ public class MongoOutboxAdapter implements OutboxPersistencePort {
                     ? new TemporaryOutboxPersistenceException(message, e)
                     : new OutboxPersistenceException(message, e);
         }
-    }
-
-    // A producer's clock or ULID cannot order concurrent commits across instances.
-    // 키마다 왕복하지 않고 한 번에 올린다. 같은 키를 올린 다른 트랜잭션은 커밋 전까지 쓰기 충돌로 막혀 순번이 커밋 순서를 따른다.
-    private Map<MongoOutbox.Stream, Long> reserveSequences(Map<MongoOutbox.Stream, Long> counts) {
-        List<UpdateOneModel<MongoOutboxSequence>> increments = counts.entrySet().stream()
-                .map(entry -> new UpdateOneModel<MongoOutboxSequence>(
-                        eq("_id", entry.getKey()), inc("sequence", entry.getValue()), new UpdateOptions().upsert(true)))
-                .toList();
-        Map<MongoOutbox.Stream, Long> first = new HashMap<>();
-        mongo.execute(db -> {
-            MongoCollection<MongoOutboxSequence> sequences =
-                    db.getCollection(MongoOutboxSequence.COLLECTION, MongoOutboxSequence.class);
-            sequences.bulkWrite(increments, new BulkWriteOptions().ordered(false));
-            sequences.find(in("_id", counts.keySet())).forEach(counter ->
-                    first.put(counter.stream(), counter.sequence() - counts.get(counter.stream()) + 1));
-            return first;
-        });
-        return first;
     }
 
     private static MongoOutbox.Stream streamOf(AbstractOutboxEvent event) {

@@ -15,12 +15,12 @@ public record MongoOutbox(
         String eventType,
         String aggregateId,
         Stream stream,
-        long sequence,
         OutboxDispatchType dispatch,
         String payload,
         Instant createdAt,
         Instant availableAt,
         int attempts,
+        // Unused by this version. The previous relay reads it, so keep it until a rollback is no longer possible.
         boolean active,
         OutboxStatus status,
         Instant publishedAt
@@ -29,9 +29,9 @@ public record MongoOutbox(
     public static final String COLLECTION = "outbox";
 
     public static MongoOutbox pending(AbstractOutboxEvent event, String transactionId, String payload,
-                                      Stream stream, long sequence, Instant createdAt) {
+                                      Stream stream, Instant createdAt) {
         return new MongoOutbox(event.generateId(), transactionId, event.getMessageType(), event.getAggregateId(),
-                stream, sequence, event.getDispatchType(), payload, createdAt, Instant.EPOCH,
+                stream, event.getDispatchType(), payload, createdAt, Instant.EPOCH,
                 0, true, OutboxStatus.PENDING, null);
     }
 
@@ -39,7 +39,6 @@ public record MongoOutbox(
         return new OutboxMessage(id, transactionId, eventType, stream.key(), stream.destination(), payload);
     }
 
-    // Field order is part of the embedded sequence _id.
     public record Stream(String destination, String key) {
     }
 }

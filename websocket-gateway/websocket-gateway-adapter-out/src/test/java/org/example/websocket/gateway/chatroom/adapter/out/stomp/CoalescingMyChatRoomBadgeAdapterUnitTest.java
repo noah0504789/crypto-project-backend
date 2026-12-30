@@ -16,6 +16,7 @@ import java.util.concurrent.ScheduledExecutorService;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
@@ -143,4 +144,49 @@ class CoalescingMyChatRoomBadgeAdapterUnitTest {
         verify(delegate).send(any(), any());
     }
 
+    @Test
+    @DisplayName("최신 뱃지를 보낸 뒤 늦게 온 옛 뱃지는 버리고, 다음 새 뱃지는 보낸다")
+    void dropsBadgeOlderThanLastSent() {
+        // given
+        CoalescingMyChatRoomBadgeAdapter sut = sut();
+        MyChatRoomBadgeCommand latest = command(roomId, "최신", baseTime.plusSeconds(10));
+        MyChatRoomBadgeCommand old = command(roomId, "과거", baseTime);
+        MyChatRoomBadgeCommand next = command(roomId, "다음", baseTime.plusSeconds(20));
+        sut.send(latest, "tx-1");
+        sut.flush();
+
+        // when
+        sut.send(old, "tx-old");
+        sut.flush();
+        sut.send(next, "tx-2");
+        sut.flush();
+
+        // then
+        verify(delegate).send(latest, "tx-1");
+        verify(delegate, never()).send(old, "tx-old");
+        verify(delegate).send(next, "tx-2");
+        assertThat(registry.counter("chat.badge.stale").count()).isEqualTo(1.0);
+        assertThat(registry.counter("chat.badge.flushed").count()).isEqualTo(2.0);
+    }
+
+    @Test
+    @DisplayName("기억하는 방은 상한까지만 두고 가장 오래 뱃지가 없던 방부터 잊는다")
+    void forgetsLeastRecentRoomBeyondLimit() {
+        // given
+        CoalescingMyChatRoomBadgeAdapter sut = sut();
+        MyChatRoomBadgeCommand old = command(roomId, "과거", baseTime);
+        sut.send(command(roomId, "최신", baseTime.plusSeconds(10)), "tx-1");
+        sut.flush();
+        for (int i = 0; i < 10_000; i++) {
+            sut.send(command("other-" + i, "뱃지", baseTime), "tx");
+        }
+        sut.flush();
+
+        // when
+        sut.send(old, "tx-old");
+        sut.flush();
+
+        // then
+        verify(delegate).send(old, "tx-old");
+    }
 }

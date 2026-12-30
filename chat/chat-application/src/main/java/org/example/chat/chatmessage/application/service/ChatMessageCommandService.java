@@ -42,8 +42,8 @@ public class ChatMessageCommandService implements ChatMessageCommandUseCase {
     private final OutboxEventListPublishPort outboxEventListPublishPort;
     private final Clock clock;
 
-    // 같은 방의 순번 충돌 재시도가 같은 시점에 다시 겹치지 않도록 대기 시간을 흩는다.
-    // 재시도는 트랜잭션 바깥이라 순번 쓰기 충돌로 인한 커밋 실패(TransactionSystemException)도 새 트랜잭션으로 다시 시도한다.
+    // 여러 요청이 같은 일시 장애를 만나도 재시도가 한꺼번에 몰리지 않도록 대기 시간을 흩는다.
+    // 재시도는 트랜잭션 바깥이라 커밋 실패(TransactionSystemException)도 새 트랜잭션으로 다시 시도한다.
     @Retryable(
             retryFor = {TemporaryOutboxPersistenceException.class, TransactionSystemException.class},
             maxAttemptsExpression = "${chat.retry.max-attempts}",
