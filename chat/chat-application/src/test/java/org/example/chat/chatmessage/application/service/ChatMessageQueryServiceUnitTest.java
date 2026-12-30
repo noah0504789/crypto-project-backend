@@ -118,7 +118,7 @@ class ChatMessageQueryServiceUnitTest {
     class ListMessagesFirstPageTest {
 
         @Test
-        @DisplayName("캐시에 최신 메시지가 있으면 캐시 결과를 그대로 반환한다")
+        @DisplayName("캐시에 요청한 만큼 있으면 캐시 결과를 그대로 반환한다")
         void listMessagesReturnsCachedLatestMessages() {
             // given
             ListChatMessagesQuery query = firstPageQuery();
@@ -182,6 +182,21 @@ class ChatMessageQueryServiceUnitTest {
         }
 
         @Test
+        @DisplayName("캐시에 요청보다 적게 있으면 repair 결과를 반환한다")
+        void listMessagesRepairsLatestWhenCacheIsPartial() {
+            // given
+            ListChatMessagesQuery query = firstPageQuery();
+            ChatMessage second = chatMessage("100000000000000000000002", "second", time2);
+            ChatMessage first = chatMessage("100000000000000000000001", "first", time1);
+
+            given(cache.listLatestMessages(roomId, limit)).willReturn(List.of(second));
+            given(queryRepairService.repairLatest(roomId, limit)).willReturn(List.of(second, first));
+
+            // when & then
+            assertThat(sut.listMessages(query)).containsExactly(second, first);
+        }
+
+        @Test
         @DisplayName("캐시와 repair 결과가 모두 비어 있으면 빈 리스트를 반환한다")
         void listMessagesReturnsEmptyWhenLatestRepairEmpty() {
             // given
@@ -211,7 +226,7 @@ class ChatMessageQueryServiceUnitTest {
     class ListMessagesPrevPageTest {
 
         @Test
-        @DisplayName("캐시에 이전 메시지가 있으면 캐시 결과를 그대로 반환한다")
+        @DisplayName("캐시에 요청한 만큼 이전 메시지가 있으면 캐시 결과를 그대로 반환한다")
         void listMessagesReturnsCachedPrevMessages() {
             // given
             ListChatMessagesQuery query = prevPageQuery();
@@ -272,6 +287,21 @@ class ChatMessageQueryServiceUnitTest {
             verify(cache).listMessagesBefore(roomId, lastId, lastCreatedAtMillis, limit);
             verify(queryRepairService, never()).repairLatest(anyString(), anyInt());
             verify(queryRepairService).repairPrev(query);
+        }
+
+        @Test
+        @DisplayName("캐시에 요청보다 적게 있으면 repair 결과를 반환한다")
+        void listMessagesRepairsPrevWhenCacheIsPartial() {
+            // given
+            ListChatMessagesQuery query = prevPageQuery();
+            ChatMessage second = chatMessage("100000000000000000000002", "second", time2);
+            ChatMessage first = chatMessage("100000000000000000000001", "first", time1);
+
+            given(cache.listMessagesBefore(roomId, lastId, lastCreatedAtMillis, limit)).willReturn(List.of(second));
+            given(queryRepairService.repairPrev(query)).willReturn(List.of(second, first));
+
+            // when & then
+            assertThat(sut.listMessages(query)).containsExactly(second, first);
         }
 
         @Test

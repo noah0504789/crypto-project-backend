@@ -286,7 +286,7 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 | `ChatRoomEventService` | 방 이벤트 비동기 영속 + 캐시 복구, `@Retryable`/`@Recover`→DLQ |
 | `ChatRoomDlqService` | 방 DLQ 이벤트 재처리 |
 | `ChatMessageCommandService` | 메시지 save/hardDelete(§10), Outbox 3종 발행 + 캐시 |
-| `ChatMessageQueryService` | 메시지 목록 조회(캐시-우선, 미스 시 repair) |
+| `ChatMessageQueryService` | 메시지 목록 조회(캐시-우선, 요청한 개수보다 적으면 repair) |
 | `ChatMessageQueryRepairService` | 메시지 캐시 미스 복구(`CacheRepairPort` 2단 repair 하에 range 로드 + 워밍업) |
 | `TwoStageCacheRepairAdapter` | `CacheRepairPort` 구현. `SingleFlight` → `DistributedLockExecutor.tryExecute`(`CACHE_REPAIR`) → 실패해도 락 없이 진행 |
 | `ChatMessageEventService` | 메시지 이벤트 비동기 영속(멱등) + 방 `msgCnt`·`lastMsgSeq`·최신 메시지 시각 갱신. 멤버별 active-room score는 메시지 영속에서 갱신하지 않고 projector가 방 단위로 반영, →DLQ |
@@ -342,7 +342,7 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 | 내 방 상세 `getMyRoom` | 방 + `lastReadSeq` | 방 미스면 `repairRoom` 후 영속 lastRead 로 조립. lastRead 만 미스면 `refreshActiveCacheSafely` 로 재적재(unread 여부로 스코어 계산) |
 | 인기방 목록 `listPopularRooms` | 카테고리별 zset 인덱스(커서 유무로 first/next 분기) | 인덱스 자체 없음 → 첫 페이지는 `repairPopularRooms`가 `rebuildIndex`로 상위 N개 목록을 통째로 만든 뒤 그 페이지를 돌려준다(요청 크기가 N 보다 크면 Mongo 에서 바로 읽는다). 다음 페이지는 `repairPopularRoomsAfter`. 부분 미스 → `repairRoomsByIds` 후 원래 순서로 merge |
 | 내 방 목록 `listMyRooms` | 내 활성 방 zset(커서 유무로 분기, 커서 스코어 계산) | 인덱스 자체 없음 → Mongo 재생성(아래). 부분 미스 → `repairRoomsByIds` 후 merge |
-| 메시지 목록 `listMessages` | 방별 메시지 zset(커서 유무로 latest/prev) | `repairLatest`/`repairPrev` — 2단 repair → 캐시 재확인 → Mongo range + 워밍업 (아래 절) |
+| 메시지 목록 `listMessages` | 방별 메시지 zset(커서 유무로 latest/prev). **요청한 개수를 채웠을 때만 히트다** | `repairLatest`/`repairPrev` — 2단 repair → 캐시 재확인 → Mongo range + 워밍업 → 캐시 결과와 합침 (아래 절) |
 | 제목 중복 `existsByTitle` | 캐시 없음 | `persistence.existsByTitle`(Mongo 제목 unique 인덱스). 옛 Redis 제목 인덱스는 재생성 경로가 없어 키가 비면 모든 제목을 "없음"으로 답해 없앴다 |
 
 **내 방 정렬 인덱스가 통째로 비면 Mongo 로 다시 만든다.** 정렬 키 `(unread, lastMsgCreatedAt, roomId)` 는 방 쪽 사실과 사용자 읽음 위치가 섞여 있어 Mongo 인덱스 하나로 정렬할 수 없다. 그래서 `ChatRoomQueryRepairService` 가 사용자의 membership 전체와 해당 방·최신 메시지를 primary에서 batch 조회하고, `MyChatRoomScoreCalculator` 로 계산·정렬한 **뒤** `chat.my-room.rebuild-limit`(기본 300)을 적용한다. 그 결과로 ZSET 을 통째로 심은 뒤 요청한 페이지만 잘라 돌려준다. 상한 밖의 낮은 점수 방은 cold miss 복구 인덱스에서 제외한다.
@@ -350,6 +350,8 @@ transaction commit, Kafka drain 시간과 메시지 저장 정합성을 함께 �
 - 목록 계열의 캐시 결과는 `ChatRoomCacheLookupResult` 가 세 갈래로 구분한다: `hasNoIndex()`(인덱스 자체 없음 → 전체 repair) / `isAllHit()` / 부분 히트(miss id 만 개별 repair 후 원래 순서로 merge).
 - 방 정보는 읽었지만 최신 메시지의 Redis 조회가 실패하면 메시지 필드만 비운다. 목록에서 방 하나의 Redis 조회가 실패하면 인덱스 순서와 정상 방을 유지하고, 실패한 방 ID만 부분 복구 대상으로 넘긴다.
 - 조회는 커서 페이지네이션이며, 컨트롤러가 `limit+1`로 조회한 뒤 `CursorPages.from(result, limit, mapper)`로 다음 커서 유무를 판정한다.
+- **메시지 캐시가 요청한 개수보다 적으면 Mongo 도 읽는다.** 원래 그만큼뿐인지 캐시에서 빠진 것인지 구분할 수 없고, 적은 채로 돌려주면 `hasNext=false` 가 되어 프론트가 스크롤을 멈춘다. 본문이 저장되기 전 메시지는 캐시에만 있으므로 두 결과를 ID 로 합친다. 대가로 메시지가 `limit` 이하인 방과 첫 메시지에 닿는 페이지는 조회마다 Mongo 를 한 번 읽는다.
+- 남는 한계: 캐시에 요청한 개수가 있으면 중간에 빠진 메시지가 있어도 알지 못한다(커밋 후 캐시 반영이 실패한 메시지 등).
 
 ### 미스 시 실제 동작 — 2단 repair
 
