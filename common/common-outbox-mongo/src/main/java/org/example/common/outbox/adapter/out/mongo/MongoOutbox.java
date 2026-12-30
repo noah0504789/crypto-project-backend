@@ -39,7 +39,6 @@ public record MongoOutbox(
         return new OutboxMessage(id, transactionId, eventType, stream.key(), stream.destination(), payload);
     }
 
-    // Embedded documents compare field by field in order, so existing rows group with new ones only if this order stays.
     public record Stream(String destination, String key) {
     }
 }

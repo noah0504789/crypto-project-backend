@@ -89,12 +89,13 @@ class JpaOutboxRelayUnitTest {
         ArgumentCaptor<Pageable> pageableCaptor = ArgumentCaptor.forClass(Pageable.class);
 
         // when
-        relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ofSeconds(30));
 
         // then
-        verify(jpaOutboxRepository).findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
+        verify(jpaOutboxRepository).findReady(
                 eq(OutboxDispatchType.GENERAL),
                 eq(OutboxStatus.PENDING),
+                eq(LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()).minusSeconds(30)),
                 pageableCaptor.capture()
         );
 
@@ -166,68 +167,18 @@ class JpaOutboxRelayUnitTest {
     }
 
     @Test
-    @DisplayName("ACK를 기다리는 동안 다른 키를 발행하고 실패한 키의 뒤 행은 건너뛴다")
-    void publishPending_whenAckFails_skipsSameKeyAndContinuesOtherKey() {
+    @DisplayName("한 건이 실패해도 같은 키의 뒤 건을 보낸다")
+    void publishPending_whenOneFails_stillSendsSameKey() {
         JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
-        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
-        JpaOutbox otherNext = createOutbox("d", OutboxDispatchType.GENERAL, "room-2");
-        CompletableFuture<Void> firstAck = new CompletableFuture<>();
-        givenPending(first, next, other, otherNext);
-        when(outboxPublisher.publish(first.toMessage())).thenReturn(firstAck);
-        when(outboxPublisher.publish(other.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
-        when(outboxPublisher.publish(otherNext.toMessage())).thenAnswer(invocation -> {
-            assertThat(firstAck.isDone()).isFalse();
-            assertThat(first.getStatus()).isEqualTo(OutboxStatus.PENDING);
-            assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-            verify(outboxPublisher, never()).publish(next.toMessage());
-            firstAck.completeExceptionally(new RuntimeException("broker rejected A"));
-            return CompletableFuture.completedFuture(null);
-        });
-
-        assertTimeoutPreemptively(Duration.ofSeconds(5),
-                () -> relay.publishPending(OutboxDispatchType.GENERAL, 10, 1, Duration.ZERO));
-
-        assertThat(first.getStatus()).isEqualTo(OutboxStatus.FAILED);
-        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PENDING);
-        assertThat(next.getRetryCnt()).isZero();
-        assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-        assertThat(otherNext.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-        verify(outboxPublisher, never()).publish(next.toMessage());
-
-        givenPending(next);
-        when(outboxPublisher.publish(next.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
-        relay.publishPending(OutboxDispatchType.GENERAL, 10, 1, Duration.ZERO);
-
-        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-    }
-
-    @Test
-    @DisplayName("재시도 대기 중인 행과 같은 키의 뒤 행은 대기한다")
-    void publishPending_whenRetryIsDeferred_skipsSameKey() {
-        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
-        JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
-        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
-        first.increaseRetryCnt();
-        ReflectionTestUtils.setField(first, "updatedAt", LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()));
-        givenPending(first, next, other);
-        when(outboxPublisher.publish(other.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
-
-        relay.publishPending(OutboxDispatchType.GENERAL, 10, 21, Duration.ofSeconds(30));
-
-        verify(outboxPublisher, never()).publish(first.toMessage());
-        verify(outboxPublisher, never()).publish(next.toMessage());
-        assertThat(first.getRetryCnt()).isEqualTo(1);
-        assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-
-        when(clock.now()).thenReturn(NOW.plusSeconds(30));
         givenPending(first, next);
-        when(outboxPublisher.publish(first.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
+        when(outboxPublisher.publish(first.toMessage())).thenReturn(CompletableFuture.failedFuture(new RuntimeException("nack")));
         when(outboxPublisher.publish(next.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
 
-        relay.publishPending(OutboxDispatchType.GENERAL, 10, 21, Duration.ofSeconds(30));
+        relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
 
-        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PENDING);
+        assertThat(first.getRetryCnt()).isEqualTo(1);
         assertThat(next.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
 
@@ -245,9 +196,10 @@ class JpaOutboxRelayUnitTest {
         relay.publishPending(OutboxDispatchType.BROADCAST, 20, 5, Duration.ZERO);
 
         // then
-        verify(jpaOutboxRepository).findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
+        verify(jpaOutboxRepository).findReady(
                 eq(OutboxDispatchType.BROADCAST),
                 eq(OutboxStatus.PENDING),
+                any(),
                 eq(PageRequest.of(0, 20))
         );
 
@@ -257,86 +209,45 @@ class JpaOutboxRelayUnitTest {
     }
 
     @Test
-    @DisplayName("같은 키의 다음 행은 앞 행의 완료 표시 뒤에 보내고 다른 키는 함께 보낸다")
-    void publishPending_sendsSameKeyAfterMarkPublishedAndOtherKeysTogether() {
+    @DisplayName("같은 키도 ACK를 기다리지 않고 조회한 순서대로 보낸다")
+    void publishPending_sendsInQueryOrderWithoutWaitingForAck() {
         JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
-        CompletableFuture<Void> firstAck = new CompletableFuture<>();
         givenPending(first, next, other);
-        when(outboxPublisher.publish(first.toMessage())).thenReturn(firstAck);
-        when(outboxPublisher.publish(other.toMessage())).thenAnswer(invocation -> {
-            assertThat(firstAck.isDone()).isFalse();
-            firstAck.complete(null);
-            return CompletableFuture.completedFuture(null);
-        });
-        when(outboxPublisher.publish(next.toMessage())).thenAnswer(invocation -> {
-            assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-            return CompletableFuture.completedFuture(null);
+        List<String> sent = new ArrayList<>();
+        List<CompletableFuture<Void>> acks = new ArrayList<>();
+        when(outboxPublisher.publish(any(OutboxMessage.class))).thenAnswer(invocation -> {
+            sent.add(invocation.<OutboxMessage>getArgument(0).id());
+            CompletableFuture<Void> ack = new CompletableFuture<>();
+            acks.add(ack);
+            if (acks.size() == 3) {
+                acks.forEach(pending -> pending.complete(null));
+            }
+            return ack;
         });
 
         assertTimeoutPreemptively(Duration.ofSeconds(5),
                 () -> relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO));
 
+        assertThat(sent).containsExactly("a", "b", "c");
         assertThat(List.of(first, next, other)).extracting(JpaOutbox::getStatus).containsOnly(OutboxStatus.PUBLISHED);
     }
 
     @Test
-    @DisplayName("중간 행이 재시도를 기다리면 그 앞까지만 보낸다")
-    void publishPending_whenMiddleRowWaitsForRetry_stopsBeforeIt() {
-        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
-        JpaOutbox waiting = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
-        JpaOutbox last = createOutbox("c", OutboxDispatchType.GENERAL, "room-1");
-        waiting.increaseRetryCnt();
-        ReflectionTestUtils.setField(waiting, "updatedAt", LocalDateTime.ofInstant(NOW, ZoneId.systemDefault()));
-        givenPending(first, waiting, last);
-        when(outboxPublisher.publish(first.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
-
-        relay.publishPending(OutboxDispatchType.GENERAL, 10, 21, Duration.ofSeconds(30));
-
-        assertThat(first.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-        verify(outboxPublisher, never()).publish(waiting.toMessage());
-        verify(outboxPublisher, never()).publish(last.toMessage());
-    }
-
-    @Test
-    @DisplayName("완료 표시 전에 행이 이미 바뀌었으면 그 키만 이번 차례에서 멈춘다")
-    void publishPending_whenRowAlreadyChanged_stopsOnlyThatKey() {
+    @DisplayName("publish가 바로 예외를 던져도 실패로 기록하고 나머지를 보낸다")
+    void publishPending_whenPublishThrows_recordsFailureAndContinues() {
         JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
         JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
-        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
-        JpaOutbox otherNext = createOutbox("d", OutboxDispatchType.GENERAL, "room-2");
-        givenPending(first, next, other, otherNext);
-        when(outboxPublisher.publish(first.toMessage())).thenAnswer(invocation -> {
-            ReflectionTestUtils.setField(first, "status", OutboxStatus.PUBLISHED);
-            return CompletableFuture.completedFuture(null);
-        });
-        when(outboxPublisher.publish(other.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
-        when(outboxPublisher.publish(otherNext.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
-
-        relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
-
-        verify(outboxPublisher, never()).publish(next.toMessage());
-        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PENDING);
-        assertThat(otherNext.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
-    }
-
-    @Test
-    @DisplayName("publish가 바로 예외를 던지면 실패로 기록하고 그 키만 멈춘다")
-    void publishPending_whenPublishThrows_recordsFailureAndStopsOnlyThatKey() {
-        JpaOutbox first = createOutbox("a", OutboxDispatchType.GENERAL, "room-1");
-        JpaOutbox next = createOutbox("b", OutboxDispatchType.GENERAL, "room-1");
-        JpaOutbox other = createOutbox("c", OutboxDispatchType.GENERAL, "room-2");
-        givenPending(first, next, other);
+        givenPending(first, next);
         when(outboxPublisher.publish(first.toMessage())).thenThrow(new IllegalStateException("producer closed"));
-        when(outboxPublisher.publish(other.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
+        when(outboxPublisher.publish(next.toMessage())).thenReturn(CompletableFuture.completedFuture(null));
 
         relay.publishPending(OutboxDispatchType.GENERAL, 10, 3, Duration.ZERO);
 
         assertThat(first.getRetryCnt()).isEqualTo(1);
         assertThat(first.getStatus()).isEqualTo(OutboxStatus.PENDING);
-        verify(outboxPublisher, never()).publish(next.toMessage());
-        assertThat(other.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
+        assertThat(next.getStatus()).isEqualTo(OutboxStatus.PUBLISHED);
     }
 
     @Test
@@ -357,8 +268,8 @@ class JpaOutboxRelayUnitTest {
     }
 
     @Test
-    @DisplayName("키가 256개를 넘어도 모든 키의 첫 행을 함께 보낸다")
-    void publishPending_whenKeysExceedDefaultConcurrency_sendsAllKeysTogether() {
+    @DisplayName("256건을 넘어도 배치 전체를 함께 보낸다")
+    void publishPending_whenRowsExceedDefaultConcurrency_sendsAllTogether() {
         int keys = 300;
         JpaOutbox[] rows = IntStream.range(0, keys)
                 .mapToObj(i -> createOutbox("row-" + i, OutboxDispatchType.GENERAL, "room-" + i))
@@ -519,12 +430,12 @@ class JpaOutboxRelayUnitTest {
     // 저장 결과가 다음 조회에 보이도록 행 목록을 상태 그대로 돌려주는 가짜 저장소.
     private void givenPending(JpaOutboxRepository repository, JpaOutbox... rows) {
         List<JpaOutbox> table = List.of(rows);
-        lenient().when(repository.findByDispatchTypeAndStatusOrderByCreatedAtAscIdAsc(
-                any(), eq(OutboxStatus.PENDING), any(Pageable.class)
+        lenient().when(repository.findReady(
+                any(), eq(OutboxStatus.PENDING), any(), any(Pageable.class)
         )).thenAnswer(invocation -> table.stream()
                 .filter(row -> row.getDispatchType() == invocation.getArgument(0))
                 .filter(row -> row.getStatus() == OutboxStatus.PENDING)
-                .limit(invocation.<Pageable>getArgument(2).getPageSize())
+                .limit(invocation.<Pageable>getArgument(3).getPageSize())
                 .toList());
         lenient().when(repository.findById(any())).thenAnswer(invocation -> table.stream()
                 .filter(row -> row.getId().equals(invocation.getArgument(0)))

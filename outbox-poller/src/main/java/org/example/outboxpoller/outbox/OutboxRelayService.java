@@ -10,20 +10,17 @@ import org.example.common.outbox.application.port.out.ReadyOutbox;
 import org.example.common.outbox.domain.OutboxDispatchType;
 import org.example.common.time.Clock;
 import org.springframework.stereotype.Service;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import java.time.Duration;
-import java.util.Collection;
 import java.util.EnumMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
+import java.util.function.Function;
 
 /** 저장소(MySQL·서비스별 MongoDB)의 미발행 Outbox·DLQ 를 Kafka 로 보낸다. 저장소 접근은 포트로만 한다. */
 @Slf4j
@@ -53,8 +50,8 @@ public class OutboxRelayService implements OutboxRelayUseCase {
             Scheduler storage = storageSchedulers.get(type);
             Run run = new Run(store, type, maxRetryCnt, retryDelay, storage);
             Mono.fromCallable(() -> store.outbox().findReady(type, batchSize, clock.now(), retryDelay))
-                    .flatMapIterable(OutboxRelayService::groupByStream)
-                    .flatMap(stream -> publishStream(run, stream), batchSize)
+                    .flatMapIterable(Function.identity())
+                    .flatMap(outbox -> publish(run, outbox), batchSize)
                     .subscribeOn(storage)
                     .blockLast();
         });
@@ -65,29 +62,17 @@ public class OutboxRelayService implements OutboxRelayUseCase {
         storageSchedulers.values().forEach(Scheduler::dispose);
     }
 
-    private static Collection<List<ReadyOutbox>> groupByStream(List<ReadyOutbox> ready) {
-        return ready.stream()
-                .collect(Collectors.groupingBy(ReadyOutbox::stream, LinkedHashMap::new, Collectors.toList()))
-                .values();
-    }
-
-    // 한 키는 앞 건의 완료 표시가 끝나야 다음 건을 보내고, 실패하면 나머지를 다음 차례로 넘긴다.
-    private Mono<Void> publishStream(Run run, List<ReadyOutbox> stream) {
-        return Flux.fromIterable(stream)
-                .concatMap(outbox -> publish(run, outbox))
-                .takeWhile(Boolean::booleanValue)
-                .then();
-    }
-
-    private Mono<Boolean> publish(Run run, ReadyOutbox outbox) {
+    // ACK 를 기다리지 않고 조회한 순서대로 보내므로, 전송이 실패하지 않는 한 같은 키는 Kafka 에도 그 순서로 쌓인다.
+    private Mono<Void> publish(Run run, ReadyOutbox outbox) {
         return Mono.fromCompletionStage(() -> publisher.publish(outbox.message()))
                 .publishOn(run.storage())
                 .thenReturn(true)
                 .onErrorResume(error -> !isShutdownRejection(run, error), error -> {
                     recordFailure(run, outbox, error);
-                    return Mono.just(false);
+                    return Mono.empty();
                 })
-                .map(sent -> sent && markPublished(run, outbox));
+                .doOnNext(sent -> markPublished(run, outbox))
+                .then();
     }
 
     // 종료로 정리된 스케줄러가 ACK를 넘겨받지 못한 경우다. 전송 실패가 아니므로 행을 PENDING 으로 둔다.
@@ -95,10 +80,9 @@ public class OutboxRelayService implements OutboxRelayUseCase {
         return error instanceof RejectedExecutionException && run.storage().isDisposed();
     }
 
-    private boolean markPublished(Run run, ReadyOutbox outbox) {
+    private void markPublished(Run run, ReadyOutbox outbox) {
         boolean recorded = run.store().outbox().markPublished(outbox);
         count(run.store().name(), run.type(), recorded ? "published" : "lost_lease");
-        return recorded;
     }
 
     private void recordFailure(Run run, ReadyOutbox outbox, Throwable error) {

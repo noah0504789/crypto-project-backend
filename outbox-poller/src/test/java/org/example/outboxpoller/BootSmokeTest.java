@@ -4,6 +4,7 @@ import org.bson.Document;
 import com.mongodb.client.MongoCollection;
 import com.mongodb.client.MongoClient;
 import org.example.common.outbox.adapter.out.JpaOutbox;
+import org.example.common.outbox.adapter.out.JpaOutboxRelayAdapter;
 import org.example.common.outbox.adapter.out.JpaOutboxRepository;
 import org.example.common.outbox.application.port.in.OutboxRelayUseCase;
 import org.example.common.outbox.domain.OutboxDispatchType;
@@ -91,6 +92,9 @@ class BootSmokeTest {
     private JpaOutboxRepository repository;
 
     @Autowired
+    private JpaOutboxRelayAdapter relayStore;
+
+    @Autowired
     private TaskScheduler taskScheduler;
 
     @Autowired
@@ -171,6 +175,33 @@ class BootSmokeTest {
             assertThat(stop.getBody()).isEqualTo("failed outbox poller stop");
             assertThat(failedOutboxPollerState.isEnabled()).isFalse();
         }
+    }
+
+    @Test
+    @DisplayName("MySQL 조회는 재시도를 기다리는 행만 빼고 PENDING을 생성순으로 돌려준다")
+    void findReady_skipsOnlyRowsWaitingForRetry() {
+        JpaOutbox waiting = pending("ready-1-waiting", "ready-room");
+        waiting.increaseRetryCnt();
+        JpaOutbox next = pending("ready-2-next", "ready-room");
+        JpaOutbox failed = pending("ready-3-failed", "ready-room");
+        failed.markFailed();
+        List<JpaOutbox> rows = List.of(waiting, next, failed);
+        rows.forEach(repository::saveAndFlush);
+        try {
+            Duration retryDelay = Duration.ofSeconds(30);
+            Instant now = Instant.now();
+
+            assertThat(readyIds(10, now, retryDelay)).containsExactly("ready-2-next");
+            assertThat(readyIds(1, now, retryDelay)).containsExactly("ready-2-next");
+            assertThat(readyIds(10, now.plusSeconds(31), retryDelay)).containsExactly("ready-1-waiting", "ready-2-next");
+        } finally {
+            repository.deleteAll(rows);
+        }
+    }
+
+    private List<String> readyIds(int limit, Instant now, Duration retryDelay) {
+        return relayStore.findReady(OutboxDispatchType.GENERAL, limit, now, retryDelay).stream()
+                .map(row -> row.message().id()).toList();
     }
 
     @Test

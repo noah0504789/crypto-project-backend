@@ -34,7 +34,7 @@ public class MongoOutboxAdapter implements OutboxPersistencePort {
     @PostConstruct
     public void ensureIndexes() {
         MongoCollection<Document> rows = mongo.getCollection(MongoOutbox.COLLECTION);
-        rows.createIndex(ascending("dispatch", "status", "stream", "createdAt", "_id", "availableAt"));
+        rows.createIndex(ascending("dispatch", "status", "createdAt", "_id"));
         rows.createIndex(ascending("status", "availableAt", "_id"));
     }
 

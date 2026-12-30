@@ -133,22 +133,23 @@ class MongoOutboxIntegrationTest {
     }
 
     @Test
-    @DisplayName("재시도를 기다리는 건은 같은 키를 막고, FAILED가 되면 건너뛰며, 복구하면 다시 보낸다")
-    void waitingHeadBlocksItsKeyButFailedHeadIsSkippedUntilRequeued() {
+    @DisplayName("재시도를 기다리는 건과 FAILED는 건너뛰고 뒤 건을 보내며, 재시도 시각이 되거나 복구하면 다시 보낸다")
+    void skipsWaitingAndFailedRowsUntilTheyAreReadyAgain() {
         tx.executeWithoutResult(status -> writer.saveAll(AbstractOutboxEventList.of(Events::new,
                 envelope("a", "one"), envelope("b", "one"), envelope("c", "two"))));
         Instant now = Instant.now();
         ReadyOutbox first = ready("a", now);
         assertThat(store.recordFailure(first, 2, now.plusSeconds(2))).isFalse();
-        assertThat(readyAggregates(now)).containsExactly("c");
+        assertThat(readyAggregates(now)).containsExactly("b", "c");
+        assertThat(readyAggregates(now.plusSeconds(3))).containsExactly("a", "b", "c");
 
         ReadyOutbox retry = ready("a", now.plusSeconds(3));
         assertThat(retry.attempts()).isEqualTo(1);
         assertThat(store.recordFailure(retry, 2, now.plusSeconds(60))).isTrue();
-        assertThat(readyAggregates(now)).containsExactlyInAnyOrder("b", "c");
+        assertThat(readyAggregates(now)).containsExactly("b", "c");
 
         store.requeueFailed(1);
-        assertThat(readyAggregates(now)).containsExactlyInAnyOrder("a", "b", "c").containsSubsequence("a", "b");
+        assertThat(readyAggregates(now)).containsExactly("a", "b", "c");
         assertThat(ready("a", now).message()).isEqualTo(first.message());
     }
 
@@ -165,31 +166,15 @@ class MongoOutboxIntegrationTest {
     }
 
     @Test
-    @DisplayName("키마다 앞 건부터 고르게 담아 한 키가 배치를 다 차지하지 않는다")
-    void sharesBatchAcrossKeys() {
+    @DisplayName("재시도를 기다리는 건은 배치 자리를 차지하지 않는다")
+    void waitingRowsDoNotTakeBatchSlots() {
         tx.executeWithoutResult(status -> writer.saveAll(AbstractOutboxEventList.of(Events::new,
-                envelope("busy-1", "busy"), envelope("busy-2", "busy"), envelope("busy-3", "busy"), envelope("quiet-1", "quiet"))));
-
-        List<ReadyOutbox> ready = store.findReady(BROADCAST, 3, Instant.now(), Duration.ZERO);
-
-        assertThat(ready).filteredOn(row -> row.stream().partitionKey().equals("quiet")).hasSize(1);
-        List<String> busy = ready.stream().filter(row -> row.stream().partitionKey().equals("busy"))
-                .map(this::aggregateOf)
-                .toList();
-        assertThat(busy).containsExactly("busy-1", "busy-2");
-    }
-
-    @Test
-    @DisplayName("뒤 건이 재시도를 기다리면 그 건부터 멈춘다")
-    void stopsAtWaitingRowInTheMiddle() {
-        tx.executeWithoutResult(status -> writer.saveAll(AbstractOutboxEventList.of(Events::new,
-                envelope("first", "room"), envelope("waiting", "room"), envelope("last", "room"))));
+                envelope("waiting", "a"), envelope("second", "a"), envelope("third", "b"))));
         Instant now = Instant.now();
-        mongo.getCollection("outbox").updateOne(new Document("aggregateId", "waiting"),
-                new Document("$set", new Document("availableAt", java.util.Date.from(now.plusSeconds(30)))));
+        store.recordFailure(ready("waiting", now), 21, now.plusSeconds(30));
 
-        assertThat(store.findReady(BROADCAST, 10, now, Duration.ZERO)).hasSize(1);
-        assertThat(store.findReady(BROADCAST, 10, now.plusSeconds(31), Duration.ZERO)).hasSize(3);
+        assertThat(store.findReady(BROADCAST, 2, now, Duration.ZERO)).extracting(this::aggregateOf)
+                .containsExactly("second", "third");
     }
 
     @Test
@@ -205,8 +190,8 @@ class MongoOutboxIntegrationTest {
     }
 
     @Test
-    @DisplayName("한 목록 안의 같은 키 이벤트는 목록 순서대로 나온다")
-    void keepsListOrderWithinStream() {
+    @DisplayName("한 목록으로 저장한 이벤트는 목록 순서대로 나온다")
+    void keepsListOrder() {
         tx.executeWithoutResult(status -> writer.saveAll(AbstractOutboxEventList.of(Events::new,
                 envelope("first", "a"), envelope("second", "a"), envelope("third", "a"))));
 

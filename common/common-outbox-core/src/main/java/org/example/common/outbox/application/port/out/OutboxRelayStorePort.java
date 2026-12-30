@@ -13,8 +13,8 @@ import java.util.List;
 public interface OutboxRelayStorePort {
 
     /**
-     * 지금 발행할 수 있는 건을 최대 limit 건 돌려준다. 같은 스트림의 건은 생성 시각순으로 나온다.
-     * 재시도를 기다리는 건이 있으면 그 스트림의 뒤 건은 빼고, FAILED 인 건은 건너뛴다.
+     * PENDING 이고 재시도 시각이 된 건을 생성 시각순으로 최대 limit 건 돌려준다.
+     * 재시도를 기다리는 건과 FAILED 인 건은 건너뛴다.
      */
     List<ReadyOutbox> findReady(OutboxDispatchType type, int limit, Instant now, Duration retryDelay);
 

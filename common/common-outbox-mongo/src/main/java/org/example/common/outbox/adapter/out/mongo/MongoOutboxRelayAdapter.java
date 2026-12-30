@@ -2,9 +2,7 @@ package org.example.common.outbox.adapter.out.mongo;
 
 import org.example.common.outbox.application.port.out.ReadyOutbox;
 import org.example.common.outbox.application.port.out.OutboxRelayStorePort;
-import org.example.common.outbox.application.port.out.OutboxStream;
 import com.mongodb.client.MongoCollection;
-import com.mongodb.client.model.Window;
 import lombok.RequiredArgsConstructor;
 import org.bson.Document;
 import org.bson.conversions.Bson;
@@ -15,57 +13,26 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Objects;
 
-import static com.mongodb.client.model.Aggregates.*;
 import static com.mongodb.client.model.Filters.*;
-import static com.mongodb.client.model.Projections.include;
 import static com.mongodb.client.model.Sorts.ascending;
 import static com.mongodb.client.model.Updates.*;
-import static com.mongodb.client.model.WindowOutputFields.max;
-import static com.mongodb.client.model.WindowOutputFields.sum;
-import static com.mongodb.client.model.Windows.Bound.CURRENT;
-import static com.mongodb.client.model.Windows.Bound.UNBOUNDED;
-import static com.mongodb.client.model.Windows.documents;
 import static org.example.common.outbox.domain.OutboxStatus.*;
 
 @RequiredArgsConstructor
 public class MongoOutboxRelayAdapter implements OutboxRelayStorePort {
 
-    private static final Window UP_TO_THIS_ROW = documents(UNBOUNDED, CURRENT);
-
     private final MongoCollection<Document> rows;
 
+    // availableAt holds the retry time, so retryDelay is unused.
     @Override
     public List<ReadyOutbox> findReady(OutboxDispatchType type, int limit, Instant now, Duration retryDelay) {
-        List<String> ids = candidateIds(type, limit, now);
-        if (ids.isEmpty()) return List.of();
-        Map<String, MongoOutbox> found = new HashMap<>();
-        rows.withDocumentClass(MongoOutbox.class).find(in("_id", ids)).forEach(row -> found.put(row.id(), row));
-        return ids.stream()
-                .map(found::get)
-                .filter(Objects::nonNull)
-                .map(row -> new ReadyOutbox(row.toMessage(), new OutboxStream(row.stream().destination(), row.stream().key()), row.attempts()))
-                .toList();
-    }
-
-    // FAILED rows are skipped. A row waiting for its retry holds back itself and every later row of its stream.
-    // Ranking rows within their stream keeps one busy key from taking the whole batch.
-    // availableAt holds the retry time, so retryDelay is unused. Payloads are read afterwards to keep the sort small.
-    private List<String> candidateIds(OutboxDispatchType type, int limit, Instant now) {
-        return rows.aggregate(List.of(
-                        match(and(eq("dispatch", type.name()), eq("status", PENDING.name()))),
-                        project(include("stream", "createdAt", "availableAt")),
-                        setWindowFields("$stream", ascending("createdAt", "_id"), sum("position", 1, UP_TO_THIS_ROW),
-                                max("blockedUntil", "$availableAt", UP_TO_THIS_ROW)),
-                        match(lte("blockedUntil", Date.from(now))),
-                        sort(ascending("position", "createdAt", "_id")), limit(limit),
-                        project(include("_id"))))
-                .allowDiskUse(true)
-                .map(row -> row.getString("_id"))
+        return rows.withDocumentClass(MongoOutbox.class)
+                .find(and(eq("dispatch", type.name()), eq("status", PENDING.name()), lte("availableAt", Date.from(now))))
+                .sort(ascending("createdAt", "_id"))
+                .limit(limit)
+                .map(row -> new ReadyOutbox(row.toMessage(), row.attempts()))
                 .into(new ArrayList<>());
     }
 
