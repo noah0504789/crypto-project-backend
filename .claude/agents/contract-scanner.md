@@ -30,7 +30,7 @@ model: sonnet
 
 | # | 대상 | 경로 | 놓치기 쉬운 지점 |
 |---|---|---|---|
-| 1 | backend 코드 | `grep -Rn "<문자열/타입>" --include="*.java" --include="*.proto" --include="*.yml" .` | **consumer 쪽**. producer만 고치고 끝내는 실수 |
+| 1 | backend 코드 | `grep -Rn "<문자열/타입>" --include="*.java" --include="*.kt" --include="*.proto" --include="*.yml" .` | **consumer 쪽**. producer만 고치고 끝내는 실수 |
 | 2 | 원격 설정 | `git-config-repo/{dynamic,infrastructure}/*.yml` | 바인딩·라우팅·경로·TTL이 로컬이 아니라 여기 있다 |
 | 3 | 테스트 | 인자 수·직렬화·라우팅 검증 테스트, 각 실행 모듈 `BootSmokeTest` | 계약을 박아둔 테스트가 함께 깨진다 |
 | 4 | 프론트엔드 | `../crypto-project-frontend/docs/API_CONTRACT.md`(프론트 계약 정본), `src/{apis,types,constants,utils}/` | REST 응답 형태·STOMP destination·Cookie·토큰 흐름 |

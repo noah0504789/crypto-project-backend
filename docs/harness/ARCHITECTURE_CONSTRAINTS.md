@@ -6,11 +6,11 @@
 
 | 대상 | 도구·task | 적용 범위 |
 |---|---|---|
-| 공백·unused import | Spotless `spotlessCheck` | `main` 이후 변경된 Java와 Gradle/properties 파일 |
+| 공백·unused import | Spotless `spotlessCheck` | `main` 이후 변경된 Java·Kotlin과 Gradle/properties 파일 |
 | Gradle 의존 선언 순서 | `checkDependencyOrder` | 저장소의 `build.gradle` project 의존성 |
 | 타입 오류 | Java `compileJava` | 모든 Java 모듈 |
 | 모듈·package·일부 코드 스타일 | `:common:common-arch-test:test` | Gradle 모듈 그래프, 계층 package, common import, 접근제어자·빈 생성자 수 |
-| commit 전 검사 | `.githooks/pre-commit` → `spotlessCheck` | staged Java·Gradle·품질 설정 변경 시 포맷과 공백 오류를 차단 |
+| commit 전 검사 | `.githooks/pre-commit` → `spotlessCheck` | staged Java·Kotlin·Gradle·품질 설정 변경 시 포맷과 공백 오류를 차단 |
 
 `./gradlew qualityCheck`는 Spotless, Gradle 의존 선언 순서, 모든 Java 컴파일, 아키텍처 테스트를 함께 실행한다. pre-commit hook은 빠른 포맷 gate만 담당하고, 구조·의존성 변경 후에는 `qualityCheck`를 실행한다. 새 clone에서는 한 번 `./gradlew installGitHooks`를 실행해 versioned pre-commit hook을 활성화한다.
 

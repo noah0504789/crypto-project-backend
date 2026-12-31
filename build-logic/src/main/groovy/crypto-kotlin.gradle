@@ -1,0 +1,21 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+
+// 코틀린 모듈이 crypto-bootstrap·crypto-common-library 와 함께 적용한다.
+plugins {
+    id 'org.jetbrains.kotlin.jvm'
+    id 'org.jetbrains.kotlin.plugin.spring'
+}
+
+dependencies {
+    // Spring 이 코틀린 생성자의 기본값과 null 허용 여부를 읽는 데 쓴다.
+    implementation(libs.kotlin.reflect)
+}
+
+tasks.withType(KotlinCompile).configureEach {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_17
+        javaParameters = true
+        freeCompilerArgs.add('-Xjsr305=strict')
+    }
+}

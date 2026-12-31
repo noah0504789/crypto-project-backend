@@ -18,6 +18,12 @@ spotless {
         endWithNewline()
     }
 
+    format 'kotlin', {
+        target 'src/*/kotlin/**/*.kt'
+        trimTrailingWhitespace()
+        endWithNewline()
+    }
+
     format 'misc', {
         target '*.gradle', '*.properties'
         trimTrailingWhitespace()

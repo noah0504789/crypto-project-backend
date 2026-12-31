@@ -115,7 +115,7 @@ class CodeStyleArchitectureTest {
         List<Path> classDirectories = new ArrayList<>();
 
         try (Stream<Path> paths = Files.walk(root, 8)) {
-            paths.filter(path -> path.endsWith(Path.of("build/classes/java/main")))
+            paths.filter(path -> path.endsWith(Path.of("build/classes/java/main")) || path.endsWith(Path.of("build/classes/kotlin/main")))
                     .filter(Files::isDirectory)
                     .forEach(classDirectories::add);
         } catch (IOException e) {
