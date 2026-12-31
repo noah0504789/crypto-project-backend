@@ -13,6 +13,8 @@
    - `GET /.well-known/jwks.json?keyName=` → 검증측(gateway, oauth2-client)
    - `POST /sign` → 발급측(oauth2-authorization-server `Rs256JwtEncoder`)
 
+본 코드는 코틀린이다. `-bootstrap`의 `Main`은 코틀린으로 옮기면 `MainKt` 클래스가 더 생겨 ArchUnit 규칙에 걸리므로 Java 로 둔다. JSON 으로 주고받는 `SignRequest`·`SignResponse`·`VaultSignRequest`에는 `@JvmRecord`를 붙여 전과 같은 record 로 둔다.
+
 개인키는 Vault Transit에만 있고 이 서버는 서명 대행·공개키 노출 창구다. 자체 DB·gRPC 없음. `spring-cloud-config/`에 코드 변경이 없는 작업엔 이 파일을 적용하지 않는다.
 
 ## 주요 변경 규칙
@@ -31,17 +33,17 @@
 |---|---|
 | [`...bootstrap/.../Main.java`](spring-cloud-config-bootstrap/src/main/java/org/example/configserver/Main.java) | `@EnableConfigServer` 진입점 |
 | [`spring-cloud-config-bootstrap/src/main/resources/application.yml`](spring-cloud-config-bootstrap/src/main/resources/application.yml) | config 백엔드(git/vault)·api-path·vault.transit·bus |
-| [`...adapter-in/.../jwks/adapter/in/JwksController.java`](spring-cloud-config-adapter-in/src/main/java/org/example/configserver/jwks/adapter/in/JwksController.java) | `GET jwks` / `POST sign` |
-| [`...adapter-in/.../adapter/in/config/SecurityConfig.java`](spring-cloud-config-adapter-in/src/main/java/org/example/configserver/adapter/in/config/SecurityConfig.java) | RSA `KeyFactory` bean |
-| [`...application/.../sign/JwtSigningService.java`](spring-cloud-config-application/src/main/java/org/example/configserver/sign/JwtSigningService.java) | digest→서명→변환, kid 생성 |
-| [`...application/.../jwks/JwksService.java`](spring-cloud-config-application/src/main/java/org/example/configserver/jwks/JwksService.java) | 공개키 조회→JWKS 생성 |
-| [`...adapter-out/.../vault/adapter/out/VaultTransitSigner.java`](spring-cloud-config-adapter-out/src/main/java/org/example/configserver/vault/adapter/out/VaultTransitSigner.java) | `transit/sign/{keyName}` 서명 |
-| [`...adapter-out/.../vault/adapter/out/VaultTransitKeyReader.java`](spring-cloud-config-adapter-out/src/main/java/org/example/configserver/vault/adapter/out/VaultTransitKeyReader.java) | `transit/keys/{keyName}` 공개키 |
+| [`...adapter-in/.../jwks/adapter/in/JwksController.kt`](spring-cloud-config-adapter-in/src/main/kotlin/org/example/configserver/jwks/adapter/in/JwksController.kt) | `GET jwks` / `POST sign` |
+| [`...adapter-in/.../adapter/in/config/SecurityConfig.kt`](spring-cloud-config-adapter-in/src/main/kotlin/org/example/configserver/adapter/in/config/SecurityConfig.kt) | RSA `KeyFactory` bean |
+| [`...application/.../sign/JwtSigningService.kt`](spring-cloud-config-application/src/main/kotlin/org/example/configserver/sign/JwtSigningService.kt) | digest→서명→변환, kid 생성 |
+| [`...application/.../jwks/JwksService.kt`](spring-cloud-config-application/src/main/kotlin/org/example/configserver/jwks/JwksService.kt) | 공개키 조회→JWKS 생성 |
+| [`...adapter-out/.../vault/adapter/out/VaultTransitSigner.kt`](spring-cloud-config-adapter-out/src/main/kotlin/org/example/configserver/vault/adapter/out/VaultTransitSigner.kt) | `transit/sign/{keyName}` 서명 |
+| [`...adapter-out/.../vault/adapter/out/VaultTransitKeyReader.kt`](spring-cloud-config-adapter-out/src/main/kotlin/org/example/configserver/vault/adapter/out/VaultTransitKeyReader.kt) | `transit/keys/{keyName}` 공개키 |
 | `../git-config-repo/dynamic/jwt.yml` | jwks-uri/sign-uri/key-name/key-version(소비측 계약) |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :spring-cloud-config:spring-cloud-config-application:compileJava`(대상 서브모듈)
+- 컴파일: `./gradlew :spring-cloud-config:spring-cloud-config-application:compileKotlin`(대상 서브모듈)
 - 서브모듈 테스트: `./gradlew :spring-cloud-config:spring-cloud-config-adapter-out:test` 등
 - 서비스 CI: `./gradlew springCloudConfigCi`
 
