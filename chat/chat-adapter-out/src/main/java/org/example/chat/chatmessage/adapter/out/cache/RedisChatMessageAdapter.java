@@ -86,7 +86,7 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
         return readBodies(bodies);
     }
 
-    // 조회 Lua 가 읽은 메시지의 접근 기록(7일 정리 기준)도 같은 원자 단위로 남긴다.
+    // 조회·채우기 Lua 가 다룬 메시지의 접근 기록(7일 정리 기준)도 같은 원자 단위로 남긴다.
     private static List<String> messageKeys(String roomId) {
         return List.of(
                 CHAT_MESSAGE_ORDER.keyFor(roomId),
@@ -158,11 +158,10 @@ public class RedisChatMessageAdapter implements ChatMessageCachePort {
 
     @Override
     public void warmUpList(List<ChatMessage> messages, String roomId) {
-        List<String> keys = new ArrayList<>();
-        keys.add(CHAT_MESSAGE_ORDER.keyFor(roomId));
-        keys.add(CHAT_MESSAGE_BODY.keyFor(roomId));
+        List<String> keys = new ArrayList<>(messageKeys(roomId));
         List<String> args = new ArrayList<>();
-        args.add(messages.size()+"");
+        args.add(String.valueOf(messages.size()));
+        args.add(String.valueOf(clock.nowMs()));
 
         for (ChatMessage msg : messages) {
             keys.add(CHAT_MESSAGE_DELETED.keyFor(msg.getId()));

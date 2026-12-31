@@ -239,6 +239,28 @@ class RedisChatMessageAdapterIntegrationTest {
         }
 
         @Test
+        @DisplayName("캐시를 채울 때 접근 기록을 남기되, 이미 있는 더 최근 기록은 덮지 않는다")
+        void warmUpListRecordsAccessWithoutMovingItBack() {
+            // given
+            String accessKey = CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(ROOM_ID);
+            double newer = FIXED_NOW.toEpochMilli() + 1_000;
+            masterHashRedisTemplate.opsForZSet().add(accessKey, MESSAGE_ID_1, newer);
+            masterHashRedisTemplate.opsForZSet().add(accessKey, MESSAGE_ID_2, 1);
+
+            // when
+            sut.warmUpList(List.of(
+                    message(MESSAGE_ID_1, CONTENT_1, WRITER_ID, time1),
+                    message(MESSAGE_ID_2, CONTENT_2, WRITER_ID, time2),
+                    message(MESSAGE_ID_3, CONTENT_3, WRITER_ID, time3)
+            ), ROOM_ID);
+
+            // then
+            assertThat(masterHashRedisTemplate.opsForZSet().score(accessKey, MESSAGE_ID_1)).isEqualTo(newer);
+            assertThat(masterHashRedisTemplate.opsForZSet().score(accessKey, MESSAGE_ID_2)).isEqualTo((double) FIXED_NOW.toEpochMilli());
+            assertThat(masterHashRedisTemplate.opsForZSet().score(accessKey, MESSAGE_ID_3)).isEqualTo((double) FIXED_NOW.toEpochMilli());
+        }
+
+        @Test
         @DisplayName("메시지가 없으면 빈 목록을 반환한다")
         void listLatestEmpty() {
             // when

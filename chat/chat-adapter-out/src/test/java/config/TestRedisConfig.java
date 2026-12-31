@@ -202,6 +202,11 @@ public class TestRedisConfig {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/deleteChatMessage.lua"), Long.class);
     }
 
+    @Bean("removeExpiredChatMessages_lua")
+    public RedisScript<Long> removeExpiredChatMessages() {
+        return RedisScript.of(new ClassPathResource("META-INF/scripts/removeExpiredChatMessages.lua"), Long.class);
+    }
+
     @Bean("listLatestChatMessages_lua")
     public RedisScript<List> listLatestChatMessages() {
         return RedisScript.of(new ClassPathResource("META-INF/scripts/listLatestChatMessages.lua"), List.class);
