@@ -1,7 +1,10 @@
 plugins {
     id 'crypto-common-library'
+    id 'crypto-kotlin'
 }
 
 dependencies {
     api(libs.jackson.annotations)
+
+    testImplementation(libs.jackson.databind)
 }
