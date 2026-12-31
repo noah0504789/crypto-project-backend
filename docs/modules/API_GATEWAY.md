@@ -25,6 +25,7 @@ Reactive Spring Cloud Gateway 기반 OAuth2 Resource Server. 외부 HTTP·WebSoc
 | 항목 | 내용 |
 |---|---|
 | Gradle 경로 | `:spring-cloud-api-gateway` — 단일 프로젝트, 서브모듈 분리 없음(`settings.gradle:55`) |
+| 언어 | 본 코드는 코틀린(코루틴 없이 Reactor 사용) |
 | 실행 클래스 | `org.example.apigateway.Main`(`@SpringBootApplication(scanBasePackages="org.example")`) |
 | 배포 대상 | 이미지 `crypto-spring-cloud-api-gateway`(`build.gradle:5`). `Dockerfile` `FROM eclipse-temurin:17-jre`, `EXPOSE 8000` |
 | 포트 | `8000` — 원격 `git-config-repo/dynamic/api-gateway.yml`이 결정(`server.port` + HTTP/2·SSL PKCS12 keystore). `Dockerfile`의 `EXPOSE 8000`과 일치 |
@@ -81,7 +82,7 @@ graph TB
   JWT -.-> E401
   RL -.->|"거부"| E429
 ```
-근거: `ReactiveRouteConfig.java`, `ReactiveSecurityConfig.java:44-95`, `ReactiveJwtDecoderConfig.java`, `IdentityPropagationGlobalFilter.java`.
+근거: `ReactiveRouteConfig.kt`, `ReactiveSecurityConfig.kt`, `ReactiveJwtDecoderConfig.kt`, `IdentityPropagationGlobalFilter.kt`.
 
 ## 6. WebSocket 핸드셰이크 처리 흐름
 
@@ -112,7 +113,7 @@ graph TB
   I -->|"없음 · 공백"| E401
   I -->|"있음"| SET --> RL --> R
 ```
-근거: `WebsocketHandshakeAuthWebFilter.java`, `ReactiveRouteConfig.java:49-79`. 쿼리 파라미터 이름은 `AuthTokenKey.ACCESS_TOKEN_QUERY`(`AuthTokenKey`) = `access_token`.
+근거: `WebsocketHandshakeAuthWebFilter.kt`, `ReactiveRouteConfig.kt`. 쿼리 파라미터 이름은 `AuthTokenKey.ACCESS_TOKEN_QUERY`(`AuthTokenKey`) = `access_token`.
 
 ## 7. JWT 인증·검증 구조
 
@@ -146,13 +147,13 @@ graph TB
 
   issuer URI는 `git-config-repo/dynamic/jwt.yml`이 공통 `application.yml`의 `uri.internal.oauth2-authorization-server`를 참조한다.
 - 형식·서명·issuer·`id` 검증에 실패한 토큰은 원격 blacklist 조회를 시작하지 않는다. 일반 HTTP 보호 경로에서 gRPC 오류는 503으로 응답하고 다운스트림 호출을 차단한다. 요청 취소 시 gRPC future도 취소한다.
-- **audience(`aud`) 검증은 확인되지 않음.** 위 검증기 외에 aud를 확인하는 코드는 없다(`ReactiveJwtDecoderConfig.java` 전체 검토 기준).
+- **audience(`aud`) 검증은 확인되지 않음.** 위 검증기 외에 aud를 확인하는 코드는 없다(`ReactiveJwtDecoderConfig.kt` 전체 검토 기준).
 - 사용 claim: `id`(`JwtClaimKey.USER_ID`), `roles`(`JwtClaimKey.ROLES`) — `JwtClaimKey`.
 - Access Token 읽는 위치: 일반 요청은 `Authorization: Bearer` 헤더(Spring Security 기본), WebSocket은 `?access_token=` 쿼리 파라미터(§6).
 
 ## 8. 인가 규칙과 공개 경로
 
-`ReactiveSecurityConfig.securityWebFilterChain`의 `authorizeExchange`는 **선언 순서대로 먼저 매칭되는 규칙이 적용**되며, 마지막 `anyExchange().denyAll()`이 기본값이다. 근거: `ReactiveSecurityConfig.java:51-84`.
+`ReactiveSecurityConfig.securityWebFilterChain`의 `authorizeExchange`는 **선언 순서대로 먼저 매칭되는 규칙이 적용**되며, 마지막 `anyExchange().denyAll()`이 기본값이다. 근거: `ReactiveSecurityConfig.kt`.
 
 > **이 문서에서 `permitAll`의 의미**: Gateway의 `SecurityWebFilterChain`이 해당 경로에 JWT 인증을 강제하지 않는다는 뜻일 뿐이다. 시스템 전체에서 무조건 공개 API라는 뜻은 아니다. 하위 서비스가 자체 인증·인가를 적용하거나 별도 필터를 둘 수 있으며, 이는 각 서비스 코드로만 확인 가능하다. 예를 들어 `/internal/deployment/**`는 Gateway JWT 기준으로는 `permitAll`이지만 `DeploymentControlAuthWebFilter`가 별도 `X-Deploy-Token`으로 보호한다(§9, §13).
 
@@ -177,7 +178,7 @@ graph TB
 | 17 | `/chat/**`(나머지) | permitAll |
 | 기본값 | 그 외 전부 | `denyAll` |
 
-역할 문자열은 `RoleKey.REQUIRED_USER`="USER"(prefix 없이 `JwtGrantedAuthoritiesConverter.setAuthorityPrefix("")`로 `roles` claim 값을 그대로 authority로 사용, `ReactiveSecurityConfig.java:97-106`).
+역할 문자열은 `RoleKey.REQUIRED_USER`="USER"(prefix 없이 `JwtGrantedAuthoritiesConverter.setAuthorityPrefix("")`로 `roles` claim 값을 그대로 authority로 사용, `ReactiveSecurityConfig.kt`).
 
 ## 9. Route 계약 표
 
@@ -194,8 +195,8 @@ graph TB
 | `/ws-sockjs/**`,`/ws-native`,`/ws-native/**`(HTTP) | websocket-gateway | `lb://websocket-gateway` | `dedupeResponseHeader`(CORS 3종) | `GET /ws-sockjs/info/**`는 permitAll, 나머지 `GET`은 `hasRole(USER)` | `websocketGatewayRoutes("ws-http")` |
 | `/msg/**` | websocket-gateway | `lb://websocket-gateway` | 없음 | 아니오 | `websocketGatewayRoutes("sockjs-route")` |
 | `/chat/**` | chat-service | `lb://chat-service` | `X-From` 추가, `rewritePath(/chat(?<seg>/.*)?$ → /api/v1/chat${seg})`, `X-Gateway` 응답 | 일부 `GET`만 `hasRole(USER)`(§8 참고), 나머지 permitAll | `ReactiveRouteConfig.chatRoutes` |
-| `POST /internal/deployment/**` | Gateway 자신 | N/A(Route 아님, 로컬 컨트롤러) | `DeploymentControlAuthWebFilter`(`X-Deploy-Token`) | JWT는 permitAll, Deploy Token 별도 필요 | `ReactiveSecurityConfig.java:56`, `DeploymentControlAuthWebFilter` |
-| `/actuator/**` | Gateway 자신 | N/A | 없음 | 아니오 | `ReactiveSecurityConfig.java:78` |
+| `POST /internal/deployment/**` | Gateway 자신 | N/A(Route 아님, 로컬 컨트롤러) | `DeploymentControlAuthWebFilter`(`X-Deploy-Token`) | JWT는 permitAll, Deploy Token 별도 필요 | `ReactiveSecurityConfig.kt`, `DeploymentControlAuthWebFilter` |
+| `/actuator/**` | Gateway 자신 | N/A | 없음 | 아니오 | `ReactiveSecurityConfig.kt` |
 
 ### 9.1 Redis Rate Limit 적용 표
 
@@ -287,10 +288,10 @@ Gateway가 생성·추가하는 헤더는 다음과 같다. Route·인증·Rate 
 
 | 상황 | 처리 | 근거 |
 |---|---|---|
-| 일반 HTTP 인증 실패(401) | 커스텀 `authenticationEntryPoint` — `WWW-Authenticate: Bearer` + JSON body(`timestamp`,`status`,`error:"UNAUTHORIZED"`,`message`,`path`) | `ReactiveSecurityConfig.java` |
+| 일반 HTTP 인증 실패(401) | 커스텀 `authenticationEntryPoint` — `WWW-Authenticate: Bearer` + JSON body(`timestamp`,`status`,`error:"UNAUTHORIZED"`,`message`,`path`) | `ReactiveSecurityConfig.kt` |
 | blacklist gRPC 조회 실패(503) | 인증 서버 장애나 deadline 초과 시 요청을 차단하고 다운스트림을 호출하지 않음(fail-closed) | `GrpcBlacklistDeadlineE2ETest` |
-| 일반 HTTP 인가 실패(403) | 커스텀 `accessDeniedHandler` — JSON body(`timestamp`,`status`,`error:"FORBIDDEN"`,`message`,`path`) | `ReactiveSecurityConfig.java` |
-| WebSocket 핸드셰이크 인증 실패(401) | `WebsocketHandshakeAuthWebFilter.unauthorized` — 상태코드만 설정, JSON body 없음 | `WebsocketHandshakeAuthWebFilter.java:97-100` |
+| 일반 HTTP 인가 실패(403) | 커스텀 `accessDeniedHandler` — JSON body(`timestamp`,`status`,`error:"FORBIDDEN"`,`message`,`path`) | `ReactiveSecurityConfig.kt` |
+| WebSocket 핸드셰이크 인증 실패(401) | `WebsocketHandshakeAuthWebFilter.unauthorized` — 상태코드만 설정, JSON body 없음 | `WebsocketHandshakeAuthWebFilter.kt` |
 | Rate Limit 초과(429) | `RequestRateLimiterGatewayFilterFactory` — 상태코드와 Rate Limit 헤더 설정, body 없음 | `ReactiveRouteConfig`, `RateLimitConfig` |
 | 배포 제어 인증 실패(401) | `DeploymentControlAuthWebFilter` — `{"message":"Unauthorized deployment control request"}` | `DeploymentControlAuthWebFilter` |
 
@@ -325,7 +326,7 @@ Gateway가 생성·추가하는 헤더는 다음과 같다. Route·인증·Rate 
 
 ## 15. 컴파일·테스트·CI 명령
 
-- 컴파일: `./gradlew :spring-cloud-api-gateway:compileJava`
+- 컴파일: `./gradlew :spring-cloud-api-gateway:compileKotlin`
 - 테스트: `./gradlew :spring-cloud-api-gateway:test`
 - 서비스 CI: `./gradlew apiGatewayCi`(루트 `build.gradle` — `:spring-cloud-api-gateway:build` 포함, 전체 집계 `serviceCi`에도 포함)
 
