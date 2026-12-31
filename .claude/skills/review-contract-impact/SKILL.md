@@ -13,7 +13,7 @@ description: crypto-project-backend에서 외부 계약(REST·gRPC/proto·Kafka�
 ## 2. 전체 검색 (producer + consumer 양방향)
 - 문자열/타입/이름을 저장소 전체에서 검색한다(`git-config-repo/` 설정 포함). 한 파일만 보고 결론 내리지 않는다.
 ```bash
-grep -Rn "<계약 문자열/타입>" --include="*.java" --include="*.proto" --include="*.yml" .
+grep -Rn "<계약 문자열/타입>" --include="*.java" --include="*.kt" --include="*.proto" --include="*.yml" .
 ```
 - proto: server(`@GrpcService`)와 모든 client(`*Client`/`@GrpcClient`) 재생성 대상.
 - Kafka: producer 타입과 consumer `__TypeId__`/binding, DLQ 영향.

@@ -6,7 +6,7 @@
 
 ## 모듈 역할과 적용 범위
 
-Transactional Outbox 패턴의 **공용 릴레이**(단일 모듈, `crypto-bootstrap`). MySQL `event` DB의 `outbox`/`dlq`를 폴링해 Kafka로 발행한다.
+Transactional Outbox 패턴의 **공용 릴레이**(단일 모듈, `crypto-bootstrap` + `crypto-kotlin`, 본 코드는 코틀린). MySQL `event` DB의 `outbox`/`dlq`를 폴링해 Kafka로 발행한다.
 
 - `EventPublisherPort` 빈(`KafkaEventPublisher`)을 가진 **유일한** 서비스다. 릴레이는 폴러의 `OutboxRelayService`(`@Service`, `OutboxRelayUseCase`) 하나이고, `OutboxRelayConfig`는 저장소 목록(`OutboxRelayStores`: MySQL `JpaOutboxRelayAdapter`·`JpaDlqRelayAdapter`, DB 마다 `MongoOutboxRelayAdapter`·`MongoDlqRelayAdapter`)만 만든다. 생산 서비스 쪽 기록은 core 의 `OutboxSaveService`·`DlqSaveService` 가 영속 포트 어댑터(`JpaOutboxAdapter`·`JpaDlqAdapter` / `MongoOutboxAdapter`·`MongoDlqAdapter`)를 불러 맡고, 폴러는 MongoDB 어댑터를 띄우지 않는다.
 - 도메인 로직 없음. 상태 전이는 common-outbox 도메인 메서드(`markPublished`/`markFailed`/`increaseRetryCnt`/`markPublishFailed`)로만.
@@ -28,18 +28,18 @@ Transactional Outbox 패턴의 **공용 릴레이**(단일 모듈, `crypto-boots
 
 | 파일 | 역할 |
 |---|---|
-| [`.../outbox/OutboxEventScheduler.java`](src/main/java/org/example/outboxpoller/outbox/OutboxEventScheduler.java) | GENERAL/BROADCAST 폴링(`publishPending`) |
-| [`.../dlq/DlqEventScheduler.java`](src/main/java/org/example/outboxpoller/dlq/DlqEventScheduler.java) | DLQ 폴링(상태 게이트) |
+| [`.../outbox/OutboxEventScheduler.kt`](src/main/kotlin/org/example/outboxpoller/outbox/OutboxEventScheduler.kt) | GENERAL/BROADCAST 폴링(`publishPending`) |
+| [`.../dlq/DlqEventScheduler.kt`](src/main/kotlin/org/example/outboxpoller/dlq/DlqEventScheduler.kt) | DLQ 폴링(상태 게이트) |
 | [`../common/common-event/.../KafkaEventFactory.java`](../common/common-event/src/main/java/org/example/common/event/KafkaEventFactory.java) | payload와 Kafka 공통 헤더로 `Message` 생성 |
-| [`.../infra/event/KafkaEventPublisher.java`](src/main/java/org/example/outboxpoller/infra/event/KafkaEventPublisher.java) | `EventPublisherPort` 구현(목적지·StreamBridge 전송·Outbox ACK future) |
-| [`.../dlq/DlqPollerController.java`](src/main/java/org/example/outboxpoller/dlq/DlqPollerController.java) · [`DlqPollerState.java`](src/main/java/org/example/outboxpoller/dlq/DlqPollerState.java) | DLQ 런타임 start/stop |
-| [`.../infra/datasource/DataSourceConfig.java`](src/main/java/org/example/outboxpoller/infra/datasource/DataSourceConfig.java) | event DB 데이터소스 + `transactionManager` |
+| [`.../infra/event/KafkaEventPublisher.kt`](src/main/kotlin/org/example/outboxpoller/infra/event/KafkaEventPublisher.kt) | `EventPublisherPort` 구현(목적지·StreamBridge 전송·Outbox ACK future) |
+| [`.../dlq/DlqPollerController.kt`](src/main/kotlin/org/example/outboxpoller/dlq/DlqPollerController.kt) · [`DlqPollerState.kt`](src/main/kotlin/org/example/outboxpoller/dlq/DlqPollerState.kt) | DLQ 런타임 start/stop |
+| [`.../infra/datasource/DataSourceConfig.kt`](src/main/kotlin/org/example/outboxpoller/infra/datasource/DataSourceConfig.kt) | event DB 데이터소스 + `transactionManager` |
 | `src/main/resources/sql/schema.sql` | `outbox`/`dlq` 스키마(공유) |
 | `../git-config-repo/dynamic/outbox-poller.yml` | 폴링 주기/배치/재시도·트랜잭션·DB |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :outbox-poller:compileJava`
+- 컴파일: `./gradlew :outbox-poller:compileKotlin`
 - 테스트: `./gradlew :outbox-poller:test`
 - 서비스 CI: `./gradlew outboxPollerCi`
 

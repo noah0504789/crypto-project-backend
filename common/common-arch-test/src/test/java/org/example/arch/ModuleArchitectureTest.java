@@ -258,8 +258,8 @@ class ModuleArchitectureTest {
         List<String> failures = new ArrayList<>();
 
         try (Stream<Path> files = Files.walk(root.resolve("common"))) {
-            files.filter(path -> path.toString().endsWith(".java"))
-                    .filter(path -> path.toString().contains("/src/main/java/"))
+            files.filter(path -> path.toString().endsWith(".java") || path.toString().endsWith(".kt"))
+                    .filter(path -> path.toString().contains("/src/main/"))
                     .forEach(path -> inspectCommonImports(path, failures));
         }
 

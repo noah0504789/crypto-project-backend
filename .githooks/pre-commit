@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if ! git diff --cached --name-only --diff-filter=ACMR | grep -Eq '(^|/)(src/.*/java/.*\.java|build\.gradle|gradle\.properties|libs\.versions\.toml)$'; then
+if ! git diff --cached --name-only --diff-filter=ACMR | grep -Eq '(^|/)(src/.*/java/.*\.java|src/.*/kotlin/.*\.kt|build\.gradle|gradle\.properties|libs\.versions\.toml)$'; then
   exit 0
 fi
 

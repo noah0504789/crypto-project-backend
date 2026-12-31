@@ -319,14 +319,11 @@ class PackageArchitectureTest {
     private static JavaClasses importMainClasses(List<String> projectDirectories) {
         Path root = findRoot();
 
-        List<Path> requestedClassDirectories =
-                projectDirectories.stream()
-                        .map(
-                                directory ->
-                                        root.resolve(directory).resolve("build/classes/java/main"))
-                        .toList();
         List<Path> missingClassDirectories =
-                requestedClassDirectories.stream().filter(Files::notExists).toList();
+                projectDirectories.stream()
+                        .map(root::resolve)
+                        .filter(directory -> classDirectories(directory).isEmpty())
+                        .toList();
 
         if (!missingClassDirectories.isEmpty()) {
             String missing =
@@ -342,7 +339,17 @@ class PackageArchitectureTest {
                             + ". Ensure :common:common-arch-test:test depends on their classes tasks.");
         }
 
-        return new ClassFileImporter().importPaths(requestedClassDirectories);
+        return new ClassFileImporter().importPaths(projectDirectories.stream()
+                .map(root::resolve)
+                .flatMap(directory -> classDirectories(directory).stream())
+                .toList());
+    }
+
+    private static List<Path> classDirectories(Path projectDirectory) {
+        return Stream.of("java", "kotlin")
+                .map(language -> projectDirectory.resolve("build/classes").resolve(language).resolve("main"))
+                .filter(Files::isDirectory)
+                .toList();
     }
 
     private static Path findRoot() {
