@@ -4,7 +4,7 @@
 
 ## 모듈 역할과 적용 범위
 
-이 모듈은 서브모듈 분리 없는 단일 Gradle 프로젝트(`build.gradle`)이며, 다음 여섯 가지를 담당한다.
+이 모듈은 서브모듈 분리 없는 단일 Gradle 프로젝트(`build.gradle`)이고 본 코드는 코틀린이다. 다음 여섯 가지를 담당한다.
 
 1. 외부 HTTP·WebSocket 요청의 단일 진입점
 2. Eureka 기반 라우팅(`lb://`, `lb:ws://`)
@@ -33,19 +33,19 @@
 
 | 파일 | 역할 |
 |---|---|
-| [`src/main/java/org/example/apigateway/config/ReactiveRouteConfig.java`](src/main/java/org/example/apigateway/config/ReactiveRouteConfig.java) | `RouteLocator` Bean 6개 정의(oauth2-client/user/market/notification/websocket-gateway/chat 그룹) |
-| [`src/main/java/org/example/apigateway/config/ReactiveSecurityConfig.java`](src/main/java/org/example/apigateway/config/ReactiveSecurityConfig.java) | 경로별 인가 규칙, 403 응답 처리 |
-| [`src/main/java/org/example/apigateway/config/ReactiveJwtDecoderConfig.java`](src/main/java/org/example/apigateway/config/ReactiveJwtDecoderConfig.java) | JWKS 기반 JWT 디코더, 검증 체인(issuer+blacklist+id) |
-| [`src/main/java/org/example/apigateway/config/CorsConfig.java`](src/main/java/org/example/apigateway/config/CorsConfig.java) | CORS 정책 |
-| [`src/main/java/org/example/apigateway/filter/IdentityPropagationGlobalFilter.java`](src/main/java/org/example/apigateway/filter/IdentityPropagationGlobalFilter.java) | 일반 HTTP 요청의 `X-User-Id` 전파 |
-| [`src/main/java/org/example/apigateway/filter/WebsocketHandshakeAuthWebFilter.java`](src/main/java/org/example/apigateway/filter/WebsocketHandshakeAuthWebFilter.java) | WebSocket 핸드셰이크 전용 쿼리 토큰 인증 |
-| [`src/main/java/org/example/apigateway/oauth2/adapter/out/grpc/GrpcBlacklistTokenClientAdapter.java`](src/main/java/org/example/apigateway/oauth2/adapter/out/grpc/GrpcBlacklistTokenClientAdapter.java) | oauth2-authorization-server gRPC blacklist 조회 |
+| [`src/main/kotlin/org/example/apigateway/config/ReactiveRouteConfig.kt`](src/main/kotlin/org/example/apigateway/config/ReactiveRouteConfig.kt) | `RouteLocator` Bean 6개 정의(oauth2-client/user/market/notification/websocket-gateway/chat 그룹) |
+| [`src/main/kotlin/org/example/apigateway/config/ReactiveSecurityConfig.kt`](src/main/kotlin/org/example/apigateway/config/ReactiveSecurityConfig.kt) | 경로별 인가 규칙, 403 응답 처리 |
+| [`src/main/kotlin/org/example/apigateway/config/ReactiveJwtDecoderConfig.kt`](src/main/kotlin/org/example/apigateway/config/ReactiveJwtDecoderConfig.kt) | JWKS 기반 JWT 디코더, 검증 체인(issuer+blacklist+id) |
+| [`src/main/kotlin/org/example/apigateway/config/CorsConfig.kt`](src/main/kotlin/org/example/apigateway/config/CorsConfig.kt) | CORS 정책 |
+| [`src/main/kotlin/org/example/apigateway/filter/IdentityPropagationGlobalFilter.kt`](src/main/kotlin/org/example/apigateway/filter/IdentityPropagationGlobalFilter.kt) | 일반 HTTP 요청의 `X-User-Id` 전파 |
+| [`src/main/kotlin/org/example/apigateway/filter/WebsocketHandshakeAuthWebFilter.kt`](src/main/kotlin/org/example/apigateway/filter/WebsocketHandshakeAuthWebFilter.kt) | WebSocket 핸드셰이크 전용 쿼리 토큰 인증 |
+| [`src/main/kotlin/org/example/apigateway/oauth2/adapter/out/grpc/GrpcBlacklistTokenClientAdapter.kt`](src/main/kotlin/org/example/apigateway/oauth2/adapter/out/grpc/GrpcBlacklistTokenClientAdapter.kt) | oauth2-authorization-server gRPC blacklist 조회 |
 | `../git-config-repo/dynamic/api-gateway.yml` | 포트, `api-path.*` 라우팅 패턴, gRPC 클라이언트 설정(Config Server 원격) |
 | `../git-config-repo/dynamic/jwt.yml` | issuer, JWKS URI, TTL(Config Server 원격) |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :spring-cloud-api-gateway:compileJava`
+- 컴파일: `./gradlew :spring-cloud-api-gateway:compileKotlin`
 - 테스트: `./gradlew :spring-cloud-api-gateway:test`
 - 서비스 CI: `./gradlew apiGatewayCi` (루트 `build.gradle`에 정의, `:spring-cloud-api-gateway:build` 포함)
 
