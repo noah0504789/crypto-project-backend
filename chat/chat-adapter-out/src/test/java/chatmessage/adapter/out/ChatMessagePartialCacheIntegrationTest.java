@@ -3,6 +3,12 @@ package chatmessage.adapter.out;
 import org.example.chat.chatmessage.application.event.ChatMessageCacheRefillEvent;
 import org.example.chat.chatmessage.application.port.out.ChatMessageCachePort;
 import org.example.chat.chatmessage.application.service.ChatMessageCacheRefillService;
+import org.example.chat.chatmessage.adapter.out.scheduler.ChatMessageScheduler;
+import org.example.chat.infra.properties.ChatCacheProperties;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.example.common.enums.RedisKey;
 import org.example.common.outbox.domain.event.AbstractOutboxEventList;
 import org.mockito.ArgumentCaptor;
@@ -54,6 +60,8 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -104,6 +112,14 @@ class ChatMessagePartialCacheIntegrationTest {
     @Autowired
     @Qualifier("masterRedisConnectionFactory")
     private RedisConnectionFactory redisConnectionFactory;
+
+    @Autowired
+    @Qualifier("masterHashRedisTemplate")
+    private RedisTemplate<String, String> redisTemplate;
+
+    @Autowired
+    @Qualifier("removeExpiredChatMessages_lua")
+    private RedisScript<Long> removeExpiredChatMessages_lua;
 
     @Autowired
     @Qualifier("instantClock")
@@ -166,15 +182,7 @@ class ChatMessagePartialCacheIntegrationTest {
         List<String> ids = sendMany(35);
         clearCache();
 
-        List<String> seen = new ArrayList<>();
-        CursorPage<ChatMessage> page = page(null);
-        page.items().forEach(message -> seen.add(message.getId()));
-        while (page.hasNext()) {
-            page = page(page.items().get(page.items().size() - 1));
-            page.items().forEach(message -> seen.add(message.getId()));
-        }
-
-        assertThat(seen).containsExactlyElementsOf(newestFirst(ids));
+        assertThat(scrollAll(PAGE_SIZE)).containsExactlyElementsOf(newestFirst(ids));
     }
 
     @Test
@@ -238,6 +246,112 @@ class ChatMessagePartialCacheIntegrationTest {
         assertThat(messageCache.listLatestMessages(roomId.toHexString(), PAGE_SIZE)).isEmpty();
     }
 
+    @Test
+    @DisplayName("7일 정리 뒤에도 첫 화면은 최신 메시지로 시작하고 끝까지 스크롤하면 모든 메시지가 나온다")
+    void cleanupDoesNotHideLatestMessages() {
+        List<String> ids = sendMany(21);
+        clearCache();
+        page(null, 20);
+        ids.addAll(sendMany(29));
+
+        cleanUpAt(clock.now().plus(Duration.ofDays(8)));
+
+        CursorPage<ChatMessage> firstPage = page(null, 20);
+        assertThat(firstPage.items()).extracting(ChatMessage::getId).containsExactlyElementsOf(newestFirst(ids).subList(0, 20));
+        assertThat(firstPage.hasNext()).isTrue();
+        assertThat(scrollAll(20)).containsExactlyElementsOf(newestFirst(ids));
+    }
+
+    @ParameterizedTest(name = "{0}~{1}번만 오래전에 읽음")
+    @CsvSource({"26, 35", "36, 50", "1, 25"})
+    @DisplayName("페이지마다 읽은 시각이 달라도 정리 뒤 중간이 비지 않는다")
+    void cleanupLeavesNoGap(int expiredFrom, int expiredTo) {
+        List<String> ids = sendMany(50);
+        Instant now = clock.now();
+        recordAccess(ids, now);
+        recordAccess(ids.subList(expiredFrom - 1, expiredTo), now.minus(Duration.ofDays(8)));
+
+        cleanUpAt(now);
+
+        List<String> cached = cachedMessageIds();
+        assertThat(cached).containsExactlyElementsOf(ids.subList(ids.size() - cached.size(), ids.size()));
+        assertThat(cached).hasSize(expiredFrom == 1 ? 25 : 50);
+        assertThat(scrollAll(20)).containsExactlyElementsOf(newestFirst(ids));
+    }
+
+    @Test
+    @DisplayName("7일 넘게 읽지 않은 방은 조회로만 채워진 메시지까지 캐시에서 모두 지운다")
+    void cleanupEmptiesUnreadRoom() {
+        sendMany(30);
+        clearCache();
+        page(null);
+
+        cleanUpAt(clock.now().plus(Duration.ofDays(8)));
+
+        assertThat(redisTemplate.hasKey(RedisKey.CHAT_MESSAGE_ORDER.keyFor(roomId.toHexString()))).isFalse();
+        assertThat(redisTemplate.hasKey(RedisKey.CHAT_MESSAGE_BODY.keyFor(roomId.toHexString()))).isFalse();
+        assertThat(redisTemplate.hasKey(RedisKey.CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId.toHexString()))).isFalse();
+    }
+
+    @Test
+    @DisplayName("배포 전에 접근 기록 없이 채워진 메시지는 지우고, 캐시에만 있는 저장 대기 메시지는 남긴다")
+    void cleanupRemovesUnrecordedMessagesButKeepsPending() {
+        sendMany(5);
+        redisTemplate.delete(RedisKey.CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId.toHexString()));
+        ChatMessageSaveCommand pending = command("pending");
+        commands.save(pending);
+
+        cleanUpAt(clock.now());
+
+        assertThat(cachedMessageIds()).containsExactly(pending.messageId());
+        assertThat(page(null).items()).hasSize(6);
+    }
+
+    @Test
+    @DisplayName("한 번에 지우는 묶음보다 만료 메시지가 많아도 모두 지우고 최근 메시지만 남긴다")
+    void cleanupRemovesMoreThanOneBatch() {
+        Instant now = clock.now();
+        List<String> expired = new ArrayList<>();
+        for (int i = 0; i < 1_001; i++) {
+            String id = new ObjectId().toHexString();
+            expired.add(id);
+            redisTemplate.opsForZSet().add(RedisKey.CHAT_MESSAGE_ORDER.keyFor(roomId.toHexString()), id, i);
+        }
+        recordAccess(expired, now.minus(Duration.ofDays(8)));
+        String recent = send("recent");
+
+        cleanUpAt(now);
+
+        assertThat(cachedMessageIds()).containsExactly(recent);
+    }
+
+    private void cleanUpAt(Instant now) {
+        Clock cleanupClock = mock(Clock.class);
+        given(cleanupClock.now()).willReturn(now);
+        new ChatMessageScheduler(redisTemplate, cleanupClock, new ChatCacheProperties(Duration.ofDays(7), Duration.ofDays(7)), removeExpiredChatMessages_lua)
+                .removeExpiringMessages();
+    }
+
+    private void recordAccess(List<String> ids, Instant accessedAt) {
+        ids.forEach(id -> redisTemplate.opsForZSet().add(
+                RedisKey.CHAT_MESSAGE_ACCESS_BY_ROOM_INDEX.keyFor(roomId.toHexString()), id, accessedAt.toEpochMilli()));
+    }
+
+    private List<String> cachedMessageIds() {
+        return new ArrayList<>(redisTemplate.opsForZSet().range(RedisKey.CHAT_MESSAGE_ORDER.keyFor(roomId.toHexString()), 0, -1));
+    }
+
+    private List<String> scrollAll(int pageSize) {
+        List<String> seen = new ArrayList<>();
+        CursorPage<ChatMessage> page = page(null, pageSize);
+        page.items().forEach(message -> seen.add(message.getId()));
+        while (page.hasNext()) {
+            page = page(page.items().get(page.items().size() - 1), pageSize);
+            page.items().forEach(message -> seen.add(message.getId()));
+        }
+        return seen;
+    }
+
     private ChatMessageCacheRefillEvent saveWithCacheFailure(ChatMessageSaveCommand command) {
         reset(outbox);
         willThrow(new RedisConnectionFailureException("redis down")).willAnswer(delegatesTo(messageCache))
@@ -263,12 +377,16 @@ class ChatMessagePartialCacheIntegrationTest {
         return new ChatMessageSaveCommand(new ObjectId().toHexString(), roomId.toHexString(), WRITER_ID, content, null);
     }
 
-    /** 컨트롤러와 같은 방식으로 한 건 더 읽어 hasNext 를 정한다. */
     private CursorPage<ChatMessage> page(ChatMessage cursor) {
+        return page(cursor, PAGE_SIZE);
+    }
+
+    /** 컨트롤러와 같은 방식으로 한 건 더 읽어 hasNext 를 정한다. */
+    private CursorPage<ChatMessage> page(ChatMessage cursor, int pageSize) {
         ListChatMessagesQuery query = cursor == null
-                ? ListChatMessagesQuery.firstPage(roomId.toHexString(), WRITER_ID, PAGE_SIZE + 1)
-                : ListChatMessagesQuery.prevPage(roomId.toHexString(), WRITER_ID, cursor.getId(), cursor.createdAtEpochMillis(), PAGE_SIZE + 1);
-        return CursorPages.from(queries.listMessages(query), PAGE_SIZE, Function.identity());
+                ? ListChatMessagesQuery.firstPage(roomId.toHexString(), WRITER_ID, pageSize + 1)
+                : ListChatMessagesQuery.prevPage(roomId.toHexString(), WRITER_ID, cursor.getId(), cursor.createdAtEpochMillis(), pageSize + 1);
+        return CursorPages.from(queries.listMessages(query), pageSize, Function.identity());
     }
 
     private List<String> sendMany(int count) {
