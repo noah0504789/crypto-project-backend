@@ -1,0 +1,51 @@
+package org.example.apigateway.filter
+
+import org.example.common.enums.HttpHeaderKey
+import org.example.common.enums.JwtClaimKey
+import org.springframework.cloud.gateway.filter.GatewayFilterChain
+import org.springframework.cloud.gateway.filter.GlobalFilter
+import org.springframework.core.Ordered
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken
+import org.springframework.stereotype.Component
+import org.springframework.web.server.ServerWebExchange
+import reactor.core.publisher.Mono
+import java.security.Principal
+
+@Component
+class IdentityPropagationGlobalFilter : GlobalFilter, Ordered {
+
+    override fun filter(exchange: ServerWebExchange, chain: GatewayFilterChain): Mono<Void> {
+        // 클라이언트가 직접 보낸 신뢰 헤더는 입구에서 무조건 제거한다.
+        // permitAll/미인증 경로로 들어와도 클라이언트가 위조한 X-User-Id가 하위 서비스로 새지 않게 한다.
+        // 값은 오직 게이트웨이가 검증된 JWT로만 세팅한다.
+        val stripped = exchange.mutate()
+            .request { request ->
+                request.headers { headers ->
+                    headers.remove(HttpHeaderKey.USER_ID.value())
+                    headers.remove(FROM_HEADER)
+                }
+            }
+            .build()
+
+        return stripped.getPrincipal<Principal>()
+            .cast(JwtAuthenticationToken::class.java)
+            .filter { it.isAuthenticated }
+            .flatMap { auth -> Mono.justOrEmpty<Any>(auth.tokenAttributes[JwtClaimKey.USER_ID.value()]) }
+            .map { userId ->
+                stripped.mutate()
+                    .request { request ->
+                        request.headers { headers -> headers.set(HttpHeaderKey.USER_ID.value(), userId.toString()) }
+                    }
+                    .build()
+            }
+            .defaultIfEmpty(stripped)
+            .flatMap(chain::filter)
+    }
+
+    // 헤더 제거가 다른 필터(라우트 addRequestHeader 등)보다 먼저 일어나도록 최우선 순위로 실행한다.
+    override fun getOrder(): Int = Ordered.HIGHEST_PRECEDENCE
+
+    private companion object {
+        private const val FROM_HEADER = "X-From"
+    }
+}
