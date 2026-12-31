@@ -23,7 +23,7 @@
 ### scope
 
 - 모듈/영역 **디렉터리명**을 쓴다. **여러 모듈·전역 변경이면 생략**한다.
-- 축약 별칭(가독성): `config` = spring-cloud-config, `eureka` = spring-cloud-eureka-server, `gateway` = spring-cloud-api-gateway.
+- 축약 별칭(가독성): `config` = spring-cloud-config, `eureka` = spring-cloud-eureka-server, `api-gateway` = spring-cloud-api-gateway.
 - 그 외는 디렉터리명 그대로: `chat`, `market`, `user`, `notification`, `oauth2-client`, `oauth2-authorization-server`, `websocket-gateway`, `market-detection`, `outbox`, `common`, `git-config-repo`, `docker`, `build` …
 
 ### subject
