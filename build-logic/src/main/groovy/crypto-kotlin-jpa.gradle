@@ -1,0 +1,11 @@
+// JPA 엔티티가 있는 코틀린 모듈이 crypto-kotlin 대신 적용한다.
+plugins {
+    id 'crypto-kotlin'
+    id 'org.jetbrains.kotlin.plugin.jpa'
+}
+
+// Hibernate 가 프록시를 만들 수 있게 엔티티를 상속 가능하게 연다.
+allOpen {
+    annotation 'jakarta.persistence.Entity'
+    annotation 'jakarta.persistence.MappedSuperclass'
+}
