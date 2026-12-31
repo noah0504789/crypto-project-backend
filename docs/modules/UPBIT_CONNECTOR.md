@@ -39,6 +39,7 @@ ArchUnit은 모든 `-bootstrap` 모듈에 `Main`만 두도록 강제한다.
 | 실행 모듈 | `upbit-connector/upbit-connector-bootstrap`(`Main`만) |
 | 구독 종목 | market gRPC `MarketService.GetEnabledMarkets`(→ `market.v1`) |
 | 메인 클래스 | `org.example.upbitconnector.Main` |
+| 언어 | `Main`만 Java, 나머지 본 코드는 코틀린 |
 | 웹 스택 | **WebFlux**(Reactor Netty). 이 저장소에서 `spring-cloud-api-gateway` 다음으로 두 번째 |
 | 서버 포트 | `8600`(`git-config-repo/dynamic/upbit-connector.yml`) |
 | Docker 이미지 | `crypto-upbit-connector` |
@@ -134,7 +135,7 @@ outbox 계열 발행(`outbox-poller`)은 payload가 JSON 문자열이고 `value.
 
 | 계약 | 내용 |
 |---|---|
-| Kafka `upbit-ticker-event` 발행 | 값 = `upbit-connector-contract`의 `UpbitTickerEvent`(JSON), 키 = 마켓 코드. 소비자는 `market-detection` |
+| Kafka `upbit-ticker-event` 발행 | 값 = `upbit-connector-contract`의 `UpbitTickerEvent`(JSON), 키 = 마켓 코드. 소비자는 `market-detection`. `code`만 필수이고 나머지 필드는 null 일 수 있다 |
 | Upbit WebSocket ticker 수신 | adapter-out `UpbitTickerMessage`로 받아 `UpbitWebsocketTickerStreamAdapter`가 `UpbitTickerEvent`로 옮긴다. Upbit 필드 이름 변경은 이 DTO만 고치면 되고 Kafka 계약은 그대로다. 모르는 필드는 무시한다 |
 | market gRPC `GetEnabledMarkets` 소비 | 구독 종목 결정. 결과가 비면 구독을 만들지 않고 예외 |
 | REST 조회 API | 아직 없음(2단계 계획). 추가 시 Gateway route·CORS 함께 본다 |
