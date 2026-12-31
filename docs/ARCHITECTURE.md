@@ -8,7 +8,7 @@
 
 ## 1. 개요
 
-- 언어/런타임: Java 17
+- 언어/런타임: Java 17. `outbox-poller` 본 코드는 코틀린 1.9
 - 프레임워크: Spring Boot **3.4.0**, Spring Cloud **2024.0.2** (`gradle/libs.versions.toml`)
 - 빌드: Gradle 멀티프로젝트 + `build-logic` precompiled convention plugin (별도 included build, `settings.gradle:2`)
 - 아키텍처: 헥사고날(포트/어댑터) 멀티모듈
@@ -119,7 +119,8 @@ graph TB
 - `crypto-common-library.gradle`: 기반. `java-library` + `io.spring.dependency-management`, Boot/Cloud BOM, Lombok, `spring-boot-starter-test`, Java 17, `-parameters`
 - `crypto-domain.gradle` / `crypto-application.gradle` / `crypto-adapter.gradle`: **현재는 `crypto-common-library`만 적용하는 의미상 별칭**(내용 동일)
 - `crypto-bootstrap.gradle`: 실행 모듈. `org.springframework.boot` 적용, `bootJar` 활성/`jar` 비활성, `buildInfo()`, `bootRun`
-- `crypto-quality.gradle`: Java·Gradle 포맷 검사와 `check`의 `spotlessCheck` 연결
+- `crypto-kotlin.gradle`: 코틀린 모듈이 위 plugin 과 함께 적용한다. Kotlin JVM(대상 17), Spring 빈 상속 허용(`plugin.spring`), `kotlin-reflect`
+- `crypto-quality.gradle`: Java·Kotlin·Gradle 포맷 검사와 `check`의 `spotlessCheck` 연결
 
 계층 강제는 plugin이 아니라 각 모듈의 `project(...)` 의존으로 이루어진다. 아키텍처 규칙 위반은 `common:common-arch-test`(ArchUnit)가 모든 서비스 CI에서 검증한다(§10). 실제 자동 규칙의 범위와 한계는 [`harness/ARCHITECTURE_CONSTRAINTS.md`](harness/ARCHITECTURE_CONSTRAINTS.md)를 따른다.
 

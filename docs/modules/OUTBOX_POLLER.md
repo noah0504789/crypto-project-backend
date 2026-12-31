@@ -25,8 +25,8 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·실행 | `:outbox-poller` 단일 모듈(`crypto-bootstrap`), Docker 이미지 `crypto-outbox-poller` |
-| 진입점·네트워크 | `org.example.outboxpoller.Main`, `@EnableScheduling`, 포트 `9200` |
+| Gradle·실행 | `:outbox-poller` 단일 모듈(`crypto-bootstrap` + `crypto-kotlin`). 본 코드는 코틀린, 기존 테스트는 Java, Docker 이미지 `crypto-outbox-poller` |
+| 진입점·네트워크 | `org.example.outboxpoller.Main`(실행 클래스는 `MainKt`), `@EnableScheduling`, 포트 `9200` |
 | 공통·저장소 | `common-core`, `common-outbox`, `spring-boot-starter-web`, `data-jpa`, `ulid-creator`; `schema.sql`로 `outbox`/`dlq` 생성 |
 | Kafka | `stream-kafka`, `default-binder: kafka`, 트랜잭션 비활성, at-least-once 릴레이 |
 | 원격 설정 | `outbox-poller,mysql,kafka,monitoring`; 브로커 공통 설정은 `infrastructure/kafka.yml` |
@@ -37,7 +37,7 @@ Transactional Outbox 패턴의 **공용 릴레이**. 모든 서비스가 자기 
 
 `@EnableScheduling` + `@Scheduled(fixedDelayString=...)`. 정책은 `outbox-poller.yml`의 `poller.*`. 스케줄러 풀은 4개 스레드로 GENERAL, BROADCAST, DLQ, FAILED 복구 작업을 따로 실행한다. 각 작업은 `OutboxRelayService`를 한 번 부르고, 서비스가 저장소(MySQL → 각 MongoDB)를 차례로 돈다. 저장소마다 오류를 따로 잡아 한쪽 장애가 다른 쪽 발행을 막지 않지만, 한쪽이 느리면 다른 쪽은 그만큼 기다린다.
 
-`OutboxPollerProperties`는 `@Validated`로 바인딩하며 `general`/`broadcast` 중첩 객체는 `@Valid @NotNull`, 각 숫자 정책은 박싱 타입 + `@Positive`로 검증한다. 코드 기본값은 두지 않으므로 dispatch 설정 전체·일부가 누락되거나 0/음수이면 ApplicationContext 생성이 실패해 폴러가 잘못된 값으로 기동하지 않는다.
+`OutboxPollerProperties`는 `@Validated`로 바인딩하며 `general`/`broadcast` 중첩 객체는 null 을 허용하지 않는 타입 + `@field:Valid`, 각 숫자 정책은 `@field:Positive`로 검증한다(`@field:` 가 없으면 생성자 인자에만 붙어 검증되지 않는다 — `PollerPropertiesBindingUnitTest`). 코드 기본값은 두지 않으므로 dispatch 설정 전체·일부가 누락되거나 0/음수이면 ApplicationContext 생성이 실패해 폴러가 잘못된 값으로 기동하지 않는다.
 
 | 스케줄러 · 메서드 | 대상 | fixed-delay | batch | max-retry | 재시도 간격 | 게이트 |
 |---|---|---|---|---|---|---|
@@ -130,7 +130,7 @@ DB `event`(`mysql.event.*`), persistence unit `event`, 단일 write 데이터소
 
 ## 9. 컴파일 · 테스트 · CI 명령
 
-- 컴파일: `./gradlew :outbox-poller:compileJava`
+- 컴파일: `./gradlew :outbox-poller:compileKotlin`
 - 테스트: `./gradlew :outbox-poller:test`
 - 서비스 CI: `./gradlew outboxPollerCi`(빌드+테스트+ArchUnit 포함)
 - 전체 build/test, `bootRun`, 실행, 배포는 명시적 요청 없이 수행하지 않는다.
@@ -140,7 +140,7 @@ DB `event`(`mysql.event.*`), persistence unit `event`, 단일 write 데이터소
 | 파일 | 이유 |
 |---|---|
 | common-event `KafkaEventFactory.java` | 발행 헤더 계약(모든 소비자 영향) |
-| `KafkaEventPublisher.java` | 발행 목적지·전송·실패 처리(모든 소비자 영향) |
+| `KafkaEventPublisher.kt` | 발행 목적지·전송·실패 처리(모든 소비자 영향) |
 | `outbox-poller/.../sql/schema.sql` | 전 서비스가 공유하는 event DB 스키마·인덱스 |
 | `git-config-repo/dynamic/outbox-poller.yml` | 폴링 주기/배치/재시도·트랜잭션·DB |
 | 폴러 `OutboxRelayService` · `OutboxRelayConfig` | 저장소 공통 릴레이(`OutboxRelayUseCase`)와 저장소 목록 조립. 저장소 접근은 `OutboxRelayStorePort`·`DlqRelayStorePort` 구현(JPA·MongoDB 어댑터, → `COMMON.md §5.1`) |
