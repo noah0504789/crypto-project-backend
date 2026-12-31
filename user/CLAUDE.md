@@ -4,7 +4,7 @@
 
 ## 모듈 역할과 적용 범위
 
-사용자 계정의 소유 서비스(헥사고날 멀티모듈, 실행 모듈 `user-bootstrap`). 담당:
+사용자 계정의 소유 서비스(헥사고날 멀티모듈, 실행 모듈 `user-bootstrap`, `Main`만 Java이고 나머지 본 코드는 코틀린). 담당:
 
 1. 로컬 회원가입(`POST /user/sign-up`, BCrypt)
 2. OAuth2 가입(gRPC `SignUpOauth2`, find-or-create의 create)
@@ -19,7 +19,7 @@
 - **의존 방향 유지**: adapter-in/out → application → domain. `user-domain`은 프레임워크 비의존(코어만). domain 객체가 Repository/gRPC를 직접 호출하지 않는다. 상세는 `../.claude/rules/architecture.md`.
 - **Command/Query 분리 유지**: `UserCommandService`(write, `@Transactional`) / `UserQueryService`(read, `@Transactional(readOnly=true)`). UseCase 인터페이스(`UserCommandUseCase`/`UserQueryUseCase`)를 통해서만 어댑터가 호출한다.
 - **Port & Adapter**: 영속성은 `UserPersistencePort`(application) ↔ `JpaUserAdapter`(adapter-out)를 경유한다. 역할은 `UserRole`(역할 + 부여 시각) 값으로 다루고 별도 엔티티를 두지 않는다. 서비스에서 JPA Repository를 직접 주입하지 않는다.
-- **도메인 상태 변경은 도메인 메서드로**: 닉네임은 `User.updateNickname`, 권한은 `User.addRole`. 엔티티 setter/public builder를 열지 않는다(현재 builder는 `PRIVATE`).
+- **도메인 상태 변경은 도메인 메서드로**: 닉네임은 `User.updateNickname`, 권한은 `User.addRole`. `User`·`JpaUser` 생성자는 `private`, 바뀌는 값의 setter는 `private`/`protected`로 두고 열지 않는다.
 - **식별자 구분**: 내부 PK `id`(Snowflake)는 외부로 노출하지 않는다. 외부 식별자는 `publicId`(UUID)다. REST/gRPC 응답의 `id`는 `publicId`를 담는다 — 이 규칙을 깨지 않는다.
 - **권한 문자열은 계약**: `RoleEnum.getName()`이 만드는 `ROLE_USER`/`ROLE_ADMIN`은 게이트웨이 `hasRole` 및 JWT `roles` claim과 맞물린 외부 계약이다(`RoleKey.PREFIX`). 임의 변경 금지(→ `../.claude/rules/external-contracts.md`).
 - **gRPC 계약(`user.v1`) 변경은 external-contracts 절차**: `protobuf/.../user/v1/user-service.proto`를 바꾸면 소비자(oauth2-client, oauth2-authorization-server)를 함께 재빌드하고 field number 재사용을 금지한다. proto 재생성: `./gradlew :protobuf:build`.
@@ -32,21 +32,21 @@
 
 | 파일 | 역할 |
 |---|---|
-| [`user-adapter-in/.../web/UserController.java`](user-adapter-in/src/main/java/org/example/user/account/adapter/in/web/UserController.java) | REST 4 엔드포인트(sign-up, me/profile GET·PATCH, {publicId}/profile) |
-| [`user-adapter-in/.../grpc/GrpcUserService.java`](user-adapter-in/src/main/java/org/example/user/account/adapter/in/grpc/GrpcUserService.java) | gRPC `FindByEmail`, `SignUpOauth2` |
-| [`user-application/.../service/UserCommandService.java`](user-application/src/main/java/org/example/user/account/application/service/UserCommandService.java) | 회원가입/프로필 수정(write) |
-| [`user-application/.../service/UserQueryService.java`](user-application/src/main/java/org/example/user/account/application/service/UserQueryService.java) | 조회(read-only) |
-| [`user-domain/.../account/domain/model/User.java`](user-domain/src/main/java/org/example/user/account/domain/model/User.java) | User 도메인(팩토리·불변식·권한) |
-| [`user-domain/.../role/domain/model/RoleEnum.java`](user-domain/src/main/java/org/example/user/role/domain/model/RoleEnum.java) | 권한 enum + `ROLE_*` 문자열 |
-| [`user-adapter-out/.../account/adapter/out/JpaUserAdapter.java`](user-adapter-out/src/main/java/org/example/user/account/adapter/out/JpaUserAdapter.java) | 영속성 포트 구현, 도메인↔JPA 매핑 |
-| [`user-adapter-out/.../infra/config/DataSourceConfig.java`](user-adapter-out/src/main/java/org/example/user/infra/config/DataSourceConfig.java) | write/read 라우팅 DataSource |
-| [`user-client/.../GrpcUserClient.java`](user-client/src/main/java/org/example/user/client/GrpcUserClient.java) | 소비자용 gRPC 클라이언트(deadline 3500ms) |
+| [`user-adapter-in/.../web/UserController.kt`](user-adapter-in/src/main/kotlin/org/example/user/account/adapter/in/web/UserController.kt) | REST 4 엔드포인트(sign-up, me/profile GET·PATCH, {publicId}/profile) |
+| [`user-adapter-in/.../grpc/GrpcUserService.kt`](user-adapter-in/src/main/kotlin/org/example/user/account/adapter/in/grpc/GrpcUserService.kt) | gRPC `FindByEmail`, `SignUpOauth2` |
+| [`user-application/.../service/UserCommandService.kt`](user-application/src/main/kotlin/org/example/user/account/application/service/UserCommandService.kt) | 회원가입/프로필 수정(write) |
+| [`user-application/.../service/UserQueryService.kt`](user-application/src/main/kotlin/org/example/user/account/application/service/UserQueryService.kt) | 조회(read-only) |
+| [`user-domain/.../account/domain/model/User.kt`](user-domain/src/main/kotlin/org/example/user/account/domain/model/User.kt) | User 도메인(팩토리·불변식·권한) |
+| [`user-domain/.../role/domain/model/RoleEnum.kt`](user-domain/src/main/kotlin/org/example/user/role/domain/model/RoleEnum.kt) | 권한 enum + `ROLE_*` 문자열 |
+| [`user-adapter-out/.../account/adapter/out/JpaUserAdapter.kt`](user-adapter-out/src/main/kotlin/org/example/user/account/adapter/out/JpaUserAdapter.kt) | 영속성 포트 구현, 도메인↔JPA 매핑 |
+| [`user-adapter-out/.../infra/config/DataSourceConfig.kt`](user-adapter-out/src/main/kotlin/org/example/user/infra/config/DataSourceConfig.kt) | write/read 라우팅 DataSource |
+| [`user-client/.../GrpcUserClient.kt`](user-client/src/main/kotlin/org/example/user/client/GrpcUserClient.kt) | 소비자용 gRPC 클라이언트(deadline 3500ms) |
 | `../git-config-repo/dynamic/user-service.yml` | REST 경로·포트·DB·JPA 설정(Config Server 원격) |
 | `../protobuf/src/main/proto/user/v1/user-service.proto` | gRPC `user.v1` 계약 |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :user:user-application:compileJava`(대상 서브모듈 단위)
+- 컴파일: `./gradlew :user:user-application:compileKotlin`(대상 서브모듈 단위)
 - 서브모듈 테스트: `./gradlew :user:user-application:test`, `:user:user-adapter-in:test`, `:user:user-domain:test` 등
 - 서비스 CI: `./gradlew userCi`(빌드+테스트+ArchUnit 포함)
 

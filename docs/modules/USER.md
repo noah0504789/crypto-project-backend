@@ -23,7 +23,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·실행 | `:user:*` 헥사고날 멀티모듈, `:user:user-bootstrap` |
+| Gradle·실행 | `:user:*` 헥사고날 멀티모듈, `:user:user-bootstrap`. `Main`만 Java, 나머지 본 코드는 코틀린 |
 | 진입점·네트워크 | `org.example.user.Main`, REST `8090`, gRPC `18090`, 컨텍스트 `/api/v1` |
 | 저장소 | MySQL(`user` DB), `schema.sql` 초기화 |
 | 공통·플랫폼 | Config Client, Eureka Client, `spring-cloud-starter-bus-kafka`, Micrometer/Prometheus, `common-actuator-webmvc` |
@@ -121,7 +121,7 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 매핑: 도메인 ↔ JPA는 `JpaUser.fromDomain(user)` / `toDomain()`에서 수행.
 
 - `JpaUser`(`@Table("user")`): `id`(`@SnowflakeId`), `public_id`(UUID, unique, `updatable=false`), `sub`, `email`(not null), `nickname`, `password`, `roles`(`@ElementCollection` → `user_role`).
-- `JpaUserRole`(`@Embeddable`): `role`(`@Enumerated(STRING)`), `granted_at`. Hibernate가 값 비교로 바뀐 행만 쓰므로 `equals`/`hashCode`가 필요하다. 없으면 저장할 때마다 역할 행을 지우고 다시 넣는다.
+- `JpaUserRole`(`@Embeddable`): `role`(`@Enumerated(STRING)`), `granted_at`. Hibernate가 값 비교로 바뀐 행만 쓰므로 `equals`/`hashCode`가 있는 `data class`여야 한다. 없으면 저장할 때마다 역할 행을 지우고 다시 넣는다.
 - 조회 최적화: `findByEmailWithRoles`는 `left join fetch`로 roles를 함께 로드(SELECT 1회).
 
 스키마(`schema.sql`):
@@ -165,7 +165,7 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 
 ## 14. 컴파일 · 테스트 · CI 명령
 
-- 컴파일(가장 좁게): `./gradlew :user:user-application:compileJava` 등 서브모듈 단위.
+- 컴파일(가장 좁게): `./gradlew :user:user-application:compileKotlin` 등 서브모듈 단위.
 - 서브모듈 테스트: `./gradlew :user:user-application:test`, `:user:user-adapter-in:test`, `:user:user-domain:test` …
 - 서비스 CI(빌드+테스트+ArchUnit): `./gradlew userCi`(루트 `build.gradle:98`).
 - 집계 task `:user:test`는 대체로 빈 task다. 실제 테스트는 서브모듈 또는 `userCi`로 실행한다.
@@ -178,8 +178,8 @@ proto: `protobuf/src/main/proto/user/v1/user-service.proto`. 서버 구현 `Grpc
 | `protobuf/.../user/v1/user-service.proto` | gRPC 외부 계약. 변경 시 oauth2-* 재빌드 |
 | `git-config-repo/dynamic/user-service.yml` | REST 경로·포트·DB. 게이트웨이 route/security와 함께 봐야 함 |
 | `schema.sql` | DB 스키마·unique·역할 CHECK. 이미 있는 테이블은 바꾸지 않으므로 배포 전에 따로 옮겨야 한다(§9) |
-| `User.java` / `RoleEnum.java` | 도메인 불변식·권한 문자열(`ROLE_*`) |
-| `DataSourceConfig.java` | 라우팅 DataSource. read/write 분리 동작 |
+| `User.kt` / `RoleEnum.kt` | 도메인 불변식·권한 문자열(`ROLE_*`) |
+| `DataSourceConfig.kt` | 라우팅 DataSource. read/write 분리 동작 |
 | `UserResponse`(web/contract 2종) | REST/gRPC 응답 계약 |
 
 ## 16. 확인 필요 항목
