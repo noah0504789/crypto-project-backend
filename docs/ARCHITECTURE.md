@@ -8,7 +8,7 @@
 
 ## 1. 개요
 
-- 언어/런타임: Java 17. `outbox-poller` 본 코드는 코틀린 1.9
+- 언어/런타임: Java 17. `outbox-poller`, `market-detection`(`-application`·`-adapter-in`) 본 코드는 코틀린 1.9
 - 프레임워크: Spring Boot **3.4.0**, Spring Cloud **2024.0.2** (`gradle/libs.versions.toml`)
 - 빌드: Gradle 멀티프로젝트 + `build-logic` precompiled convention plugin (별도 included build, `settings.gradle:2`)
 - 아키텍처: 헥사고날(포트/어댑터) 멀티모듈

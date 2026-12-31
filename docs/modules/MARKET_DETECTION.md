@@ -26,7 +26,7 @@ Upbit 실시간 시세(`upbit-ticker-event`)를 소비해 **단기 이동평균 
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·계층 | `:market-detection:*`; `-application`/`-adapter-in`/`-bootstrap`/`-contract`, `-domain`·`adapter-out` 없음 |
+| Gradle·계층 | `:market-detection:*`; `-application`/`-adapter-in`/`-bootstrap`/`-contract`, `-domain`·`adapter-out` 없음. `-application`·`-adapter-in`은 코틀린, `-contract`·`-bootstrap`은 Java |
 | 진입점·네트워크 | `org.example.marketdetection.Main`, 포트 `8500`, `market-detection-bootstrap`(`crypto-market-detection`) |
 | Kafka Streams | `spring-cloud-stream-binder-kafka-streams`, `spring-cloud-starter-bus-kafka`, `application-id: market-detection`, `processing.guarantee: exactly_once_v2` |
 | 서비스 모듈 | `upbit-connector-contract`(소비 이벤트 타입); 수집·스로틀·발행은 `upbit-connector` 담당 |
@@ -222,7 +222,7 @@ market-detection은 stateful Kafka 처리 결과가 곧 Kafka 출력이고 외�
 | `PriceAlertDetectedEvent` | notification이 소비하는 데이터 계약 |
 | `common-core/PriceAlertChangeRateThreshold` | 3서비스 공유 임계값 계약(탐지·수신자 조회·정확 일치) |
 | `PriceChange` | 변동률 산식·임계 매칭 |
-| `PriceAlertDetectionProcessor` / `StateStoreConfig.java` | WindowStore 접근·forward·store 정의 |
+| `PriceAlertDetectionProcessor` / `StateStoreConfig.kt` | WindowStore 접근·forward·store 정의 |
 | `git-config-repo/dynamic/market-detection.yml` | Streams 바인딩·토픽·store·트랜잭션 |
 
 ## 10. 관련 문서와 rules
