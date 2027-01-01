@@ -8,5 +8,5 @@ data class VaultTransitPublicKeyInfo(
     val publicKeyPem: String,
 ) {
 
-    fun kid(): String = kidOf(keyName, version)
+    val kid: String get() = kidOf(keyName, version)
 }
