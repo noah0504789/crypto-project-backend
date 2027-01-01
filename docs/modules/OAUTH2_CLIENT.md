@@ -30,7 +30,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·실행 | `:oauth2-client:*` 헥사고날 멀티모듈, `oauth2-client-bootstrap` |
+| Gradle·실행 | `:oauth2-client:*` 헥사고날 멀티모듈, `oauth2-client-bootstrap`. `Main`만 Java, 나머지 본 코드는 코틀린 |
 | 진입점·네트워크 | `org.example.oauth2.client.Main`, 포트 `8900`, gRPC 서버 없음 |
 | 서비스 의존 | gRPC client로 `user-service`(`user.v1`)와 `oauth2-authorization-server`(`auth.v1`) 호출 |
 | 저장소 | 자체 저장소 없음; 상태는 AS Redis에 위임 |
@@ -153,7 +153,7 @@ graph TB
 
 ## 10. 컴파일 · 테스트 · CI 명령
 
-- 컴파일: `./gradlew :oauth2-client:oauth2-client-application:compileJava`(대상 서브모듈)
+- 컴파일: `./gradlew :oauth2-client:oauth2-client-application:compileKotlin`(대상 서브모듈)
 - 서브모듈 테스트: `./gradlew :oauth2-client:oauth2-client-adapter-in:test` 등
 - 서비스 CI: `./gradlew oauth2ClientCi`(루트 `build.gradle`).
 - 전체 build/test, `bootRun`, 배포는 명시적 요청 없이 수행하지 않는다.
@@ -162,11 +162,11 @@ graph TB
 
 | 파일 | 이유 |
 |---|---|
-| `SecurityFilterChainConfig.java` | 로그인/로그아웃/세션 정책. 인증 진입 전반 |
-| `CustomOAuth2LoginSuccessHandler.java` | token-exchange·쿠키·SPA redirect(access token 전달) |
-| `CustomLogoutSuccessHandler.java` | 블랙리스트·쿠키 삭제·AuthorizedClient 삭제(로그아웃 무결성) |
-| `CustomOAuth2AuthorizedClientService.java` | 저장/삭제 키(email) 일치 — 불일치 시 로그아웃 누락 |
-| `*OidcProviderProfileExtractor.java` | provider별 claim 해석. 신규 provider 추가 지점 |
+| `SecurityFilterChainConfig.kt` | 로그인/로그아웃/세션 정책. 인증 진입 전반 |
+| `CustomOAuth2LoginSuccessHandler.kt` | token-exchange·쿠키·SPA redirect(access token 전달) |
+| `CustomLogoutSuccessHandler.kt` | 블랙리스트·쿠키 삭제·AuthorizedClient 삭제(로그아웃 무결성) |
+| `CustomOAuth2AuthorizedClientService.kt` | 저장/삭제 키(email) 일치 — 불일치 시 로그아웃 누락 |
+| `*OidcProviderProfileExtractor.kt` | provider별 claim 해석. 신규 provider 추가 지점 |
 | `git-config-repo/application.yml` | 공개·내부·discovery·provider URI 정본 |
 | `git-config-repo/dynamic/oauth2-client.yml` | registration/provider/redirect-uri/api-path (`${uri.*}` 소비) |
 

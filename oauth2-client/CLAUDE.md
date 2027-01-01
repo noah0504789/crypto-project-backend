@@ -6,7 +6,7 @@
 
 ## 모듈 역할과 적용 범위
 
-외부 OIDC 로그인 클라이언트 + 내부 토큰 브리지(헥사고날 멀티모듈, 실행 모듈 `oauth2-client-bootstrap`). 담당:
+외부 OIDC 로그인 클라이언트 + 내부 토큰 브리지(헥사고날 멀티모듈, 실행 모듈 `oauth2-client-bootstrap`, `Main`만 Java이고 나머지 본 코드는 코틀린). 담당:
 
 1. 외부 OIDC 로그인(Google/Kakao, Spring `oauth2Login`, STATELESS)
 2. 로그인 성공 시 provider 토큰 → 내부 AS token-exchange, refresh 쿠키 + SPA `?accessToken=` redirect
@@ -31,20 +31,20 @@
 
 | 파일 | 역할 |
 |---|---|
-| [`...adapter-in/.../config/SecurityFilterChainConfig.java`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/config/SecurityFilterChainConfig.java) | oauth2Login/logout/stateless 구성 |
-| [`...adapter-in/.../config/OAuth2Config.java`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/config/OAuth2Config.java) | authorization resolver, token-exchange/refresh 응답 클라이언트 |
-| [`...adapter-in/.../web/AuthController.java`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/web/AuthController.java) | `POST /auth/refresh` |
-| [`...adapter-in/.../oidc/CustomOidcUserService.java`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/oidc/CustomOidcUserService.java) | OIDC 로드 + `UserSignInUseCase`(find-or-create) 호출 |
-| [`...adapter-in/.../oidc/profile/extractor/`](oauth2-client-adapter-in/src/main/java/org/example/oauth2/client/adapter/in/oidc/profile/extractor/) | provider별 프로필 추출(google/kakao) |
-| [`...application/.../handler/CustomOAuth2LoginSuccessHandler.java`](oauth2-client-application/src/main/java/org/example/oauth2/client/handler/CustomOAuth2LoginSuccessHandler.java) | token-exchange + 쿠키 + SPA redirect |
-| [`...application/.../handler/CustomLogoutSuccessHandler.java`](oauth2-client-application/src/main/java/org/example/oauth2/client/handler/CustomLogoutSuccessHandler.java) | 블랙리스트 + 쿠키 삭제 + AuthorizedClient 삭제 |
-| [`...application/.../authorizedclient/CustomOAuth2AuthorizedClientService.java`](oauth2-client-application/src/main/java/org/example/oauth2/client/authorizedclient/CustomOAuth2AuthorizedClientService.java) | AuthorizedClient를 AS Redis(gRPC)에 저장/삭제 |
-| [`...adapter-out/.../token/adapter/out/grpc/GrpcAuthServerTokenAdapter.java`](oauth2-client-adapter-out/src/main/java/org/example/oauth2/client/token/adapter/out/grpc/GrpcAuthServerTokenAdapter.java) | auth 서버 gRPC 클라이언트 위임 |
+| [`...adapter-in/.../config/SecurityFilterChainConfig.kt`](oauth2-client-adapter-in/src/main/kotlin/org/example/oauth2/client/adapter/in/config/SecurityFilterChainConfig.kt) | oauth2Login/logout/stateless 구성 |
+| [`...adapter-in/.../config/OAuth2Config.kt`](oauth2-client-adapter-in/src/main/kotlin/org/example/oauth2/client/adapter/in/config/OAuth2Config.kt) | authorization resolver, token-exchange/refresh 응답 클라이언트 |
+| [`...adapter-in/.../web/AuthController.kt`](oauth2-client-adapter-in/src/main/kotlin/org/example/oauth2/client/adapter/in/web/AuthController.kt) | `POST /auth/refresh` |
+| [`...adapter-in/.../oidc/CustomOidcUserService.kt`](oauth2-client-adapter-in/src/main/kotlin/org/example/oauth2/client/adapter/in/oidc/CustomOidcUserService.kt) | OIDC 로드 + `UserSignInUseCase`(find-or-create) 호출 |
+| [`...adapter-in/.../oidc/profile/extractor/`](oauth2-client-adapter-in/src/main/kotlin/org/example/oauth2/client/adapter/in/oidc/profile/extractor/) | provider별 프로필 추출(google/kakao) |
+| [`...adapter-in/.../web/CustomOAuth2LoginSuccessHandler.kt`](oauth2-client-adapter-in/src/main/kotlin/org/example/oauth2/client/adapter/in/web/CustomOAuth2LoginSuccessHandler.kt) | token-exchange + 쿠키 + SPA redirect |
+| [`...adapter-in/.../web/CustomLogoutSuccessHandler.kt`](oauth2-client-adapter-in/src/main/kotlin/org/example/oauth2/client/adapter/in/web/CustomLogoutSuccessHandler.kt) | 블랙리스트 + 쿠키 삭제 + AuthorizedClient 삭제 |
+| [`...application/.../authorizedclient/CustomOAuth2AuthorizedClientService.kt`](oauth2-client-application/src/main/kotlin/org/example/oauth2/client/authorizedclient/CustomOAuth2AuthorizedClientService.kt) | AuthorizedClient를 AS Redis(gRPC)에 저장/삭제 |
+| [`...adapter-out/.../token/adapter/out/grpc/GrpcAuthServerTokenAdapter.kt`](oauth2-client-adapter-out/src/main/kotlin/org/example/oauth2/client/token/adapter/out/grpc/GrpcAuthServerTokenAdapter.kt) | auth 서버 gRPC 클라이언트 위임 |
 | `../git-config-repo/dynamic/oauth2-client.yml` | registration/provider/redirect-uri/api-path/gRPC |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :oauth2-client:oauth2-client-application:compileJava`(대상 서브모듈)
+- 컴파일: `./gradlew :oauth2-client:oauth2-client-application:compileKotlin`(대상 서브모듈)
 - 서브모듈 테스트: `./gradlew :oauth2-client:oauth2-client-adapter-in:test` 등
 - 서비스 CI: `./gradlew oauth2ClientCi`
 
