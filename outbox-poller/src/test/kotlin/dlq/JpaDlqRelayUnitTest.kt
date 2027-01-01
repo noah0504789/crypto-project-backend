@@ -51,8 +51,6 @@ class JpaDlqRelayUnitTest {
 
     private lateinit var relay: OutboxRelayService
 
-    private var table = emptyList<JpaDlq>()
-
     @BeforeEach
     fun setUp() {
         val store = OutboxRelayStore(
@@ -174,7 +172,7 @@ class JpaDlqRelayUnitTest {
 
     // 발행 결과가 다음 조회에 보이도록 행 목록을 상태 그대로 돌려주는 가짜 저장소.
     private fun givenDlqs(vararg rows: JpaDlq) {
-        table = rows.toList()
+        val table = rows.toList()
         lenient().`when`(jpaDlqRepository.findByStatusOrderByCreatedAtAsc(eq(DlqStatus.PENDING), any(Pageable::class.java)))
             .thenAnswer { invocation ->
                 table.filter { it.status == DlqStatus.PENDING }
