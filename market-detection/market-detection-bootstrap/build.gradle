@@ -1,5 +1,6 @@
 plugins {
     id 'crypto-bootstrap'
+    id 'crypto-kotlin'
 }
 
 ext.dockerImageName = "crypto-market-detection"
