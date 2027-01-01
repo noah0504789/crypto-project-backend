@@ -16,9 +16,10 @@ class PriceAlertDetectionService(
 ) : PriceAlertDetectUseCase {
 
     override fun detect(code: String, pricePoint: PricePoint, recentPoints: List<PricePoint>): List<PriceAlertDetectedEvent> {
-        val priceChange = PriceChange.of(checkNotNull(pricePoint.price), recentPoints)
+        val price = pricePoint.price ?: error("PricePoint.price is required for price alert detection")
+        val priceChange = PriceChange.of(price, recentPoints)
 
-        return priceChange.matchedThresholds().map { threshold -> toEvent(code, pricePoint, priceChange, threshold) }
+        return priceChange.matchedThresholds.map { threshold -> toEvent(code, pricePoint, priceChange, threshold) }
     }
 
     override fun isStale(staleCheckMs: Long): Boolean = clock.nowMs() - staleCheckMs > properties.maxEventAge.toMillis()

@@ -2,6 +2,7 @@ package org.example.marketdetection.adapter.`in`.stream
 
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Tags
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.streams.processor.api.Processor
 import org.apache.kafka.streams.processor.api.ProcessorContext
@@ -20,21 +21,24 @@ import java.util.concurrent.atomic.AtomicLong
 class PriceAlertDetectionProcessor(
     private val priceAlertDetectUseCase: PriceAlertDetectUseCase,
     private val properties: PriceAlertDetectionProperties,
-    meterRegistry: MeterRegistry,
+    private val meterRegistry: MeterRegistry,
     private val eventIdGenerator: () -> String,
 ) : Processor<String, UpbitTickerEvent, String, PriceAlertDetectedEvent> {
 
-    private val timestampFallbackCounter: Counter = Counter.builder(PriceAlertDetectionMetricNames.TIMESTAMP_FALLBACK)
-        .description("tradeTimestamp 가 없어 record timestamp 로 stale 판정을 대체한 ticker 수")
-        .register(meterRegistry)
-    private val staleDiscardedCounter: Counter = Counter.builder(PriceAlertDetectionMetricNames.TICKER_STALE)
-        .description("stale 판정으로 폐기한 ticker 수")
-        .register(meterRegistry)
-    private val rejectedCounters: Map<String, Counter> = REJECT_REASONS.associateWith { reason ->
-        Counter.builder(PriceAlertDetectionMetricNames.TICKER_REJECTED)
-            .description("isProcessable 탈락으로 건너뛴 ticker 수")
-            .tag("reason", reason)
-            .register(meterRegistry)
+    private val timestampFallbackCounter = counter(
+        name = PriceAlertDetectionMetricNames.TIMESTAMP_FALLBACK,
+        description = "tradeTimestamp 가 없어 record timestamp 로 stale 판정을 대체한 ticker 수",
+    )
+    private val staleDiscardedCounter = counter(
+        name = PriceAlertDetectionMetricNames.TICKER_STALE,
+        description = "stale 판정으로 폐기한 ticker 수",
+    )
+    private val rejectedCounters = RejectReason.entries.associateWith { reason ->
+        counter(
+            name = PriceAlertDetectionMetricNames.TICKER_REJECTED,
+            description = "isProcessable 탈락으로 건너뛴 ticker 수",
+            tags = Tags.of("reason", reason.tag),
+        )
     }
     private val fallbackOccurrences = AtomicLong()
 
@@ -72,28 +76,25 @@ class PriceAlertDetectionProcessor(
         return false
     }
 
-    private fun rejectReason(record: Record<String, UpbitTickerEvent>): String? {
+    private fun rejectReason(record: Record<String, UpbitTickerEvent>): RejectReason? {
         val key: String? = record.key()
         val ticker: UpbitTickerEvent? = record.value()
 
         return when {
-            ticker == null -> REJECT_REASON_VALUE
-            key.isNullOrBlank() -> REJECT_REASON_KEY
-            ticker.tradePrice == null -> REJECT_REASON_TRADE_PRICE
+            ticker == null -> RejectReason.VALUE
+            key.isNullOrBlank() -> RejectReason.KEY
+            ticker.tradePrice == null -> RejectReason.TRADE_PRICE
             else -> null
         }
     }
 
     /** stale 판정의 age 를 재는 기준점. Event Time(체결 시각)이 없으면 CreateTime 으로 대체한다. */
-    private fun staleCheckMs(record: Record<String, UpbitTickerEvent>): Long {
-        val tradeTimestamp: Long? = record.value().tradeTimestamp
-        if (tradeTimestamp != null) return tradeTimestamp
-
-        timestampFallbackCounter.increment()
-        logTimestampFallback(record.key())
-
-        return record.timestamp()
-    }
+    private fun staleCheckMs(record: Record<String, UpbitTickerEvent>): Long =
+        record.value().tradeTimestamp ?: run {
+            timestampFallbackCounter.increment()
+            logTimestampFallback(record.key())
+            record.timestamp()
+        }
 
     private fun logTimestampFallback(code: String) {
         val occurrences = fallbackOccurrences.incrementAndGet()
@@ -109,7 +110,7 @@ class PriceAlertDetectionProcessor(
     }
 
     private fun fetchRecentPoints(code: String, timestamp: Long): List<PricePoint> {
-        val from = timestamp - properties.windowDuration().toMillis()
+        val from = timestamp - properties.windowDuration.toMillis()
 
         return pricePointStore.fetch(code, from, timestamp).use { iterator ->
             iterator.asSequence().map { it.value }.toList()
@@ -122,10 +123,23 @@ class PriceAlertDetectionProcessor(
         pricePoint: PricePoint,
         event: PriceAlertDetectedEvent,
     ) {
-        val headers = RecordHeaders(record.headers())
-        headers.add(KafkaHeaderKey.EVENT_ID.value(), eventIdGenerator().toByteArray())
+        val headers = RecordHeaders(record.headers()).apply {
+            add(KafkaHeaderKey.EVENT_ID.value(), eventIdGenerator().toByteArray())
+        }
 
         context.forward(Record(code, event, pricePoint.timestamp, headers))
+    }
+
+    private fun counter(name: String, description: String, tags: Tags = Tags.empty()): Counter =
+        Counter.builder(name)
+            .description(description)
+            .tags(tags)
+            .register(meterRegistry)
+
+    private enum class RejectReason(val tag: String) {
+        KEY("key"),
+        VALUE("value"),
+        TRADE_PRICE("tradePrice"),
     }
 
     private companion object {
@@ -135,10 +149,5 @@ class PriceAlertDetectionProcessor(
         // "6종목 × 7초"라 매 폴백마다 찍으면 상시 로그가 된다. 첫 발생은 바로 알리고, 그 뒤로는
         // 주기적으로만 남겨 추세는 카운터로, 발생 사실은 로그로 각자 확인한다.
         private const val FALLBACK_LOG_INTERVAL = 100L
-
-        private const val REJECT_REASON_KEY = "key"
-        private const val REJECT_REASON_VALUE = "value"
-        private const val REJECT_REASON_TRADE_PRICE = "tradePrice"
-        private val REJECT_REASONS = listOf(REJECT_REASON_KEY, REJECT_REASON_VALUE, REJECT_REASON_TRADE_PRICE)
     }
 }

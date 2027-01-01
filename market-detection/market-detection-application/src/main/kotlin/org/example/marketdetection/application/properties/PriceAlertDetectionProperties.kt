@@ -16,19 +16,19 @@ data class PriceAlertDetectionProperties(
     @field:Valid val store: Store,
 ) {
 
-    fun windowDuration(): Duration = Duration.ofMinutes(windowMinutes.toLong())
+    val windowDuration: Duration get() = Duration.ofMinutes(windowMinutes.toLong())
 
     @AssertTrue(message = "max-event-age must be positive")
-    fun isMaxEventAgePositive(): Boolean = isPositive(maxEventAge)
+    fun isMaxEventAgePositive(): Boolean = maxEventAge.isStrictlyPositive()
 
     @AssertTrue(message = "store durations must be positive and retention must exceed the detection window by at least the minimum margin")
     fun isStoreDurationValid(): Boolean =
-        isPositive(store.retention) &&
-            isPositive(store.windowSize) &&
+        store.retention.isStrictlyPositive() &&
+            store.windowSize.isStrictlyPositive() &&
             store.retention >= store.windowSize &&
-            store.retention >= windowDuration() + RETENTION_MIN_MARGIN
+            store.retention >= windowDuration + RETENTION_MIN_MARGIN
 
-    private fun isPositive(duration: Duration): Boolean = !duration.isZero && !duration.isNegative
+    private fun Duration.isStrictlyPositive(): Boolean = !isZero && !isNegative
 
     data class Store(
         @field:NotBlank val name: String,
@@ -43,7 +43,6 @@ data class PriceAlertDetectionProperties(
          * retention 이 탐지 window 를 넘어야 하는 최소 여유. 둘이 같으면 조회 범위의 가장 오래된 표본이
          * 조회 시점에 이미 만료 경계라 여유가 0 이다.
          */
-        @JvmField
         val RETENTION_MIN_MARGIN: Duration = Duration.ofMinutes(1)
     }
 }
