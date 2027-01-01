@@ -23,6 +23,7 @@ junit = "5.9.1"
 wix-embedded-mysql   = "4.6.1"
 embedded-redis   = "1.0.0"
 mongo-java-server = "1.44.0"
+mockito-kotlin = "5.4.0"
 testcontainers  = "1.21.0"
 testcontainers-mysql = "1.19.3"
 archunit = "1.4.2"
@@ -121,6 +122,7 @@ kafka-streams-test-utils = { group = "org.apache.kafka", name = "kafka-streams-t
 wix-embedded-mysql           = { group = "com.wix",            name = "wix-embedded-mysql", version.ref = "wix-embedded-mysql" }
 embedded-redis                     = { group = "com.github.codemonstur",   name = "embedded-redis",      version.ref = "embedded-redis" }
 mongo-java-server                  = { group = "de.bwaldvogel",            name = "mongo-java-server",   version.ref = "mongo-java-server" }
+mockito-kotlin = { module = "org.mockito.kotlin:mockito-kotlin", version.ref = "mockito-kotlin" }
 testcontainers                     = { group = "org.testcontainers",       name = "testcontainers",      version.ref = "testcontainers" }
 testcontainers-junit-jupiter       = { group = "org.testcontainers",       name = "junit-jupiter",       version.ref = "testcontainers" }
 testcontainers-mysql               = { group = "org.testcontainers",       name = "mysql",               version.ref = "testcontainers-mysql" }

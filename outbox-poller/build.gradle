@@ -23,4 +23,5 @@ dependencies {
 
     testImplementation project(':common:common-jpa')
     testImplementation project(':common:common-test')
+    testImplementation(libs.mockito.kotlin)
 }
