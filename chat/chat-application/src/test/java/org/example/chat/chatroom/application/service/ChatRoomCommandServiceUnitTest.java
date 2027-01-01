@@ -47,6 +47,7 @@ import static org.mockito.Mockito.mock;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -483,7 +484,7 @@ class ChatRoomCommandServiceUnitTest {
             sut.activity(new ChatRoomActivityCommand(id, memberId, lastMsgSeq, lastMsgMs));
 
             then(outboxEventListPublishPort).should().publish(argThat(list -> onlyEvent(list, ChatRoomMemberActivityCacheInvalidateEvent.class)));
-            then(cache).should(never()).updateActivityScore(any(), any(), any());
+            then(cache).should(never()).updateActivityScore(any(), any(), anyLong());
         }
 
         @Test

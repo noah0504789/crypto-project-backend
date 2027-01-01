@@ -6,7 +6,7 @@
 
 ## 모듈 역할과 적용 범위
 
-실시간 채팅의 소유 서비스(헥사고날 멀티모듈, 실행 모듈 `chat-bootstrap`). 두 서브도메인 `chatroom`·`chatmessage`를 담당한다:
+실시간 채팅의 소유 서비스(헥사고날 멀티모듈, 실행 모듈 `chat-bootstrap`, `Main`과 `chat-contract`만 Java이고 나머지 본 코드는 코틀린). 두 서브도메인 `chatroom`·`chatmessage`를 담당한다:
 
 1. 방 생성/수정/삭제, 입장/퇴장, 읽음 활동(activity) 갱신(REST)
 2. 인기방/내 방/방 상세/메시지 목록 조회(REST, 커서 페이지네이션)
@@ -47,29 +47,29 @@
 
 | 파일 | 역할 |
 |---|---|
-| [`chat-adapter-in/.../web/ChatRoomController.java`](chat-adapter-in/src/main/java/org/example/chat/chatroom/adapter/in/web/ChatRoomController.java) | 방 REST 10개(popular/me/room/members/activity/create/update/delete) |
-| [`chat-adapter-in/.../web/ChatMessageController.java`](chat-adapter-in/src/main/java/org/example/chat/chatmessage/adapter/in/web/ChatMessageController.java) | 메시지 목록 조회(커서) |
-| [`chat-adapter-in/.../grpc/GrpcChatMessageService.java`](chat-adapter-in/src/main/java/org/example/chat/chatmessage/adapter/in/grpc/GrpcChatMessageService.java) | gRPC `save`/`HardDelete`, 취소/데드라인 감지 |
-| [`chat-adapter-in/.../stream/KafkaChatRoomBinder.java`](chat-adapter-in/src/main/java/org/example/chat/chatroom/adapter/in/stream/KafkaChatRoomBinder.java) · [`.../KafkaChatMessageBinder.java`](chat-adapter-in/src/main/java/org/example/chat/chatmessage/adapter/in/stream/KafkaChatMessageBinder.java) | Kafka consumer 함수 빈(이벤트/DLQ) |
-| [`chat-application/.../chatroom/application/service/ChatRoomCommandService.java`](chat-application/src/main/java/org/example/chat/chatroom/application/service/ChatRoomCommandService.java) | 방 명령: Outbox 발행 + 캐시 동기 반영 |
-| [`chat-application/.../chatroom/application/service/ChatRoomEventService.java`](chat-application/src/main/java/org/example/chat/chatroom/application/service/ChatRoomEventService.java) | 방 이벤트 비동기 영속·캐시 복구, `@Retryable`/`@Recover`→DLQ |
-| [`chat-application/.../chatmessage/application/service/ChatMessageCommandService.java`](chat-application/src/main/java/org/example/chat/chatmessage/application/service/ChatMessageCommandService.java) | 메시지 save/hardDelete, Outbox 3종 발행 + 캐시 |
-| [`chat-application/.../chatmessage/application/service/ChatMessageEventService.java`](chat-application/src/main/java/org/example/chat/chatmessage/application/service/ChatMessageEventService.java) | 메시지 비동기 영속(멱등) + 방 카운터/watermark 갱신 |
-| [`chat-application/.../chatmessage/application/port/out/ChatMessageMetricsPort.java`](chat-application/src/main/java/org/example/chat/chatmessage/application/port/out/ChatMessageMetricsPort.java) · [`chat-adapter-out/.../chatmessage/adapter/out/metrics/MicrometerChatMessageMetricsAdapter.java`](chat-adapter-out/src/main/java/org/example/chat/chatmessage/adapter/out/metrics/MicrometerChatMessageMetricsAdapter.java) | 메시지 Mongo 영속 계측 outbound port와 Micrometer 구현. ID를 metric tag로 추가하지 않는다 |
-| [`chat-application/.../chatroom/application/service/ChatRoomActivityProjectionService.java`](chat-application/src/main/java/org/example/chat/chatroom/application/service/ChatRoomActivityProjectionService.java) | 내 방 정렬 projection 을 방 단위로 합쳐 반영, 유실 시 Mongo 기준 재생성 |
-| [`chat-adapter-out/.../cache/RedisChatRoomActivityProjectionAdapter.java`](chat-adapter-out/src/main/java/org/example/chat/chatroom/adapter/out/cache/RedisChatRoomActivityProjectionAdapter.java) | dirty/inflight ZSET 과 projection Lua 구현 |
-| [`chat-domain/.../chatroom/domain/model/ChatRoom.java`](chat-domain/src/main/java/org/example/chat/chatroom/domain/model/ChatRoom.java) | 방 도메인(멤버십·쓰기검증·popularity) |
-| [`chat-domain/.../chatroom/domain/service/MyChatRoomScoreCalculator.java`](chat-domain/src/main/java/org/example/chat/chatroom/domain/service/MyChatRoomScoreCalculator.java) | 내 방 정렬 스코어(unread 가중치) |
-| [`chat-domain/.../chatroom/domain/model/ChatRoom.java`](chat-domain/src/main/java/org/example/chat/chatroom/domain/model/ChatRoom.java) | 인기도 산식 단일 정의처 `ChatRoom.popularity()`(현재 `msgCnt`). `ChatRoomPopularityScheduler`(기본 3시간, `chat.scheduler.popularity-refresh.cron`)가 전 방 스캔해 Mongo `popularity` 필드 bulk 갱신 + Redis zset 재구축 |
-| [`chat-adapter-out/.../persistence/MongoChatMessageAdapter.java`](chat-adapter-out/src/main/java/org/example/chat/chatmessage/adapter/out/persistence/MongoChatMessageAdapter.java) | 메시지 영속 포트 구현(MongoDB) |
-| [`chat-adapter-out/.../scheduler/ChatMessageScheduler.java`](chat-adapter-out/src/main/java/org/example/chat/chatmessage/adapter/out/scheduler/ChatMessageScheduler.java) | 캐시에서 보존 기간 초과 메시지 제거(기본 매일 03:00 / 7일, 모두 Config 주입) |
+| [`chat-adapter-in/.../web/ChatRoomController.kt`](chat-adapter-in/src/main/kotlin/org/example/chat/chatroom/adapter/in/web/ChatRoomController.kt) | 방 REST 10개(popular/me/room/members/activity/create/update/delete) |
+| [`chat-adapter-in/.../web/ChatMessageController.kt`](chat-adapter-in/src/main/kotlin/org/example/chat/chatmessage/adapter/in/web/ChatMessageController.kt) | 메시지 목록 조회(커서) |
+| [`chat-adapter-in/.../grpc/GrpcChatMessageService.kt`](chat-adapter-in/src/main/kotlin/org/example/chat/chatmessage/adapter/in/grpc/GrpcChatMessageService.kt) | gRPC `save`/`HardDelete`, 취소/데드라인 감지 |
+| [`chat-adapter-in/.../stream/KafkaChatRoomBinder.kt`](chat-adapter-in/src/main/kotlin/org/example/chat/chatroom/adapter/in/stream/KafkaChatRoomBinder.kt) · [`.../KafkaChatMessageBinder.kt`](chat-adapter-in/src/main/kotlin/org/example/chat/chatmessage/adapter/in/stream/KafkaChatMessageBinder.kt) | Kafka consumer 함수 빈(이벤트/DLQ) |
+| [`chat-application/.../chatroom/application/service/ChatRoomCommandService.kt`](chat-application/src/main/kotlin/org/example/chat/chatroom/application/service/ChatRoomCommandService.kt) | 방 명령: Outbox 발행 + 캐시 동기 반영 |
+| [`chat-application/.../chatroom/application/service/ChatRoomEventService.kt`](chat-application/src/main/kotlin/org/example/chat/chatroom/application/service/ChatRoomEventService.kt) | 방 이벤트 비동기 영속·캐시 복구, `@Retryable`/`@Recover`→DLQ |
+| [`chat-application/.../chatmessage/application/service/ChatMessageCommandService.kt`](chat-application/src/main/kotlin/org/example/chat/chatmessage/application/service/ChatMessageCommandService.kt) | 메시지 save/hardDelete, Outbox 3종 발행 + 캐시 |
+| [`chat-application/.../chatmessage/application/service/ChatMessageEventService.kt`](chat-application/src/main/kotlin/org/example/chat/chatmessage/application/service/ChatMessageEventService.kt) | 메시지 비동기 영속(멱등) + 방 카운터/watermark 갱신 |
+| [`chat-application/.../chatmessage/application/port/out/ChatMessageMetricsPort.kt`](chat-application/src/main/kotlin/org/example/chat/chatmessage/application/port/out/ChatMessageMetricsPort.kt) · [`chat-adapter-out/.../chatmessage/adapter/out/metrics/MicrometerChatMessageMetricsAdapter.kt`](chat-adapter-out/src/main/kotlin/org/example/chat/chatmessage/adapter/out/metrics/MicrometerChatMessageMetricsAdapter.kt) | 메시지 Mongo 영속 계측 outbound port와 Micrometer 구현. ID를 metric tag로 추가하지 않는다 |
+| [`chat-application/.../chatroom/application/service/ChatRoomActivityProjectionService.kt`](chat-application/src/main/kotlin/org/example/chat/chatroom/application/service/ChatRoomActivityProjectionService.kt) | 내 방 정렬 projection 을 방 단위로 합쳐 반영, 유실 시 Mongo 기준 재생성 |
+| [`chat-adapter-out/.../cache/RedisChatRoomActivityProjectionAdapter.kt`](chat-adapter-out/src/main/kotlin/org/example/chat/chatroom/adapter/out/cache/RedisChatRoomActivityProjectionAdapter.kt) | dirty/inflight ZSET 과 projection Lua 구현 |
+| [`chat-domain/.../chatroom/domain/model/ChatRoom.kt`](chat-domain/src/main/kotlin/org/example/chat/chatroom/domain/model/ChatRoom.kt) | 방 도메인(멤버십·쓰기검증·popularity) |
+| [`chat-domain/.../chatroom/domain/service/MyChatRoomScoreCalculator.kt`](chat-domain/src/main/kotlin/org/example/chat/chatroom/domain/service/MyChatRoomScoreCalculator.kt) | 내 방 정렬 스코어(unread 가중치) |
+| [`chat-domain/.../chatroom/domain/model/ChatRoom.kt`](chat-domain/src/main/kotlin/org/example/chat/chatroom/domain/model/ChatRoom.kt) | 인기도 산식 단일 정의처 `ChatRoom.popularity()`(현재 `msgCnt`). `ChatRoomPopularityScheduler`(기본 3시간, `chat.scheduler.popularity-refresh.cron`)가 전 방 스캔해 Mongo `popularity` 필드 bulk 갱신 + Redis zset 재구축 |
+| [`chat-adapter-out/.../persistence/MongoChatMessageAdapter.kt`](chat-adapter-out/src/main/kotlin/org/example/chat/chatmessage/adapter/out/persistence/MongoChatMessageAdapter.kt) | 메시지 영속 포트 구현(MongoDB) |
+| [`chat-adapter-out/.../scheduler/ChatMessageScheduler.kt`](chat-adapter-out/src/main/kotlin/org/example/chat/chatmessage/adapter/out/scheduler/ChatMessageScheduler.kt) | 캐시에서 보존 기간 초과 메시지 제거(기본 매일 03:00 / 7일, 모두 Config 주입) |
 | [`chat-contract/.../chatmessage/ChatMessageBroadcastEvent.java`](chat-contract/src/main/java/org/example/contract/chatmessage/ChatMessageBroadcastEvent.java) | Kafka broadcast payload 계약(→ websocket-gateway) |
 | `../git-config-repo/dynamic/chat-service.yml` | REST 경로·포트·MongoDB·Kafka 바인딩(Config Server 원격) |
 | `../protobuf/src/main/proto/chatmessage/v1/chatmessage-service.proto` | gRPC `chatmessage.v1` 계약 |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :chat:chat-application:compileJava`(대상 서브모듈 단위)
+- 컴파일: `./gradlew :chat:chat-application:compileKotlin`(대상 서브모듈 단위)
 - 서브모듈 테스트: `./gradlew :chat:chat-application:test`, `:chat:chat-adapter-in:test`, `:chat:chat-adapter-out:test`, `:chat:chat-domain:test`
 - 서비스 CI: `./gradlew chatCi`(빌드+테스트+ArchUnit 포함)
 - 집계 task `:chat:test`는 대체로 빈 task다 — 서브모듈 또는 `chatCi`로 실행한다.

@@ -387,14 +387,7 @@ class MongoChatRoomAdapterUnitTest {
             String content,
             Instant createdAt
     ) {
-        return MongoChatMessage.builder()
-                .id(messageId)
-                .roomId(roomId)
-                .writerId("writer-1")
-                .content(content)
-                .createdAt(createdAt)
-                .deleted(false)
-                .build();
+        return new MongoChatMessage(messageId, roomId, "writer-1", content, false, createdAt, null);
     }
 
     private MongoChatRoomMembership membership(
@@ -402,11 +395,10 @@ class MongoChatRoomAdapterUnitTest {
             String memberId,
             Long lastMsgReadSeq
     ) {
-        return MongoChatRoomMembership.builder()
-                .id(MongoChatRoomMembership.generateId(roomId.toHexString(), memberId))
-                .roomId(roomId)
-                .memberId(memberId)
-                .lastMsgReadSeq(lastMsgReadSeq)
-                .build();
+        return new MongoChatRoomMembership(
+                MongoChatRoomMembership.generateId(roomId.toHexString(), memberId),
+                roomId,
+                memberId,
+                lastMsgReadSeq);
     }
 }
