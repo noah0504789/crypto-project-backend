@@ -87,21 +87,14 @@ class OutboxEventSchedulerUnitTest {
     }
 
     private fun properties(generalEnabled: Boolean, broadcastEnabled: Boolean): OutboxPollerProperties {
-        return OutboxPollerProperties(
-            general = OutboxPollerProperties.Item(
-                enabled = generalEnabled,
-                fixedDelayMs = 1000,
-                batchSize = 100,
-                maxRetryCnt = 3,
-                retryDelayMs = 30_000L,
-            ),
-            broadcast = OutboxPollerProperties.Item(
-                enabled = broadcastEnabled,
-                fixedDelayMs = 1000,
-                batchSize = 100,
-                maxRetryCnt = 3,
-                retryDelayMs = 30_000L,
-            )
+        fun item(enabled: Boolean) = OutboxPollerProperties.Item(
+            enabled = enabled,
+            fixedDelayMs = 1000,
+            batchSize = 100,
+            maxRetryCnt = 3,
+            retryDelayMs = 30_000L,
         )
+
+        return OutboxPollerProperties(general = item(generalEnabled), broadcast = item(broadcastEnabled))
     }
 }
