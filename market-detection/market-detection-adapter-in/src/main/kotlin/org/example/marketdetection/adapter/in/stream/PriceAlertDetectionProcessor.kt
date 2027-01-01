@@ -85,15 +85,12 @@ class PriceAlertDetectionProcessor(
     }
 
     /** stale 판정의 age 를 재는 기준점. Event Time(체결 시각)이 없으면 CreateTime 으로 대체한다. */
-    private fun staleCheckMs(record: Record<String, UpbitTickerEvent>): Long {
-        val tradeTimestamp: Long? = record.value().tradeTimestamp
-        if (tradeTimestamp != null) return tradeTimestamp
-
-        timestampFallbackCounter.increment()
-        logTimestampFallback(record.key())
-
-        return record.timestamp()
-    }
+    private fun staleCheckMs(record: Record<String, UpbitTickerEvent>): Long =
+        record.value().tradeTimestamp ?: run {
+            timestampFallbackCounter.increment()
+            logTimestampFallback(record.key())
+            record.timestamp()
+        }
 
     private fun logTimestampFallback(code: String) {
         val occurrences = fallbackOccurrences.incrementAndGet()
