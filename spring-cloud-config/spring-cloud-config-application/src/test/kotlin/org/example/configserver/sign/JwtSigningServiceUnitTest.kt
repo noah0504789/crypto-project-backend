@@ -37,10 +37,15 @@ class JwtSigningServiceUnitTest {
     @DisplayName("JWT 서명 요청을 처리하고 SignResponse를 반환한다")
     fun sign() {
         // given
-        val request = SignRequest("jwt-key", 3, "header-b64u", "payload-b64u")
+        val request = SignRequest(
+            keyName = "jwt-key",
+            keyVersion = 3,
+            headerB64u = "header-b64u",
+            payloadB64u = "payload-b64u",
+        )
 
         val digestB64 = "digest-base64"
-        val vaultResult = VaultTransitSignResult("vault:v3:signature-base64", "3")
+        val vaultResult = VaultTransitSignResult(signature = "vault:v3:signature-base64", keyVersion = "3")
         val sigB64u = "signature-base64url"
 
         given(jwtSigningInputDigester.digestToBase64(request.headerB64u, request.payloadB64u)).willReturn(digestB64)
@@ -63,10 +68,15 @@ class JwtSigningServiceUnitTest {
     @DisplayName("header와 payload를 digest로 변환한 뒤 Vault 서명 요청에 사용한다")
     fun useDigestAsVaultSignInput() {
         // given
-        val request = SignRequest("jwt-key", 5, "header-b64u", "payload-b64u")
+        val request = SignRequest(
+            keyName = "jwt-key",
+            keyVersion = 5,
+            headerB64u = "header-b64u",
+            payloadB64u = "payload-b64u",
+        )
 
         val digestB64 = "digest-base64"
-        val vaultResult = VaultTransitSignResult("vault:v5:signature-base64", "5")
+        val vaultResult = VaultTransitSignResult(signature = "vault:v5:signature-base64", keyVersion = "5")
 
         given(jwtSigningInputDigester.digestToBase64("header-b64u", "payload-b64u"))
             .willReturn(digestB64)
@@ -90,9 +100,14 @@ class JwtSigningServiceUnitTest {
     @DisplayName("Vault signature를 Base64Url signature로 변환해 응답에 담는다")
     fun convertVaultSignatureToBase64UrlSignature() {
         // given
-        val request = SignRequest("jwt-key", 1, "header", "payload")
+        val request = SignRequest(
+            keyName = "jwt-key",
+            keyVersion = 1,
+            headerB64u = "header",
+            payloadB64u = "payload",
+        )
 
-        val vaultResult = VaultTransitSignResult("vault:v1:signature-base64", "1")
+        val vaultResult = VaultTransitSignResult(signature = "vault:v1:signature-base64", keyVersion = "1")
 
         given(jwtSigningInputDigester.digestToBase64("header", "payload"))
             .willReturn("digest-base64")
@@ -115,9 +130,14 @@ class JwtSigningServiceUnitTest {
     @DisplayName("kid는 요청 keyName과 Vault 응답 keyVersion을 조합해 생성한다")
     fun createKidFromRequestKeyNameAndVaultKeyVersion() {
         // given
-        val request = SignRequest("jwt-key", 2, "header", "payload")
+        val request = SignRequest(
+            keyName = "jwt-key",
+            keyVersion = 2,
+            headerB64u = "header",
+            payloadB64u = "payload",
+        )
 
-        val vaultResult = VaultTransitSignResult("vault:v9:signature-base64", "9")
+        val vaultResult = VaultTransitSignResult(signature = "vault:v9:signature-base64", keyVersion = "9")
 
         given(jwtSigningInputDigester.digestToBase64("header", "payload"))
             .willReturn("digest-base64")
@@ -139,9 +159,14 @@ class JwtSigningServiceUnitTest {
     @DisplayName("digest 생성, Vault 서명, signature 변환 순서로 처리한다")
     fun processInOrder() {
         // given
-        val request = SignRequest("jwt-key", 3, "header", "payload")
+        val request = SignRequest(
+            keyName = "jwt-key",
+            keyVersion = 3,
+            headerB64u = "header",
+            payloadB64u = "payload",
+        )
 
-        val vaultResult = VaultTransitSignResult("vault:v3:signature-base64", "3")
+        val vaultResult = VaultTransitSignResult(signature = "vault:v3:signature-base64", keyVersion = "3")
 
         given(jwtSigningInputDigester.digestToBase64("header", "payload"))
             .willReturn("digest-base64")

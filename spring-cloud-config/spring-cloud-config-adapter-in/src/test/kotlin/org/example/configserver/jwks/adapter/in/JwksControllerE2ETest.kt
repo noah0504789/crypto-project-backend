@@ -86,9 +86,14 @@ class JwksControllerE2ETest {
     @DisplayName("POST /sign 요청 시 JWT signature 응답을 반환한다")
     fun sign() {
         // given
-        val request = SignRequest("jwt-key", 1, "header-b64u", "payload-b64u")
+        val request = SignRequest(
+            keyName = "jwt-key",
+            keyVersion = 1,
+            headerB64u = "header-b64u",
+            payloadB64u = "payload-b64u",
+        )
 
-        val response = SignResponse("jwt-key:1", "RS256", "signature-b64u")
+        val response = SignResponse(kid = "jwt-key:1", alg = "RS256", sigB64u = "signature-b64u")
 
         given(jwtSigningService.sign(request)).willReturn(response)
 
@@ -106,9 +111,14 @@ class JwksControllerE2ETest {
     @DisplayName("POST /sign 요청 본문이 SignRequest로 변환되어 서비스에 전달된다")
     fun passSignRequestToService() {
         // given
-        val request = SignRequest("oauth-key", 7, "header", "payload")
+        val request = SignRequest(
+            keyName = "oauth-key",
+            keyVersion = 7,
+            headerB64u = "header",
+            payloadB64u = "payload",
+        )
 
-        val response = SignResponse("oauth-key:7", "RS256", "sig")
+        val response = SignResponse(kid = "oauth-key:7", alg = "RS256", sigB64u = "sig")
 
         given(jwtSigningService.sign(any<SignRequest>()))
             .willReturn(response)

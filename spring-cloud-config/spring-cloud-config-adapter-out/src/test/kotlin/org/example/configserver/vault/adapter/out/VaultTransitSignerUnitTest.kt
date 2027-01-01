@@ -28,7 +28,8 @@ class VaultTransitSignerUnitTest {
 
     @BeforeEach
     fun setUp() {
-        sut = VaultTransitSigner(vaultTemplate, VaultTransitProperties("transit/sign/", "transit/keys/"))
+        val properties = VaultTransitProperties(signPathPrefix = "transit/sign/", keyPathPrefix = "transit/keys/")
+        sut = VaultTransitSigner(vaultTemplate, properties)
     }
 
     @Test

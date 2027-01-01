@@ -25,7 +25,8 @@ class VaultTransitKeyReaderUnitTest {
 
     @BeforeEach
     fun setUp() {
-        reader = VaultTransitKeyReader(vaultTemplate, VaultTransitProperties("transit/sign/", "transit/keys/"))
+        val properties = VaultTransitProperties(signPathPrefix = "transit/sign/", keyPathPrefix = "transit/keys/")
+        reader = VaultTransitKeyReader(vaultTemplate, properties)
     }
 
     @Test
