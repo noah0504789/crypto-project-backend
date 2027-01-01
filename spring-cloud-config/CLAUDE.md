@@ -19,7 +19,7 @@
 
 ## 주요 변경 규칙
 
-- **kid 규칙 일치**: 서명 응답 kid(`SignResponse`, `keyName:keyVersion`)와 JWKS kid(`VaultTransitPublicKeyInfo.kid()`)는 **같은 형식**이어야 검증측이 키를 매칭한다. 한쪽만 바꾸면 JWT 검증이 전부 깨진다(`JwtSigningService` ↔ `JwksService`/`JwkSetFactory`를 함께 본다).
+- **kid 형식은 `keyName:keyVersion`이다.** `JwtSigningService`와 `VaultTransitPublicKeyInfo`가 최상위 함수 `kidOf(keyName, keyVersion)`를 공유한다. 검증 측은 서명 응답의 `kid`로 JWKS에서 공개키를 찾는다.
 - **엔드포인트 경로는 외부 계약**: `/.well-known/jwks.json`·`/sign`은 `git-config-repo/dynamic/jwt.yml`의 `jwks-uri`·`sign-uri`가 가리킨다. 경로/쿼리(`keyName`)를 바꾸면 jwt.yml과 소비 서비스(gateway·oauth2-client·oauth2-authorization-server)를 함께 수정한다(→ `../.claude/rules/external-contracts.md`).
 - **서명 파라미터 보존**: Vault 서명은 `prehashed=true`·`hash_algorithm=sha2-256`·`signature_algorithm=pkcs1v15`(`VaultSignRequest`), 서명 대상은 `SHA-256(headerB64u.payloadB64u)`. RS256 계약이므로 digest 방식·알고리즘을 임의로 바꾸지 않는다.
 - **Config 백엔드 우선순위**: Vault(`order 1`) + git(`order 2`), git `search-paths`(루트/`dynamic`/`infrastructure`)·`default-label: main`. 순서/경로 변경은 전체 서비스 설정 병합에 영향 → 변경 전 영향 분석.
