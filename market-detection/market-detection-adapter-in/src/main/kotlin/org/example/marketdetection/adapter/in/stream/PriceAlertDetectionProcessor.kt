@@ -30,10 +30,10 @@ class PriceAlertDetectionProcessor(
     private val staleDiscardedCounter: Counter = Counter.builder(PriceAlertDetectionMetricNames.TICKER_STALE)
         .description("stale 판정으로 폐기한 ticker 수")
         .register(meterRegistry)
-    private val rejectedCounters: Map<String, Counter> = REJECT_REASONS.associateWith { reason ->
+    private val rejectedCounters: Map<RejectReason, Counter> = RejectReason.entries.associateWith { reason ->
         Counter.builder(PriceAlertDetectionMetricNames.TICKER_REJECTED)
             .description("isProcessable 탈락으로 건너뛴 ticker 수")
-            .tag("reason", reason)
+            .tag("reason", reason.tag)
             .register(meterRegistry)
     }
     private val fallbackOccurrences = AtomicLong()
@@ -72,14 +72,14 @@ class PriceAlertDetectionProcessor(
         return false
     }
 
-    private fun rejectReason(record: Record<String, UpbitTickerEvent>): String? {
+    private fun rejectReason(record: Record<String, UpbitTickerEvent>): RejectReason? {
         val key: String? = record.key()
         val ticker: UpbitTickerEvent? = record.value()
 
         return when {
-            ticker == null -> REJECT_REASON_VALUE
-            key.isNullOrBlank() -> REJECT_REASON_KEY
-            ticker.tradePrice == null -> REJECT_REASON_TRADE_PRICE
+            ticker == null -> RejectReason.VALUE
+            key.isNullOrBlank() -> RejectReason.KEY
+            ticker.tradePrice == null -> RejectReason.TRADE_PRICE
             else -> null
         }
     }
@@ -125,6 +125,12 @@ class PriceAlertDetectionProcessor(
         context.forward(Record(code, event, pricePoint.timestamp, headers))
     }
 
+    private enum class RejectReason(val tag: String) {
+        KEY("key"),
+        VALUE("value"),
+        TRADE_PRICE("tradePrice"),
+    }
+
     private companion object {
 
         private val log = LoggerFactory.getLogger(PriceAlertDetectionProcessor::class.java)
@@ -132,10 +138,5 @@ class PriceAlertDetectionProcessor(
         // "6종목 × 7초"라 매 폴백마다 찍으면 상시 로그가 된다. 첫 발생은 바로 알리고, 그 뒤로는
         // 주기적으로만 남겨 추세는 카운터로, 발생 사실은 로그로 각자 확인한다.
         private const val FALLBACK_LOG_INTERVAL = 100L
-
-        private const val REJECT_REASON_KEY = "key"
-        private const val REJECT_REASON_VALUE = "value"
-        private const val REJECT_REASON_TRADE_PRICE = "tradePrice"
-        private val REJECT_REASONS = listOf(REJECT_REASON_KEY, REJECT_REASON_VALUE, REJECT_REASON_TRADE_PRICE)
     }
 }
