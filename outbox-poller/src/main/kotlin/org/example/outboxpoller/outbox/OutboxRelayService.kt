@@ -65,7 +65,7 @@ class OutboxRelayService(
 
     private fun markPublished(run: Run, outbox: ReadyOutbox) {
         val recorded = run.store.outbox.markPublished(outbox)
-        count(run.store.name, run.type, if (recorded) "published" else "lost_lease")
+        count(run.store.name, run.type, if (recorded) DeliveryResult.PUBLISHED else DeliveryResult.LOST_LEASE)
     }
 
     private fun recordFailure(run: Run, outbox: ReadyOutbox, error: Throwable) {
@@ -77,7 +77,7 @@ class OutboxRelayService(
             store.name, message.id, message.transactionId, message.destination, attempts, error,
         )
         val gaveUp = store.outbox.recordFailure(outbox, run.maxRetryCnt, clock.now().plus(run.retryDelay))
-        count(store.name, run.type, if (gaveUp) "failed" else "retry")
+        count(store.name, run.type, if (gaveUp) DeliveryResult.FAILED else DeliveryResult.RETRY)
         if (gaveUp) {
             log.error(
                 "[outbox] publish gave up. store={}, topic={}, key={}, id={}, attempts={}",
@@ -119,8 +119,15 @@ class OutboxRelayService(
         }
     }
 
-    private fun count(store: String, type: OutboxDispatchType, outcome: String) {
-        metrics.counter("outbox.relay.delivery", "store", store, "dispatch", type.name, "result", outcome).increment()
+    private fun count(store: String, type: OutboxDispatchType, outcome: DeliveryResult) {
+        metrics.counter("outbox.relay.delivery", "store", store, "dispatch", type.name, "result", outcome.tag).increment()
+    }
+
+    private enum class DeliveryResult(val tag: String) {
+        PUBLISHED("published"),
+        LOST_LEASE("lost_lease"),
+        FAILED("failed"),
+        RETRY("retry"),
     }
 
     private class Run(
