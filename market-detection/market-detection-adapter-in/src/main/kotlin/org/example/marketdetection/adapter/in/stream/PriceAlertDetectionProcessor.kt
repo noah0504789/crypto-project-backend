@@ -106,7 +106,7 @@ class PriceAlertDetectionProcessor(
     }
 
     private fun fetchRecentPoints(code: String, timestamp: Long): List<PricePoint> {
-        val from = timestamp - properties.windowDuration().toMillis()
+        val from = timestamp - properties.windowDuration.toMillis()
 
         return pricePointStore.fetch(code, from, timestamp).use { iterator ->
             iterator.asSequence().map { it.value }.toList()

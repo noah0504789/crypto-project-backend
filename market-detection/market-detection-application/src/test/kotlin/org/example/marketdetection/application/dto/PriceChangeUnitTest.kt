@@ -55,7 +55,7 @@ class PriceChangeUnitTest {
         val priceChange = PriceChange.of(106.0, points)
 
         // then
-        assertThat(priceChange.matchedThresholds())
+        assertThat(priceChange.matchedThresholds)
             .contains(PriceAlertChangeRateThreshold.PERCENT_3, PriceAlertChangeRateThreshold.PERCENT_5)
             .doesNotContain(PriceAlertChangeRateThreshold.PERCENT_7)
     }

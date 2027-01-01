@@ -16,7 +16,7 @@ data class PriceAlertDetectionProperties(
     @field:Valid val store: Store,
 ) {
 
-    fun windowDuration(): Duration = Duration.ofMinutes(windowMinutes.toLong())
+    val windowDuration: Duration get() = Duration.ofMinutes(windowMinutes.toLong())
 
     @AssertTrue(message = "max-event-age must be positive")
     fun isMaxEventAgePositive(): Boolean = isPositive(maxEventAge)
@@ -26,7 +26,7 @@ data class PriceAlertDetectionProperties(
         isPositive(store.retention) &&
             isPositive(store.windowSize) &&
             store.retention >= store.windowSize &&
-            store.retention >= windowDuration() + RETENTION_MIN_MARGIN
+            store.retention >= windowDuration + RETENTION_MIN_MARGIN
 
     private fun isPositive(duration: Duration): Boolean = !duration.isZero && !duration.isNegative
 

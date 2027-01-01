@@ -7,7 +7,8 @@ import org.example.common.enums.PriceAlertChangeRateThreshold
  */
 data class PriceChange(val currentPrice: Double, val averagePrice: Double, val changeRate: Double) {
 
-    fun matchedThresholds(): List<PriceAlertChangeRateThreshold> = PriceAlertChangeRateThreshold.matchedBy(changeRate)
+    val matchedThresholds: List<PriceAlertChangeRateThreshold>
+        get() = PriceAlertChangeRateThreshold.matchedBy(changeRate)
 
     companion object {
 
