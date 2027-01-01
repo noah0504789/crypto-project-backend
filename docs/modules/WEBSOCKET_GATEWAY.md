@@ -28,7 +28,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·실행 | `:websocket-gateway:*` 헥사고날 멀티모듈, `websocket-gateway-bootstrap`(`crypto-websocket-gateway`) |
+| Gradle·실행 | `:websocket-gateway:*` 헥사고날 멀티모듈, `websocket-gateway-bootstrap`(`crypto-websocket-gateway`). `Main`만 Java, 나머지 본 코드는 코틀린 |
 | 진입점·네트워크 | `org.example.websocket.gateway.Main`, 포트 `8100`, gRPC 서버 비활성 |
 | 저장소·로컬 상태 | Redis Cluster(세션 위치, `{session}`), DB 없음, Caffeine 로컬 세션 |
 | gRPC 클라이언트 | `chat-client`(plaintext, max inbound 16MB, `uri.discovery.chat-service`) |
@@ -366,7 +366,7 @@ ACK와 뱃지는 `brokerChannel`을 거치지 않는다. `DirectStompChatMessage
 
 ## 11. 컴파일 · 테스트 · CI 명령
 
-- 컴파일: `./gradlew :websocket-gateway:websocket-gateway-application:compileJava` 등 서브모듈 단위.
+- 컴파일: `./gradlew :websocket-gateway:websocket-gateway-application:compileKotlin` 등 서브모듈 단위.
 - 서브모듈 테스트: `./gradlew :websocket-gateway:websocket-gateway-application:test`, `:websocket-gateway:websocket-gateway-adapter-out:test`.
 - 서비스 CI: `./gradlew websocketGatewayCi`(빌드+테스트+ArchUnit 포함).
 - 전체 build/test, `bootRun`, 실행, 배포는 명시적 요청 없이 수행하지 않는다.

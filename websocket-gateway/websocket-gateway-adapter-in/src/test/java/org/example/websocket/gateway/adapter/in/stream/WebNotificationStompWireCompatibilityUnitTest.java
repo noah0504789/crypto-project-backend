@@ -1,6 +1,7 @@
 package org.example.websocket.gateway.adapter.in.stream;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.example.common.properties.ApiPathProperties;
 import org.example.notification.contract.event.WebNotificationBroadcastEvent;
 import org.example.websocket.gateway.adapter.in.websocket.config.StompConfig;
 import org.example.websocket.gateway.notification.adapter.out.stomp.payload.StompWebNotificationPayload;
@@ -14,6 +15,7 @@ import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.converter.MessageConverter;
 import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -33,7 +35,13 @@ class WebNotificationStompWireCompatibilityUnitTest {
     @BeforeEach
     void setUp() {
         ObjectMapper bootObjectMapper = Jackson2ObjectMapperBuilder.json().build();
-        StompConfig stompConfig = new StompConfig(null, null, null, bootObjectMapper, null);
+        StompConfig stompConfig = new StompConfig(
+                new ThreadPoolTaskExecutor(),
+                new ThreadPoolTaskExecutor(),
+                new ThreadPoolTaskExecutor(),
+                bootObjectMapper,
+                new ApiPathProperties(null, null, null, null, null, null, null, null, null, null, null)
+        );
         List<MessageConverter> converters = new ArrayList<>();
         stompConfig.configureMessageConverters(converters);
         stompMessageConverter = converters.get(0);
