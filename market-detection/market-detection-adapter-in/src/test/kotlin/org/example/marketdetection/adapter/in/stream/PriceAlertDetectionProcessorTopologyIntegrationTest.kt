@@ -298,12 +298,9 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
         )
     }
 
-    private fun streamsConfig(): Properties {
-        val config = Properties()
-        config.put(StreamsConfig.APPLICATION_ID_CONFIG, "price-alert-detection-test")
-        config.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "dummy:1234")
-
-        return config
+    private fun streamsConfig(): Properties = Properties().apply {
+        put(StreamsConfig.APPLICATION_ID_CONFIG, "price-alert-detection-test")
+        put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "dummy:1234")
     }
 
     private fun tickerEvent(tradePrice: Double?, tradeTimestamp: Long?): UpbitTickerEvent {

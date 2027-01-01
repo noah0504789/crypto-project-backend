@@ -123,8 +123,9 @@ class PriceAlertDetectionProcessor(
         pricePoint: PricePoint,
         event: PriceAlertDetectedEvent,
     ) {
-        val headers = RecordHeaders(record.headers())
-        headers.add(KafkaHeaderKey.EVENT_ID.value(), eventIdGenerator().toByteArray())
+        val headers = RecordHeaders(record.headers()).apply {
+            add(KafkaHeaderKey.EVENT_ID.value(), eventIdGenerator().toByteArray())
+        }
 
         context.forward(Record(code, event, pricePoint.timestamp, headers))
     }
