@@ -8,4 +8,6 @@ dependencies {
     implementation project(':spring-cloud-config:spring-cloud-config-application')
 
     implementation(libs.spring.vault.core)
+
+    testImplementation(libs.mockito.kotlin)
 }
