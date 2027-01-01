@@ -30,7 +30,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·실행 | `:notification:*` 헥사고날 멀티모듈, `:notification:notification-bootstrap`(`crypto-notification-service`) |
+| Gradle·실행 | `:notification:*` 헥사고날 멀티모듈, `:notification:notification-bootstrap`(`crypto-notification-service`). `Main`과 `notification-contract`만 Java, 나머지 본 코드는 코틀린 |
 | 진입점·네트워크 | `org.example.notification.Main`, REST `8300`, gRPC 서버 없음, 컨텍스트 `/api/v1` |
 | 저장소 | MongoDB(`notification` DB, `notification`·`notification_recipient`·`inbox`·`outbox`) |
 | 메시징 | Kafka 직접 발행 없음; MongoDB Outbox 저장 후 `outbox-poller`가 발행, binder 트랜잭션 비활성 |
@@ -174,7 +174,7 @@ graph TB
 
 - **`Notification`**(`notification-domain`): `id`(ObjectId hex), `type`, `title`, `message`, `messageParts:List<NotificationMessagePart>`, `link`, `payload:Map`, `deleted`/`deletedAt`, `createdAt`. 팩토리 `createPriceAlert(...)`는 `PriceAlertMessage`에서 제목과 본문을 받아 알림을 조립한다. `PriceAlertMessage`는 변화율·가격을 포맷해 리치 텍스트 조각을 만들고, 조각의 텍스트를 연결해 본문을 만든다. `rehydrate(...)`로 복원.
 - **`NotificationRecipient`**: `id`, `notificationId`, `receiverId`(UUID), `read`/`readAt`, `deliveredAt`. 알림 1건이 수신자 수만큼 fan-out된다.
-- **`NotificationMessagePart`**(record): `{ text, bold, lineBreakAfter }`. 정적 `plain`/`bold`. 프론트가 볼드 등 서식을 렌더링하도록 본문을 조각으로 표현.
+- **`NotificationMessagePart`**(data class): `{ text, bold, lineBreakAfter }`. 정적 `plain`/`bold`. 프론트가 볼드 등 서식을 렌더링하도록 본문을 조각으로 표현.
 - **`NotificationType`**: `PRICE_ALERT`, `SYSTEM`(현재 생성 경로는 PRICE_ALERT만).
 - 도메인 모델은 `create*`/`rehydrate` 정적 팩토리 + `@Getter`, private builder(상태 변경 메서드는 최소).
 
@@ -233,7 +233,7 @@ market-detection은 탐지 이벤트를 발행할 때 무작위 UUID를 발급�
 
 ## 13. 컴파일 · 테스트 · CI 명령
 
-- 컴파일: `./gradlew :notification:notification-application:compileJava` 등 서브모듈 단위.
+- 컴파일: `./gradlew :notification:notification-application:compileKotlin` 등 서브모듈 단위.
 - 서브모듈 테스트: `./gradlew :notification:notification-application:test`, `:notification:notification-adapter-in:test`, `:notification:notification-adapter-out:test`, `:notification:notification-domain:test`.
 - 서비스 CI: `./gradlew notificationCi`(빌드+테스트+ArchUnit 포함).
 - 전체 build/test, `bootRun`, 실행, 배포는 명시적 요청 없이 수행하지 않는다.
