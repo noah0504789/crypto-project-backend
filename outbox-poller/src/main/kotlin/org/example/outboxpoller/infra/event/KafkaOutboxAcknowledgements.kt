@@ -26,7 +26,10 @@ class KafkaOutboxAcknowledgements : ProducerMessageHandlerCustomizer<KafkaProduc
         futures.subscribe { message ->
             val token = message.headers.get(KafkaIntegrationHeaders.FUTURE_TOKEN, ByteArray::class.java)
                 ?: error("Kafka ACK missing ${KafkaIntegrationHeaders.FUTURE_TOKEN} header")
-            handoffs[String(token)]?.set(message.payload as CompletableFuture<*>)
+            handoffs[String(token)]?.set(
+                message.payload as? CompletableFuture<*>
+                    ?: error("Kafka ACK payload must be a CompletableFuture"),
+            )
         }
     }
 
