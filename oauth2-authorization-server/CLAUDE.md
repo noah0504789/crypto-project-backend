@@ -6,7 +6,7 @@
 
 ## 모듈 역할과 적용 범위
 
-내부 OAuth2 Authorization Server(Spring Authorization Server 기반). 담당:
+내부 OAuth2 Authorization Server(Spring Authorization Server 기반, `Main`만 Java이고 나머지 본 코드는 코틀린). 담당:
 
 1. 내부 JWT access/refresh 토큰 **발급**(Grant: `TOKEN_EXCHANGE` + `REFRESH_TOKEN`, 단일 InMemory client)
 2. RS256 **서명**(개인키는 Vault, Config Server `/sign` 위임 — `Rs256JwtEncoder`)
@@ -31,24 +31,24 @@
 
 | 파일 | 역할 |
 |---|---|
-| [`...adapter-in/.../config/AuthorizationServerConfig.java`](oauth2-authorization-server-adapter-in/src/main/java/org/example/oauth2/authorizationserver/adapter/in/config/AuthorizationServerConfig.java) | issuer, RegisteredClient(grant/TTL/refresh 정책, secret 해시) |
-| [`...adapter-in/.../config/PasswordEncoderConfig.java`](oauth2-authorization-server-adapter-in/src/main/java/org/example/oauth2/authorizationserver/adapter/in/config/PasswordEncoderConfig.java) | client secret 해시용 `PasswordEncoder` bean |
-| [`...adapter-in/.../config/TokenConfig.java`](oauth2-authorization-server-adapter-in/src/main/java/org/example/oauth2/authorizationserver/adapter/in/config/TokenConfig.java) | TokenGenerator + access claim(`roles`,`id`) 커스터마이저 |
-| [`...adapter-in/.../config/SecurityFilterChainConfig.java`](oauth2-authorization-server-adapter-in/src/main/java/org/example/oauth2/authorizationserver/adapter/in/config/SecurityFilterChainConfig.java) | 인가 서버 필터체인, 성공 핸들러 연결 |
-| [`...application/.../authorization/application/CustomOAuth2AuthorizationService.java`](oauth2-authorization-server-application/src/main/java/org/example/oauth2/authorizationserver/authorization/application/CustomOAuth2AuthorizationService.java) | Redis 기반 Authorization 저장/복원 |
-| [`...application/.../authorization/application/CustomAuthenticationSuccessHandler.java`](oauth2-authorization-server-application/src/main/java/org/example/oauth2/authorizationserver/authorization/application/CustomAuthenticationSuccessHandler.java) | 발급 성공 시 refresh 회전·저장·응답 |
-| [`...application/.../token/application/policy/RotatingRefreshTokenPolicy.java`](oauth2-authorization-server-application/src/main/java/org/example/oauth2/authorizationserver/token/application/policy/RotatingRefreshTokenPolicy.java) | refresh 회전 정책 |
-| [`...adapter-out/.../token/adapter/out/vault/Rs256JwtEncoder.java`](oauth2-authorization-server-adapter-out/src/main/java/org/example/oauth2/authorizationserver/token/adapter/out/vault/Rs256JwtEncoder.java) | Vault Transit 위임 RS256 서명 |
-| [`...adapter-out/.../token/adapter/out/redis/`](oauth2-authorization-server-adapter-out/src/main/java/org/example/oauth2/authorizationserver/token/adapter/out/redis/) | access/refresh/blacklist/authorizedClient Redis 어댑터 |
+| [`...adapter-in/.../config/AuthorizationServerConfig.kt`](oauth2-authorization-server-adapter-in/src/main/kotlin/org/example/oauth2/authorizationserver/adapter/in/config/AuthorizationServerConfig.kt) | issuer, RegisteredClient(grant/TTL/refresh 정책, secret 해시) |
+| [`...adapter-in/.../config/PasswordEncoderConfig.kt`](oauth2-authorization-server-adapter-in/src/main/kotlin/org/example/oauth2/authorizationserver/adapter/in/config/PasswordEncoderConfig.kt) | client secret 해시용 `PasswordEncoder` bean |
+| [`...adapter-in/.../config/TokenConfig.kt`](oauth2-authorization-server-adapter-in/src/main/kotlin/org/example/oauth2/authorizationserver/adapter/in/config/TokenConfig.kt) | TokenGenerator + access claim(`roles`,`id`) 커스터마이저 |
+| [`...adapter-in/.../config/SecurityFilterChainConfig.kt`](oauth2-authorization-server-adapter-in/src/main/kotlin/org/example/oauth2/authorizationserver/adapter/in/config/SecurityFilterChainConfig.kt) | 인가 서버 필터체인, 성공 핸들러 연결 |
+| [`...application/.../authorization/application/CustomOAuth2AuthorizationService.kt`](oauth2-authorization-server-application/src/main/kotlin/org/example/oauth2/authorizationserver/authorization/application/CustomOAuth2AuthorizationService.kt) | Redis 기반 Authorization 저장/복원 |
+| [`...adapter-in/.../web/CustomAuthenticationSuccessHandler.kt`](oauth2-authorization-server-adapter-in/src/main/kotlin/org/example/oauth2/authorizationserver/adapter/in/web/CustomAuthenticationSuccessHandler.kt) | 발급 성공 시 refresh 회전·저장·응답 |
+| [`...application/.../token/application/policy/RotatingRefreshTokenPolicy.kt`](oauth2-authorization-server-application/src/main/kotlin/org/example/oauth2/authorizationserver/token/application/policy/RotatingRefreshTokenPolicy.kt) | refresh 회전 정책 |
+| [`...adapter-out/.../token/adapter/out/vault/Rs256JwtEncoder.kt`](oauth2-authorization-server-adapter-out/src/main/kotlin/org/example/oauth2/authorizationserver/token/adapter/out/vault/Rs256JwtEncoder.kt) | Vault Transit 위임 RS256 서명 |
+| [`...adapter-out/.../token/adapter/out/redis/`](oauth2-authorization-server-adapter-out/src/main/kotlin/org/example/oauth2/authorizationserver/token/adapter/out/redis/) | access/refresh/blacklist/authorizedClient Redis 어댑터 |
 | [`...adapter-out/.../resources/META-INF/scripts/`](oauth2-authorization-server-adapter-out/src/main/resources/META-INF/scripts/) | `storeTokens`/`storeRefreshToken`/`deleteTokens` Lua |
-| [`...client/.../GrpcOauth2AuthorizationServerClient.java`](oauth2-authorization-server-client/src/main/java/org/example/oauth2/authorizationserver/client/GrpcOauth2AuthorizationServerClient.java) | 소비자용 gRPC 클라이언트 |
+| [`...client/.../GrpcOauth2AuthorizationServerClient.kt`](oauth2-authorization-server-client/src/main/kotlin/org/example/oauth2/authorizationserver/client/GrpcOauth2AuthorizationServerClient.kt) | 소비자용 gRPC 클라이언트 |
 | `../protobuf/src/main/proto/auth/v1/auth-service.proto` | gRPC `auth.v1` 계약 |
 | `../git-config-repo/dynamic/jwt.yml` | issuer/키/TTL/JWKS/sign URI |
 | `../git-config-repo/dynamic/oauth2-authorization-server.yml` | 포트·registered-client·gRPC 설정 |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :oauth2-authorization-server:oauth2-authorization-server-application:compileJava`(대상 서브모듈)
+- 컴파일: `./gradlew :oauth2-authorization-server:oauth2-authorization-server-application:compileKotlin`(대상 서브모듈)
 - 서브모듈 테스트: `./gradlew :oauth2-authorization-server:oauth2-authorization-server-adapter-out:test` 등
 - 서비스 CI: `./gradlew oauth2AuthorizationServerCi`
 

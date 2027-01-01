@@ -32,7 +32,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·실행 | `:oauth2-authorization-server:*` 헥사고날 멀티모듈, `oauth2-authorization-server-bootstrap` |
+| Gradle·실행 | `:oauth2-authorization-server:*` 헥사고날 멀티모듈, `oauth2-authorization-server-bootstrap`. `Main`만 Java, 나머지 본 코드는 코틀린 |
 | 진입점·네트워크 | `org.example.oauth2.authorizationserver.Main`, HTTP `9000`, gRPC `19000` |
 | 저장소·서명 | Redis Cluster; DB(JPA) 없음. 사용자 정보는 user-service gRPC, 서명은 Config Server의 Vault Transit |
 | 프레임워크 | `spring-security-oauth2-authorization-server`, `spring-boot-starter-web`, `caffeine` |
@@ -178,7 +178,7 @@ Redis 통합 테스트는 `common-test` Testcontainers 계열을 사용한다. �
 
 ## 12. 컴파일 · 테스트 · CI 명령
 
-- 컴파일: `./gradlew :oauth2-authorization-server:oauth2-authorization-server-application:compileJava`(대상 서브모듈)
+- 컴파일: `./gradlew :oauth2-authorization-server:oauth2-authorization-server-application:compileKotlin`(대상 서브모듈)
 - 서브모듈 테스트: `./gradlew :oauth2-authorization-server:oauth2-authorization-server-adapter-out:test` 등
 - 서비스 CI: `./gradlew oauth2AuthorizationServerCi`(루트 `build.gradle`).
 - 전체 build/test, `bootRun`, 배포는 명시적 요청 없이 수행하지 않는다.
@@ -188,10 +188,10 @@ Redis 통합 테스트는 `common-test` Testcontainers 계열을 사용한다. �
 | 파일 | 이유 |
 |---|---|
 | `protobuf/.../auth/v1/auth-service.proto` | gRPC 외부 계약. gateway·oauth2-client 재빌드 |
-| `AuthorizationServerConfig.java` | grant/TTL/refresh 재사용/토큰 포맷 — 인증 전반 |
-| `TokenConfig.java` | 토큰 생성·claim(`roles`,`id`) — 게이트웨이 인가와 연동 |
-| `Rs256JwtEncoder.java` | 서명 방식(Vault). 깨지면 전 서비스 토큰 검증 실패 |
-| `RotatingRefreshTokenPolicy.java` / `CustomOAuth2AuthorizationService.java` | refresh 회전·복원 로직 |
+| `AuthorizationServerConfig.kt` | grant/TTL/refresh 재사용/토큰 포맷 — 인증 전반 |
+| `TokenConfig.kt` | 토큰 생성·claim(`roles`,`id`) — 게이트웨이 인가와 연동 |
+| `Rs256JwtEncoder.kt` | 서명 방식(Vault). 깨지면 전 서비스 토큰 검증 실패 |
+| `RotatingRefreshTokenPolicy.kt` / `CustomOAuth2AuthorizationService.kt` | refresh 회전·복원 로직 |
 | Lua 스크립트 3종 / `RedisKey`(`{auth}:*`) | 토큰 저장 원자성·키 계약(hash tag) |
 | `git-config-repo/dynamic/jwt.yml` | issuer/키/TTL — 발급·검증 양쪽 |
 
