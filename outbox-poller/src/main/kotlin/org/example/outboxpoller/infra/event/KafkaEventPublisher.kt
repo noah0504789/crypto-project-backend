@@ -15,28 +15,15 @@ class KafkaEventPublisher(
     private val acknowledgements: KafkaOutboxAcknowledgements,
 ) : EventPublisherPort {
 
-    override fun publish(outbox: OutboxMessage): CompletionStage<Void> {
-        val message = KafkaEventFactory.createOutboxEventMessage(
-            outbox.payload,
-            outbox.partitionKey,
-            outbox.eventType,
-            outbox.id,
-            outbox.transactionId,
-        )
-
-        return acknowledgements.send(streamBridge, outbox.destination, message)
-    }
+    override fun publish(outbox: OutboxMessage): CompletionStage<Void> =
+        acknowledgements.send(streamBridge, outbox.destination, outbox.toKafkaMessage())
 
     override fun publish(dlq: DlqMessage): CompletionStage<Void> =
-        acknowledgements.send(streamBridge, dlq.destination, dlqMessage(dlq))
+        acknowledgements.send(streamBridge, dlq.destination, dlq.toKafkaMessage())
 
-    private fun dlqMessage(dlq: DlqMessage): Message<String> =
-        KafkaEventFactory.createDlqEventMessage(
-            dlq.payload,
-            dlq.partitionKey,
-            dlq.eventType,
-            dlq.id,
-            dlq.transactionId,
-            dlq.id,
-        )
+    private fun OutboxMessage.toKafkaMessage(): Message<String> =
+        KafkaEventFactory.createOutboxEventMessage(payload, partitionKey, eventType, id, transactionId)
+
+    private fun DlqMessage.toKafkaMessage(): Message<String> =
+        KafkaEventFactory.createDlqEventMessage(payload, partitionKey, eventType, id, transactionId, id)
 }

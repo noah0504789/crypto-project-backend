@@ -24,8 +24,12 @@ class KafkaOutboxAcknowledgements : ProducerMessageHandlerCustomizer<KafkaProduc
 
     init {
         futures.subscribe { message ->
-            val token = checkNotNull(message.headers.get(KafkaIntegrationHeaders.FUTURE_TOKEN, ByteArray::class.java))
-            handoffs[String(token)]?.set(message.payload as CompletableFuture<*>)
+            val token = message.headers.get(KafkaIntegrationHeaders.FUTURE_TOKEN, ByteArray::class.java)
+                ?: error("Kafka ACK missing ${KafkaIntegrationHeaders.FUTURE_TOKEN} header")
+            handoffs[String(token)]?.set(
+                message.payload as? CompletableFuture<*>
+                    ?: error("Kafka ACK payload must be a CompletableFuture"),
+            )
         }
     }
 
@@ -39,8 +43,7 @@ class KafkaOutboxAcknowledgements : ProducerMessageHandlerCustomizer<KafkaProduc
         val request = MessageBuilder.fromMessage(message)
             .setHeader(KafkaIntegrationHeaders.FUTURE_TOKEN, token.toByteArray())
             .build()
-        val handoff = AtomicReference<CompletableFuture<*>?>()
-        handoffs[token] = handoff
+        val handoff = AtomicReference<CompletableFuture<*>?>().also { handoffs[token] = it }
         try {
             if (!streamBridge.send(destination, request)) {
                 throw OutboxPollerInfrastructureException("outbox publish failed! destination=$destination")

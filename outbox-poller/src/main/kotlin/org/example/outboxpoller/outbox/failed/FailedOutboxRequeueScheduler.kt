@@ -12,15 +12,17 @@ class FailedOutboxRequeueScheduler(
     private val properties: FailedOutboxPollerProperties,
 ) {
 
-    private val log = LoggerFactory.getLogger(FailedOutboxRequeueScheduler::class.java)
-
     @Scheduled(fixedDelayString = "\${poller.outbox-failed.fixed-delay-ms}")
     fun poll() {
-        if (!state.isEnabled()) return
+        if (!state.isEnabled) return
 
         val count = outboxRelay.requeueFailed(properties.batchSize)
         if (count > 0) {
             log.info("[outbox-failed] requeued count={}", count)
         }
+    }
+
+    private companion object {
+        val log = LoggerFactory.getLogger(FailedOutboxRequeueScheduler::class.java)
     }
 }

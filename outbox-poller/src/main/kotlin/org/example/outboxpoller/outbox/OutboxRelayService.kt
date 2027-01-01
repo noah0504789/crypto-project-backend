@@ -24,7 +24,6 @@ class OutboxRelayService(
     private val clock: Clock,
 ) : OutboxRelayUseCase {
 
-    private val log = LoggerFactory.getLogger(OutboxRelayService::class.java)
     private val stores: List<OutboxRelayStore> = stores.all
 
     // 저장소는 타입마다 스레드 하나에서만 만지고, GENERAL 과 BROADCAST 는 서로 기다리지 않는다.
@@ -66,7 +65,7 @@ class OutboxRelayService(
 
     private fun markPublished(run: Run, outbox: ReadyOutbox) {
         val recorded = run.store.outbox.markPublished(outbox)
-        count(run.store.name, run.type, if (recorded) "published" else "lost_lease")
+        count(run.store.name, run.type, if (recorded) DeliveryResult.PUBLISHED else DeliveryResult.LOST_LEASE)
     }
 
     private fun recordFailure(run: Run, outbox: ReadyOutbox, error: Throwable) {
@@ -78,7 +77,7 @@ class OutboxRelayService(
             store.name, message.id, message.transactionId, message.destination, attempts, error,
         )
         val gaveUp = store.outbox.recordFailure(outbox, run.maxRetryCnt, clock.now().plus(run.retryDelay))
-        count(store.name, run.type, if (gaveUp) "failed" else "retry")
+        count(store.name, run.type, if (gaveUp) DeliveryResult.FAILED else DeliveryResult.RETRY)
         if (gaveUp) {
             log.error(
                 "[outbox] publish gave up. store={}, topic={}, key={}, id={}, attempts={}",
@@ -102,33 +101,42 @@ class OutboxRelayService(
         }
     }
 
-    override fun requeueFailed(batchSize: Int): Int {
-        var requeued = 0
-        forEachStore { store -> requeued += store.outbox.requeueFailed(batchSize) }
-        return requeued
-    }
+    override fun requeueFailed(batchSize: Int): Int =
+        forEachStore { it.outbox.requeueFailed(batchSize) }
+            .sum()
 
     // 저장소마다 오류를 따로 잡아 한 저장소 장애가 다른 저장소 발행을 막지 않게 한다.
-    private fun forEachStore(work: (OutboxRelayStore) -> Unit) {
-        for (store in stores) {
+    private fun <T> forEachStore(work: (OutboxRelayStore) -> T): List<T> =
+        stores.mapNotNull { store ->
             try {
                 work(store)
             } catch (e: RuntimeException) {
                 metrics.counter("outbox.relay.poll.errors", "store", store.name).increment()
                 log.error("[outbox] relay poll failed. store={}", store.name, e)
+                null
             }
         }
+
+    private fun count(store: String, type: OutboxDispatchType, outcome: DeliveryResult) {
+        metrics.counter("outbox.relay.delivery", "store", store, "dispatch", type.name, "result", outcome.tag).increment()
     }
 
-    private fun count(store: String, type: OutboxDispatchType, outcome: String) {
-        metrics.counter("outbox.relay.delivery", "store", store, "dispatch", type.name, "result", outcome).increment()
+    private enum class DeliveryResult(val tag: String) {
+        PUBLISHED("published"),
+        LOST_LEASE("lost_lease"),
+        FAILED("failed"),
+        RETRY("retry"),
     }
 
-    private data class Run(
+    private class Run(
         val store: OutboxRelayStore,
         val type: OutboxDispatchType,
         val maxRetryCnt: Int,
         val retryDelay: Duration,
         val storage: Scheduler,
     )
+
+    private companion object {
+        val log = LoggerFactory.getLogger(OutboxRelayService::class.java)
+    }
 }
