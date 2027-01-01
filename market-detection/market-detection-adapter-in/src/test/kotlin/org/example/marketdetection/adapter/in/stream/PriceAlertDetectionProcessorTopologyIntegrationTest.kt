@@ -1,7 +1,6 @@
 package org.example.marketdetection.adapter.`in`.stream
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import io.micrometer.core.instrument.MeterRegistry
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import java.nio.charset.StandardCharsets
 import java.time.Duration
@@ -56,7 +55,8 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @Mock
     private lateinit var clock: Clock
 
-    private lateinit var meterRegistry: MeterRegistry
+    private val meterRegistry = SimpleMeterRegistry()
+
     private lateinit var testDriver: TopologyTestDriver
     private lateinit var inputTopic: TestInputTopic<String, UpbitTickerEvent>
     private lateinit var outputTopic: TestOutputTopic<String, PriceAlertDetectedEvent>
@@ -64,8 +64,6 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @BeforeEach
     fun setUp() {
         lenient().`when`(clock.nowMs()).thenReturn(0L)
-
-        meterRegistry = SimpleMeterRegistry()
 
         val eventIds = AtomicInteger()
         val builder = StreamsBuilder()
