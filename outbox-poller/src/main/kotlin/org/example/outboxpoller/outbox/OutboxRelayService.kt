@@ -24,7 +24,6 @@ class OutboxRelayService(
     private val clock: Clock,
 ) : OutboxRelayUseCase {
 
-    private val log = LoggerFactory.getLogger(OutboxRelayService::class.java)
     private val stores: List<OutboxRelayStore> = stores.all
 
     // 저장소는 타입마다 스레드 하나에서만 만지고, GENERAL 과 BROADCAST 는 서로 기다리지 않는다.
@@ -131,4 +130,8 @@ class OutboxRelayService(
         val retryDelay: Duration,
         val storage: Scheduler,
     )
+
+    private companion object {
+        val log = LoggerFactory.getLogger(OutboxRelayService::class.java)
+    }
 }
