@@ -1,5 +1,6 @@
 plugins {
     id 'crypto-adapter'
+    id 'crypto-kotlin'
 }
 
 dependencies {
@@ -12,4 +13,5 @@ dependencies {
     implementation(libs.spring.cloud.starter.stream.kafka)
 
     testImplementation project(':common:common-test')
+    testImplementation project(':common:common-outbox-core')
 }
