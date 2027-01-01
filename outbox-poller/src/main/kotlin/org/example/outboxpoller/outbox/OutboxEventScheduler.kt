@@ -13,18 +13,15 @@ class OutboxEventScheduler(
 ) {
 
     @Scheduled(fixedDelayString = "\${poller.outbox.general.fixed-delay-ms}")
-    fun pollGeneral() {
-        val item = outboxPollerProperties.general
-        if (!item.enabled) return
-
-        outboxRelay.publishPending(OutboxDispatchType.GENERAL, item.batchSize, item.maxRetryCnt, Duration.ofMillis(item.retryDelayMs))
-    }
+    fun pollGeneral() = poll(OutboxDispatchType.GENERAL)
 
     @Scheduled(fixedDelayString = "\${poller.outbox.broadcast.fixed-delay-ms}")
-    fun pollBroadcast() {
-        val item = outboxPollerProperties.broadcast
+    fun pollBroadcast() = poll(OutboxDispatchType.BROADCAST)
+
+    private fun poll(type: OutboxDispatchType) {
+        val item = outboxPollerProperties.get(type)
         if (!item.enabled) return
 
-        outboxRelay.publishPending(OutboxDispatchType.BROADCAST, item.batchSize, item.maxRetryCnt, Duration.ofMillis(item.retryDelayMs))
+        outboxRelay.publishPending(type, item.batchSize, item.maxRetryCnt, Duration.ofMillis(item.retryDelayMs))
     }
 }
