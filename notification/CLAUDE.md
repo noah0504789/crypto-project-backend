@@ -6,7 +6,7 @@
 
 ## 모듈 역할과 적용 범위
 
-알림 생성·저장·조회의 소유 서비스(헥사고날 멀티모듈, 실행 모듈 `notification-bootstrap`). 담당:
+알림 생성·저장·조회의 소유 서비스(헥사고날 멀티모듈, 실행 모듈 `notification-bootstrap`, `Main`과 `notification-contract`만 Java이고 나머지 본 코드는 코틀린). 담당:
 
 1. `price-alert-detected-event`(market-detection) 소비 → 가격 알림 생성
 2. market gRPC로 수신자 조회 → 사용자별 알림 fan-out 저장(MongoDB)
@@ -34,19 +34,19 @@
 
 | 파일 | 역할 |
 |---|---|
-| [`notification-adapter-in/.../stream/KafkaNotificationBinder.java`](notification-adapter-in/src/main/java/org/example/notification/adapter/in/stream/KafkaNotificationBinder.java) | `priceAlertDetectedEventConsumer`, `notificationEventConsumer` |
-| [`notification-adapter-in/.../web/NotificationController.java`](notification-adapter-in/src/main/java/org/example/notification/adapter/in/web/NotificationController.java) | 인박스 조회·읽음 |
-| [`notification-application/.../service/PriceAlertNotificationCommandService.java`](notification-application/src/main/java/org/example/notification/application/service/PriceAlertNotificationCommandService.java) | 탐지→알림 생성·수신자 fan-out·Outbox 발행 |
-| [`notification-application/.../service/NotificationEventService.java`](notification-application/src/main/java/org/example/notification/application/service/NotificationEventService.java) | `NotificationSaveEvent`→Mongo 영속 |
-| [`notification-application/.../service/NotificationQueryService.java`](notification-application/src/main/java/org/example/notification/application/service/NotificationQueryService.java) | 인박스 커서 조회 |
-| [`notification-adapter-out/.../grpc/PriceAlertRecipientQueryAdapter.java`](notification-adapter-out/src/main/java/org/example/notification/adapter/out/grpc/PriceAlertRecipientQueryAdapter.java) | market gRPC 수신자 조회 |
-| [`notification-adapter-out/.../persistence/MongoNotificationRecipientRepositoryImpl.java`](notification-adapter-out/src/main/java/org/example/notification/adapter/out/persistence/MongoNotificationRecipientRepositoryImpl.java) | 인박스 커서·bulk 저장·읽음(primary/secondary 분리) |
+| [`notification-adapter-in/.../stream/KafkaNotificationBinder.kt`](notification-adapter-in/src/main/kotlin/org/example/notification/adapter/in/stream/KafkaNotificationBinder.kt) | `priceAlertDetectedEventConsumer`, `notificationEventConsumer` |
+| [`notification-adapter-in/.../web/NotificationController.kt`](notification-adapter-in/src/main/kotlin/org/example/notification/adapter/in/web/NotificationController.kt) | 인박스 조회·읽음 |
+| [`notification-application/.../service/PriceAlertNotificationCommandService.kt`](notification-application/src/main/kotlin/org/example/notification/application/service/PriceAlertNotificationCommandService.kt) | 탐지→알림 생성·수신자 fan-out·Outbox 발행 |
+| [`notification-application/.../service/NotificationEventService.kt`](notification-application/src/main/kotlin/org/example/notification/application/service/NotificationEventService.kt) | `NotificationSaveEvent`→Mongo 영속 |
+| [`notification-application/.../service/NotificationQueryService.kt`](notification-application/src/main/kotlin/org/example/notification/application/service/NotificationQueryService.kt) | 인박스 커서 조회 |
+| [`notification-adapter-out/.../grpc/PriceAlertRecipientQueryAdapter.kt`](notification-adapter-out/src/main/kotlin/org/example/notification/adapter/out/grpc/PriceAlertRecipientQueryAdapter.kt) | market gRPC 수신자 조회 |
+| [`notification-adapter-out/.../persistence/MongoNotificationRecipientRepositoryImpl.kt`](notification-adapter-out/src/main/kotlin/org/example/notification/adapter/out/persistence/MongoNotificationRecipientRepositoryImpl.kt) | 인박스 커서·bulk 저장·읽음(primary/secondary 분리) |
 | [`notification-contract/.../event/WebNotificationBroadcastEvent.java`](notification-contract/src/main/java/org/example/notification/contract/event/WebNotificationBroadcastEvent.java) | push 브로드캐스트 계약(→ websocket-gateway) |
 | `../git-config-repo/dynamic/notification-service.yml` | 포트·Kafka·Mongo 설정(Config Server 원격) |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :notification:notification-application:compileJava`(대상 서브모듈)
+- 컴파일: `./gradlew :notification:notification-application:compileKotlin`(대상 서브모듈)
 - 서브모듈 테스트: `./gradlew :notification:notification-adapter-in:test`, `:notification:notification-application:test`, `:notification:notification-adapter-out:test`
 - 서비스 CI: `./gradlew notificationCi`(빌드+테스트+ArchUnit 포함)
 
