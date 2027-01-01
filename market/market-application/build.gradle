@@ -1,5 +1,6 @@
 plugins {
     id 'crypto-application'
+    id 'crypto-kotlin'
 }
 
 dependencies {

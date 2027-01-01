@@ -4,7 +4,7 @@
 
 ## 모듈 역할과 적용 범위
 
-마켓 카탈로그·가격알림 설정의 소유 서비스(헥사고날 멀티모듈, 실행 모듈 `market-bootstrap`). 두 서브도메인 `market`(카탈로그)·`price-alert-setting`을 담당한다:
+마켓 카탈로그·가격알림 설정의 소유 서비스(헥사고날 멀티모듈, 실행 모듈 `market-bootstrap`, `Main`과 `market-contract`만 Java이고 나머지 본 코드는 코틀린). 두 서브도메인 `market`(카탈로그)·`price-alert-setting`을 담당한다:
 
 1. 활성 마켓 목록 조회(REST `GET /markets`, gRPC `GetEnabledMarkets`)
 2. 내 가격알림 설정 조회/변경(REST `GET`·`PUT /price-alerts/me`)
@@ -32,23 +32,23 @@
 
 | 파일 | 역할 |
 |---|---|
-| [`market-adapter-in/.../web/MarketController.java`](market-adapter-in/src/main/java/org/example/market/catalog/adapter/in/web/MarketController.java) | `GET /markets` |
-| [`market-adapter-in/.../web/PriceAlertSettingController.java`](market-adapter-in/src/main/java/org/example/market/alert/adapter/in/web/PriceAlertSettingController.java) | 내 설정 조회/변경 |
-| [`market-adapter-in/.../grpc/GrpcMarketService.java`](market-adapter-in/src/main/java/org/example/market/catalog/adapter/in/grpc/GrpcMarketService.java) | gRPC `GetEnabledMarkets` |
-| [`market-adapter-in/.../grpc/GrpcPriceAlertSettingService.java`](market-adapter-in/src/main/java/org/example/market/alert/adapter/in/grpc/GrpcPriceAlertSettingService.java) | gRPC `FindReceiverIds` |
-| [`market-application/.../service/MarketQueryService.java`](market-application/src/main/java/org/example/market/catalog/application/service/MarketQueryService.java) | 활성 마켓 조회(`@ReadReplica`+`@Cacheable`) |
-| [`market-application/.../service/MarketCommandService.java`](market-application/src/main/java/org/example/market/catalog/application/service/MarketCommandService.java) | 카탈로그 변경 + Outbox 발행 |
-| [`market-application/.../service/MarketEventService.java`](market-application/src/main/java/org/example/market/catalog/application/service/MarketEventService.java) | 카탈로그 변경 이벤트 → `@CacheEvict` |
-| [`market-application/.../service/PriceAlertSettingQueryService.java`](market-application/src/main/java/org/example/market/alert/application/service/PriceAlertSettingQueryService.java) | 내 설정·수신자 조회 |
-| [`market-adapter-out/.../persistence/JpaPriceAlertSettingAdapter.java`](market-adapter-out/src/main/java/org/example/market/alert/adapter/out/persistence/JpaPriceAlertSettingAdapter.java) | 설정 영속(코드 묶음 조회, 일괄 저장·삭제) |
-| [`market-adapter-out/.../infra/config/DatasourceConfig.java`](market-adapter-out/src/main/java/org/example/market/infra/config/DatasourceConfig.java) | write 데이터소스 + `transactionManager` |
+| [`market-adapter-in/.../web/MarketController.kt`](market-adapter-in/src/main/kotlin/org/example/market/catalog/adapter/in/web/MarketController.kt) | `GET /markets` |
+| [`market-adapter-in/.../web/PriceAlertSettingController.kt`](market-adapter-in/src/main/kotlin/org/example/market/alert/adapter/in/web/PriceAlertSettingController.kt) | 내 설정 조회/변경 |
+| [`market-adapter-in/.../grpc/GrpcMarketService.kt`](market-adapter-in/src/main/kotlin/org/example/market/catalog/adapter/in/grpc/GrpcMarketService.kt) | gRPC `GetEnabledMarkets` |
+| [`market-adapter-in/.../grpc/GrpcPriceAlertSettingService.kt`](market-adapter-in/src/main/kotlin/org/example/market/alert/adapter/in/grpc/GrpcPriceAlertSettingService.kt) | gRPC `FindReceiverIds` |
+| [`market-application/.../service/MarketQueryService.kt`](market-application/src/main/kotlin/org/example/market/catalog/application/service/MarketQueryService.kt) | 활성 마켓 조회(`@ReadReplica`+`@Cacheable`) |
+| [`market-application/.../service/MarketCommandService.kt`](market-application/src/main/kotlin/org/example/market/catalog/application/service/MarketCommandService.kt) | 카탈로그 변경 + Outbox 발행 |
+| [`market-application/.../service/MarketEventService.kt`](market-application/src/main/kotlin/org/example/market/catalog/application/service/MarketEventService.kt) | 카탈로그 변경 이벤트 → `@CacheEvict` |
+| [`market-application/.../service/PriceAlertSettingQueryService.kt`](market-application/src/main/kotlin/org/example/market/alert/application/service/PriceAlertSettingQueryService.kt) | 내 설정·수신자 조회 |
+| [`market-adapter-out/.../persistence/JpaPriceAlertSettingAdapter.kt`](market-adapter-out/src/main/kotlin/org/example/market/alert/adapter/out/persistence/JpaPriceAlertSettingAdapter.kt) | 설정 영속(코드 묶음 조회, 일괄 저장·삭제) |
+| [`market-adapter-out/.../infra/config/DatasourceConfig.kt`](market-adapter-out/src/main/kotlin/org/example/market/infra/config/DatasourceConfig.kt) | write 데이터소스 + `transactionManager` |
 | `../git-config-repo/dynamic/market-service.yml` | REST 경로·포트·DB·Kafka 설정(Config Server 원격) |
 | `../protobuf/src/main/proto/market/v1/market-service.proto` | gRPC `market.v1` 계약 |
 | `market-bootstrap/src/main/resources/sql/schema.sql` | 스키마·unique·FK·시드 |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :market:market-application:compileJava`(대상 서브모듈)
+- 컴파일: `./gradlew :market:market-application:compileKotlin`(대상 서브모듈)
 - 서브모듈 테스트: `./gradlew :market:market-adapter-in:test`, `:market:market-application:test`, `:market:market-adapter-out:test`
 - 서비스 CI: `./gradlew marketCi`(빌드+테스트+ArchUnit 포함)
 

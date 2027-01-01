@@ -28,7 +28,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·실행 | `:market:*` 헥사고날 멀티모듈, `:market:market-bootstrap`(`crypto-market-service`) |
+| Gradle·실행 | `:market:*` 헥사고날 멀티모듈, `:market:market-bootstrap`(`crypto-market-service`). `Main`과 `market-contract`만 Java, 나머지 본 코드는 코틀린 |
 | 진입점·네트워크 | `org.example.market.Main`, REST `8200`, gRPC `18200`, 컨텍스트 `/api/v1` |
 | 저장소·캐시 | MySQL(`market` DB, `schema.sql` 시드), Caffeine 로컬 캐시; Redis/Mongo 미사용 |
 | 공통·플랫폼 | `common-actuator-webmvc`, Config Client, Eureka Client, `spring-cloud-starter-bus-kafka`, Micrometer/Prometheus |
@@ -171,7 +171,7 @@ proto: `protobuf/src/main/proto/market/v1/market-service.proto`. 서버 구현�
 
 ## 14. 컴파일 · 테스트 · CI 명령
 
-- 컴파일(가장 좁게): `./gradlew :market:market-application:compileJava` 등 서브모듈 단위.
+- 컴파일(가장 좁게): `./gradlew :market:market-application:compileKotlin` 등 서브모듈 단위.
 - 서브모듈 테스트: `./gradlew :market:market-application:test`, `:market:market-adapter-in:test`, `:market:market-adapter-out:test`.
 - 서비스 CI(빌드+테스트+ArchUnit): `./gradlew marketCi`.
 - 집계 `:market:test`는 대체로 빈 task다 — 서브모듈 또는 `marketCi`로 실행한다.
