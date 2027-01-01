@@ -2,6 +2,7 @@ package org.example.marketdetection.adapter.`in`.stream
 
 import io.micrometer.core.instrument.Counter
 import io.micrometer.core.instrument.MeterRegistry
+import io.micrometer.core.instrument.Tags
 import org.apache.kafka.common.header.internals.RecordHeaders
 import org.apache.kafka.streams.processor.api.Processor
 import org.apache.kafka.streams.processor.api.ProcessorContext
@@ -20,21 +21,24 @@ import java.util.concurrent.atomic.AtomicLong
 class PriceAlertDetectionProcessor(
     private val priceAlertDetectUseCase: PriceAlertDetectUseCase,
     private val properties: PriceAlertDetectionProperties,
-    meterRegistry: MeterRegistry,
+    private val meterRegistry: MeterRegistry,
     private val eventIdGenerator: () -> String,
 ) : Processor<String, UpbitTickerEvent, String, PriceAlertDetectedEvent> {
 
-    private val timestampFallbackCounter: Counter = Counter.builder(PriceAlertDetectionMetricNames.TIMESTAMP_FALLBACK)
-        .description("tradeTimestamp 가 없어 record timestamp 로 stale 판정을 대체한 ticker 수")
-        .register(meterRegistry)
-    private val staleDiscardedCounter: Counter = Counter.builder(PriceAlertDetectionMetricNames.TICKER_STALE)
-        .description("stale 판정으로 폐기한 ticker 수")
-        .register(meterRegistry)
-    private val rejectedCounters: Map<RejectReason, Counter> = RejectReason.entries.associateWith { reason ->
-        Counter.builder(PriceAlertDetectionMetricNames.TICKER_REJECTED)
-            .description("isProcessable 탈락으로 건너뛴 ticker 수")
-            .tag("reason", reason.tag)
-            .register(meterRegistry)
+    private val timestampFallbackCounter = counter(
+        name = PriceAlertDetectionMetricNames.TIMESTAMP_FALLBACK,
+        description = "tradeTimestamp 가 없어 record timestamp 로 stale 판정을 대체한 ticker 수",
+    )
+    private val staleDiscardedCounter = counter(
+        name = PriceAlertDetectionMetricNames.TICKER_STALE,
+        description = "stale 판정으로 폐기한 ticker 수",
+    )
+    private val rejectedCounters = RejectReason.entries.associateWith { reason ->
+        counter(
+            name = PriceAlertDetectionMetricNames.TICKER_REJECTED,
+            description = "isProcessable 탈락으로 건너뛴 ticker 수",
+            tags = Tags.of("reason", reason.tag),
+        )
     }
     private val fallbackOccurrences = AtomicLong()
 
@@ -124,6 +128,12 @@ class PriceAlertDetectionProcessor(
 
         context.forward(Record(code, event, pricePoint.timestamp, headers))
     }
+
+    private fun counter(name: String, description: String, tags: Tags = Tags.empty()): Counter =
+        Counter.builder(name)
+            .description(description)
+            .tags(tags)
+            .register(meterRegistry)
 
     private enum class RejectReason(val tag: String) {
         KEY("key"),

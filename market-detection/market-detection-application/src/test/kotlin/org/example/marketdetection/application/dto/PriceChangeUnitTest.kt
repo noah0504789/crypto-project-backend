@@ -22,7 +22,7 @@ class PriceChangeUnitTest {
     @DisplayName("표본 평균 대비 변동률을 계산한다")
     fun of_withSamples_calculatesChangeRate() {
         // given
-        val points = listOf(PricePoint(100.0, 1L), PricePoint(100.0, 2L))
+        val points = listOf(PricePoint(price = 100.0, timestamp = 1L), PricePoint(price = 100.0, timestamp = 2L))
 
         // when
         val priceChange = PriceChange.of(110.0, points)
@@ -36,7 +36,7 @@ class PriceChangeUnitTest {
     @DisplayName("가격이 없는 표본은 평균에서 제외한다")
     fun of_ignoresSamplesWithoutPrice() {
         // given
-        val points = listOf(PricePoint(100.0, 1L), PricePoint(null, 2L))
+        val points = listOf(PricePoint(price = 100.0, timestamp = 1L), PricePoint(price = null, timestamp = 2L))
 
         // when
         val priceChange = PriceChange.of(100.0, points)
@@ -49,7 +49,7 @@ class PriceChangeUnitTest {
     @DisplayName("변동률이 넘는 임계를 모두 반환한다")
     fun matchedThresholds_returnsEveryExceededThreshold() {
         // given
-        val points = listOf(PricePoint(100.0, 1L))
+        val points = listOf(PricePoint(price = 100.0, timestamp = 1L))
 
         // when
         val priceChange = PriceChange.of(106.0, points)

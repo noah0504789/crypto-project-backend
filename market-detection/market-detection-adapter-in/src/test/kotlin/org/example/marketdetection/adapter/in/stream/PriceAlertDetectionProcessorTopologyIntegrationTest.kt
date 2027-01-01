@@ -44,9 +44,13 @@ import org.springframework.kafka.support.serializer.JsonSerde
 class PriceAlertDetectionProcessorTopologyIntegrationTest {
 
     private val properties = PriceAlertDetectionProperties(
-        3,
-        Duration.ofSeconds(10),
-        PriceAlertDetectionProperties.Store(STORE_NAME, Duration.ofMinutes(5), Duration.ofMinutes(3), false),
+        windowMinutes = 3,
+        maxEventAge = Duration.ofSeconds(10),
+        store = PriceAlertDetectionProperties.Store(
+            name = STORE_NAME,
+            retention = Duration.ofMinutes(5),
+            windowSize = Duration.ofMinutes(3),
+        ),
     )
 
     @Mock
@@ -116,7 +120,7 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("ticker 이벤트가 들어오면 표본을 state store 에 저장한다")
     fun process_savesTickerSample() {
         // given & when
-        inputTopic.pipeInput(CODE, tickerEvent(100.0, 1_000L), Instant.ofEpochMilli(1_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 100.0, tradeTimestamp = 1_000L), Instant.ofEpochMilli(1_000L))
 
         // then
         val store = testDriver.getWindowStore<String, PricePoint>(STORE_NAME)
@@ -135,8 +139,8 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("stale 판정과 별개로 Kafka record 시각을 상태와 출력에 사용한다")
     fun process_usesKafkaRecordTimestampForStore() {
         // given & when
-        inputTopic.pipeInput(CODE, tickerEvent(100.0, 1_000L), Instant.ofEpochMilli(5_000L))
-        inputTopic.pipeInput(CODE, tickerEvent(110.0, 6_000L), Instant.ofEpochMilli(9_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 100.0, tradeTimestamp = 1_000L), Instant.ofEpochMilli(5_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 110.0, tradeTimestamp = 6_000L), Instant.ofEpochMilli(9_000L))
 
         // then
         val store = testDriver.getWindowStore<String, PricePoint>(STORE_NAME)
@@ -155,8 +159,8 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("평균 대비 변동률이 3% 미만이면 이벤트를 발행하지 않는다")
     fun process_belowThreshold_publishesNoEvent() {
         // given & when
-        inputTopic.pipeInput(CODE, tickerEvent(100.0, 1_000L), Instant.ofEpochMilli(1_000L))
-        inputTopic.pipeInput(CODE, tickerEvent(102.0, 2_000L), Instant.ofEpochMilli(2_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 100.0, tradeTimestamp = 1_000L), Instant.ofEpochMilli(1_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 102.0, tradeTimestamp = 2_000L), Instant.ofEpochMilli(2_000L))
 
         // then
         assertThat(outputTopic.readValuesToList()).isEmpty()
@@ -166,11 +170,11 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("변동률이 여러 임계를 넘으면 임계마다 이벤트를 발행한다")
     fun process_overThreshold_publishesEventPerThreshold() {
         // given
-        inputTopic.pipeInput(CODE, tickerEvent(100.0, 1_000L), Instant.ofEpochMilli(1_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 100.0, tradeTimestamp = 1_000L), Instant.ofEpochMilli(1_000L))
         outputTopic.readValuesToList()
 
         // when
-        inputTopic.pipeInput(CODE, tickerEvent(110.0, 2_000L), Instant.ofEpochMilli(2_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 110.0, tradeTimestamp = 2_000L), Instant.ofEpochMilli(2_000L))
 
         // then
         val records = outputTopic.readRecordsToList()
@@ -185,8 +189,8 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("탐지 이벤트의 event id를 Kafka header로 전달한다")
     fun process_addsEventIdHeader() {
         // given & when
-        inputTopic.pipeInput(CODE, tickerEvent(100.0, 1_000L), Instant.ofEpochMilli(1_000L))
-        inputTopic.pipeInput(CODE, tickerEvent(110.0, 2_000L), Instant.ofEpochMilli(2_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 100.0, tradeTimestamp = 1_000L), Instant.ofEpochMilli(1_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 110.0, tradeTimestamp = 2_000L), Instant.ofEpochMilli(2_000L))
 
         // then
         val outputRecord = outputTopic.readRecord()
@@ -202,11 +206,11 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("한 번에 여러 이벤트를 발행해도 event id는 레코드마다 다르다")
     fun process_publishesDistinctEventIdPerRecord() {
         // given
-        inputTopic.pipeInput(CODE, tickerEvent(100.0, 1_000L), Instant.ofEpochMilli(1_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 100.0, tradeTimestamp = 1_000L), Instant.ofEpochMilli(1_000L))
         outputTopic.readRecordsToList()
 
         // when
-        inputTopic.pipeInput(CODE, tickerEvent(110.0, 2_000L), Instant.ofEpochMilli(2_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 110.0, tradeTimestamp = 2_000L), Instant.ofEpochMilli(2_000L))
 
         // then
         val eventIds = outputTopic.readRecordsToList()
@@ -223,7 +227,7 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
         given(clock.nowMs()).willReturn(100_000L)
 
         // when
-        inputTopic.pipeInput(CODE, tickerEvent(100.0, 1_000L), Instant.ofEpochMilli(100_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 100.0, tradeTimestamp = 1_000L), Instant.ofEpochMilli(100_000L))
 
         // then
         assertThat(outputTopic.readValuesToList()).isEmpty()
@@ -234,7 +238,7 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("tradeTimestamp 가 없으면 record timestamp 로 폴백하고 지표를 남긴다")
     fun process_tradeTimestampMissing_fallsBackAndCountsIt() {
         // given & when
-        inputTopic.pipeInput(CODE, tickerEvent(100.0, null), Instant.ofEpochMilli(1_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = 100.0, tradeTimestamp = null), Instant.ofEpochMilli(1_000L))
 
         // then
         assertThat(fallbackCounter()).isEqualTo(1.0)
@@ -250,7 +254,7 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("key 가 비어 있으면 isProcessable 탈락을 key 사유로 센다")
     fun process_blankKey_countsRejectedByKey() {
         // given & when
-        inputTopic.pipeInput("", tickerEvent(100.0, 1_000L), Instant.ofEpochMilli(1_000L))
+        inputTopic.pipeInput("", tickerEvent(tradePrice = 100.0, tradeTimestamp = 1_000L), Instant.ofEpochMilli(1_000L))
 
         // then
         assertThat(rejectedCounter("key")).isEqualTo(1.0)
@@ -271,7 +275,7 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
     @DisplayName("tradePrice 가 없으면 isProcessable 탈락을 tradePrice 사유로 센다")
     fun process_missingTradePrice_countsRejectedByTradePrice() {
         // given & when
-        inputTopic.pipeInput(CODE, tickerEvent(null, 1_000L), Instant.ofEpochMilli(1_000L))
+        inputTopic.pipeInput(CODE, tickerEvent(tradePrice = null, tradeTimestamp = 1_000L), Instant.ofEpochMilli(1_000L))
 
         // then
         assertThat(rejectedCounter("tradePrice")).isEqualTo(1.0)
@@ -304,9 +308,42 @@ class PriceAlertDetectionProcessorTopologyIntegrationTest {
 
     private fun tickerEvent(tradePrice: Double?, tradeTimestamp: Long?): UpbitTickerEvent {
         return UpbitTickerEvent(
-                "ticker", CODE, null, null, null, tradePrice, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, tradeTimestamp, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, tradeTimestamp, null)
+            type = "ticker",
+            code = CODE,
+            openingPrice = null,
+            highPrice = null,
+            lowPrice = null,
+            tradePrice = tradePrice,
+            prevClosingPrice = null,
+            change = null,
+            changePrice = null,
+            signedChangePrice = null,
+            changeRate = null,
+            signedChangeRate = null,
+            tradeVolume = null,
+            accTradeVolume = null,
+            accTradeVolume24h = null,
+            accTradePrice = null,
+            accTradePrice24h = null,
+            tradeDate = null,
+            tradeTime = null,
+            tradeTimestamp = tradeTimestamp,
+            askBid = null,
+            accAskVolume = null,
+            accBidVolume = null,
+            highest52WeekPrice = null,
+            highest52WeekDate = null,
+            lowest52WeekPrice = null,
+            lowest52WeekDate = null,
+            tradeStatus = null,
+            marketState = null,
+            marketStateForIos = null,
+            isTradingSuspended = null,
+            delistingDate = null,
+            marketWarning = null,
+            timestamp = tradeTimestamp,
+            streamType = null,
+        )
     }
 
     private companion object {

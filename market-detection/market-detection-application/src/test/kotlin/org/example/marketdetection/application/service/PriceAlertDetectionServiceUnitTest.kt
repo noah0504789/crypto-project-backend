@@ -24,9 +24,13 @@ class PriceAlertDetectionServiceUnitTest {
     @BeforeEach
     fun setUp() {
         val properties = PriceAlertDetectionProperties(
-            3,
-            Duration.ofSeconds(10),
-            PriceAlertDetectionProperties.Store("upbit-ticker-store", Duration.ofMinutes(3), Duration.ofMinutes(3), false),
+            windowMinutes = 3,
+            maxEventAge = Duration.ofSeconds(10),
+            store = PriceAlertDetectionProperties.Store(
+                name = "upbit-ticker-store",
+                retention = Duration.ofMinutes(3),
+                windowSize = Duration.ofMinutes(3),
+            ),
         )
 
         sut = PriceAlertDetectionService(properties, clock)
@@ -47,8 +51,8 @@ class PriceAlertDetectionServiceUnitTest {
     @DisplayName("임계를 넘으면 임계마다 탐지 이벤트를 만든다")
     fun detect_createsEventPerMatchedThreshold() {
         // given
-        val pricePoint = PricePoint(110.0, 3_000L)
-        val recentPoints = listOf(PricePoint(100.0, 1_000L))
+        val pricePoint = PricePoint(price = 110.0, timestamp = 3_000L)
+        val recentPoints = listOf(PricePoint(price = 100.0, timestamp = 1_000L))
 
         // when
         val events = sut.detect(CODE, pricePoint, recentPoints)
