@@ -39,8 +39,7 @@ class VaultTransitKeyReaderUnitTest {
             -----END PUBLIC KEY-----
         """.trimIndent() + "\n"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "latest_version" to 2,
             "keys" to mapOf(
                 "1" to mapOf("public_key" to "old-public-key"),
@@ -66,8 +65,7 @@ class VaultTransitKeyReaderUnitTest {
         // given
         val keyName = "oauth-jwt-key"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "latest_version" to "1",
             "keys" to mapOf(
                 "1" to mapOf("public_key" to "public-key-pem")
@@ -126,8 +124,7 @@ class VaultTransitKeyReaderUnitTest {
         // given
         val keyName = "jwt-key"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "latest_version" to 2,
             "keys" to "invalid-keys"
         )
@@ -148,8 +145,7 @@ class VaultTransitKeyReaderUnitTest {
         // given
         val keyName = "jwt-key"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "latest_version" to 2,
             "keys" to mapOf(
                 "2" to "invalid-meta"
@@ -172,8 +168,7 @@ class VaultTransitKeyReaderUnitTest {
         // given
         val keyName = "jwt-key"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "latest_version" to "3",
             "keys" to mapOf(
                 "3" to mapOf("public_key" to "public-key-v3")
@@ -198,8 +193,7 @@ class VaultTransitKeyReaderUnitTest {
         // given
         val keyName = "jwt-key"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "latest_version" to 9,
             "keys" to mapOf(
                 "1" to mapOf("public_key" to "public-key-v1")
@@ -228,8 +222,7 @@ class VaultTransitKeyReaderUnitTest {
             -----END PUBLIC KEY-----
         """.trimIndent() + "\n"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "latest_version" to 1,
             "keys" to mapOf(
                 "1" to mapOf("public_key" to publicKeyPem)

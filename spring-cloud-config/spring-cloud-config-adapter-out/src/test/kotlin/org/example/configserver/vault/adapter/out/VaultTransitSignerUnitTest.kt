@@ -40,8 +40,7 @@ class VaultTransitSignerUnitTest {
         val digestB64 = "digest-base64"
         val vaultSignature = "vault:v3:signature-base64"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "signature" to vaultSignature,
             "key_version" to 3
         )
@@ -64,8 +63,7 @@ class VaultTransitSignerUnitTest {
         val keyVersion = 1
         val digestB64 = "digest-base64"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "signature" to "vault:v1:signature-base64",
             "key_version" to 1
         )
@@ -87,8 +85,7 @@ class VaultTransitSignerUnitTest {
         val keyVersion = 5
         val digestB64 = "digest-base64"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "signature" to "vault:v5:signature-base64",
             "key_version" to 5
         )
@@ -150,8 +147,7 @@ class VaultTransitSignerUnitTest {
         // given
         val keyName = "jwt-key"
 
-        val response = VaultResponse()
-        response.data = mapOf(
+        val response = vaultResponse(
             "signature" to "vault:v7:signature-base64",
             "key_version" to "7"
         )
