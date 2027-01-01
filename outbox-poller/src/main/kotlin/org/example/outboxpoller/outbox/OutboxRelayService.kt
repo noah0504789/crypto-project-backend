@@ -101,23 +101,21 @@ class OutboxRelayService(
         }
     }
 
-    override fun requeueFailed(batchSize: Int): Int {
-        var requeued = 0
-        forEachStore { store -> requeued += store.outbox.requeueFailed(batchSize) }
-        return requeued
-    }
+    override fun requeueFailed(batchSize: Int): Int =
+        forEachStore { it.outbox.requeueFailed(batchSize) }
+            .sum()
 
     // 저장소마다 오류를 따로 잡아 한 저장소 장애가 다른 저장소 발행을 막지 않게 한다.
-    private fun forEachStore(work: (OutboxRelayStore) -> Unit) {
-        for (store in stores) {
+    private fun <T> forEachStore(work: (OutboxRelayStore) -> T): List<T> =
+        stores.mapNotNull { store ->
             try {
                 work(store)
             } catch (e: RuntimeException) {
                 metrics.counter("outbox.relay.poll.errors", "store", store.name).increment()
                 log.error("[outbox] relay poll failed. store={}", store.name, e)
+                null
             }
         }
-    }
 
     private fun count(store: String, type: OutboxDispatchType, outcome: DeliveryResult) {
         metrics.counter("outbox.relay.delivery", "store", store, "dispatch", type.name, "result", outcome.tag).increment()
