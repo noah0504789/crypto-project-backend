@@ -43,7 +43,6 @@ data class PriceAlertDetectionProperties(
          * retention 이 탐지 window 를 넘어야 하는 최소 여유. 둘이 같으면 조회 범위의 가장 오래된 표본이
          * 조회 시점에 이미 만료 경계라 여유가 0 이다.
          */
-        @JvmField
         val RETENTION_MIN_MARGIN: Duration = Duration.ofMinutes(1)
     }
 }

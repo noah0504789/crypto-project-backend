@@ -15,7 +15,7 @@ Upbit 시세(`upbit-ticker-event`)를 소비해 이동평균 대비 변동률을
 | `-bootstrap` | `Main`만 |
 | `-contract` | `PriceAlertDetectedEvent`(→ notification) |
 
-본 코드는 코틀린이다. `-contract`는 Java 인 notification 이 빌더와 record 접근자를 쓰고, `-bootstrap`의 `Main`은 코틀린으로 옮기면 `MainKt` 클래스가 더 생겨 ArchUnit 규칙에 걸리므로 Java 로 둔다. `PricePoint`는 state store 저장 형식을 지키려고 `@JvmRecord`를 붙인다.
+본 코드는 코틀린이다. `notification`의 본 코드는 코틀린이지만 Java 테스트가 `PriceAlertDetectedEvent.builder()`를 사용하므로 `-contract`의 이벤트는 Java로 둔다. `-bootstrap`의 `Main`은 코틀린으로 옮기면 `MainKt` 클래스가 더 생겨 ArchUnit 규칙에 걸리므로 Java 로 둔다. `PricePoint`는 state store 저장 형식을 지키려고 `@JvmRecord`를 붙인다.
 
 **adapter-out은 두지 않는다.** WindowStore는 `ProcessorContext.init()`에서 얻는 Streams 토폴로지 소유물이라 스프링 빈이 아니다. 포트-아웃으로 빼면 어댑터가 어댑터를 참조하게 돼 ArchUnit에 걸린다. Streams 처리 전체를 인바운드 어댑터 하나로 본다.
 
