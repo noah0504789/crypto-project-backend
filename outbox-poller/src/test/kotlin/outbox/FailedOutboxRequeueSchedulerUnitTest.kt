@@ -24,7 +24,7 @@ class FailedOutboxRequeueSchedulerUnitTest {
     @DisplayName("FAILED 복구 폴러는 활성 상태에서만 설정한 배치 크기로 재등록한다")
     fun poll_requeuesOnlyWhileEnabled(output: CapturedOutput) {
         val outboxService = mock(OutboxRelayUseCase::class.java)
-        val properties = properties(false)
+        val properties = properties(enabled = false)
         val state = FailedOutboxPollerState(properties)
         val scheduler = FailedOutboxRequeueScheduler(outboxService, state, properties)
 
@@ -45,6 +45,6 @@ class FailedOutboxRequeueSchedulerUnitTest {
     }
 
     private fun properties(enabled: Boolean): FailedOutboxPollerProperties {
-        return FailedOutboxPollerProperties(enabled, 10000, 100)
+        return FailedOutboxPollerProperties(enabled = enabled, fixedDelayMs = 10000, batchSize = 100)
     }
 }

@@ -16,7 +16,7 @@ class DlqEventSchedulerUnitTest {
     @DisplayName("DLQ 스위치가 꺼져 있으면 발행하지 않고, 켜면 설정한 배치 크기로 발행한다")
     fun pollsOnlyWhileEnabled() {
         val outboxRelay = mock(OutboxRelayUseCase::class.java)
-        val properties = DlqPollerProperties(false, 100, 2)
+        val properties = DlqPollerProperties(enabled = false, fixedDelayMs = 100, batchSize = 2)
         val state = DlqPollerState(properties)
         val scheduler = DlqEventScheduler(outboxRelay, state, properties)
 

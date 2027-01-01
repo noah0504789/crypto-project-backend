@@ -31,7 +31,7 @@ class DlqPollerStateUnitTest {
     @Test
     @DisplayName("enabled 설정이 false이면 DLQ poller를 비활성화한다")
     fun init_whenDisabled_stopsPoller() {
-        val state = DlqPollerState(properties(false))
+        val state = DlqPollerState(properties(enabled = false))
 
         assertThat(state.isEnabled).isFalse()
     }
@@ -39,12 +39,12 @@ class DlqPollerStateUnitTest {
     @Test
     @DisplayName("enabled 설정이 true이면 DLQ poller를 활성화한다")
     fun init_whenEnabled_startsPoller() {
-        val state = DlqPollerState(properties(true))
+        val state = DlqPollerState(properties(enabled = true))
 
         assertThat(state.isEnabled).isTrue()
     }
 
     private fun properties(enabled: Boolean): DlqPollerProperties {
-        return DlqPollerProperties(enabled, 10000, 100)
+        return DlqPollerProperties(enabled = enabled, fixedDelayMs = 10000, batchSize = 100)
     }
 }

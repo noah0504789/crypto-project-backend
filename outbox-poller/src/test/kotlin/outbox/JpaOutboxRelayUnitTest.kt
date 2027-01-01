@@ -431,11 +431,7 @@ class JpaOutboxRelayUnitTest {
         }
     }
 
-    private fun createOutbox(id: String, dispatchType: OutboxDispatchType): JpaOutbox {
-        return createOutbox(id, dispatchType, "partition-$id")
-    }
-
-    private fun createOutbox(id: String, dispatchType: OutboxDispatchType, partitionKey: String): JpaOutbox {
+    private fun createOutbox(id: String, dispatchType: OutboxDispatchType, partitionKey: String = "partition-$id"): JpaOutbox {
         return JpaOutbox.ofPending(
                 id,
                 "tx-$id",

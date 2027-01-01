@@ -27,7 +27,7 @@ class OutboxEventSchedulerUnitTest {
 
     @BeforeEach
     fun setUp() {
-        val outboxPollerProperties = properties(true, true)
+        val outboxPollerProperties = properties(generalEnabled = true, broadcastEnabled = true)
 
         sut = OutboxEventScheduler(outboxPollerService, outboxPollerProperties)
     }
@@ -36,7 +36,7 @@ class OutboxEventSchedulerUnitTest {
     @DisplayName("general poller가 enabled이면 GENERAL 타입 pending outbox 발행을 요청한다")
     fun pollGeneral_whenEnabled_publishesGeneralPendingOutbox() {
         // given
-        sut = OutboxEventScheduler(outboxPollerService, properties(true, false))
+        sut = OutboxEventScheduler(outboxPollerService, properties(generalEnabled = true, broadcastEnabled = false))
 
         // when
         sut.pollGeneral()
@@ -50,7 +50,7 @@ class OutboxEventSchedulerUnitTest {
     @DisplayName("general poller가 disabled이면 아무 작업도 하지 않는다")
     fun pollGeneral_whenDisabled_doesNothing() {
         // given
-        sut = OutboxEventScheduler(outboxPollerService, properties(false, true))
+        sut = OutboxEventScheduler(outboxPollerService, properties(generalEnabled = false, broadcastEnabled = true))
 
         // when
         sut.pollGeneral()
@@ -63,7 +63,7 @@ class OutboxEventSchedulerUnitTest {
     @DisplayName("broadcast poller가 enabled이면 BROADCAST 타입 pending outbox 발행을 요청한다")
     fun pollBroadcast_whenEnabled_publishesBroadcastPendingOutbox() {
         // given
-        sut = OutboxEventScheduler(outboxPollerService, properties(false, true))
+        sut = OutboxEventScheduler(outboxPollerService, properties(generalEnabled = false, broadcastEnabled = true))
 
         // when
         sut.pollBroadcast()
@@ -77,7 +77,7 @@ class OutboxEventSchedulerUnitTest {
     @DisplayName("broadcast poller가 disabled이면 아무 작업도 하지 않는다")
     fun pollBroadcast_whenDisabled_doesNothing() {
         // given
-        sut = OutboxEventScheduler(outboxPollerService, properties(true, false))
+        sut = OutboxEventScheduler(outboxPollerService, properties(generalEnabled = true, broadcastEnabled = false))
 
         // when
         sut.pollBroadcast()
@@ -88,20 +88,20 @@ class OutboxEventSchedulerUnitTest {
 
     private fun properties(generalEnabled: Boolean, broadcastEnabled: Boolean): OutboxPollerProperties {
         return OutboxPollerProperties(
-                OutboxPollerProperties.Item(
-                        generalEnabled,
-                        1000,
-                        100,
-                        3,
-                        30_000L
-                ),
-                OutboxPollerProperties.Item(
-                        broadcastEnabled,
-                        1000,
-                        100,
-                        3,
-                        30_000L
-                )
+            general = OutboxPollerProperties.Item(
+                enabled = generalEnabled,
+                fixedDelayMs = 1000,
+                batchSize = 100,
+                maxRetryCnt = 3,
+                retryDelayMs = 30_000L,
+            ),
+            broadcast = OutboxPollerProperties.Item(
+                enabled = broadcastEnabled,
+                fixedDelayMs = 1000,
+                batchSize = 100,
+                maxRetryCnt = 3,
+                retryDelayMs = 30_000L,
+            )
         )
     }
 }

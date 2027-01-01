@@ -199,9 +199,15 @@ class BootSmokeTest {
     @DisplayName("GENERAL이 ACK를 기다리는 동안 BROADCAST 폴링을 시작한다")
     fun scheduling_canRunBroadcastWhileGeneralWaitsForAck() {
         val blockedOutboxService = mock(OutboxRelayUseCase::class.java)
-        val policy = OutboxPollerProperties.Item(true, 300, 1000, 21, 30_000L)
+        val policy = OutboxPollerProperties.Item(
+            enabled = true,
+            fixedDelayMs = 300,
+            batchSize = 1000,
+            maxRetryCnt = 21,
+            retryDelayMs = 30_000L,
+        )
         val poller = OutboxEventScheduler(
-                blockedOutboxService, OutboxPollerProperties(policy, policy)
+                blockedOutboxService, OutboxPollerProperties(general = policy, broadcast = policy)
         )
         val generalStarted = CountDownLatch(1)
         val releaseGeneral = CountDownLatch(1)
