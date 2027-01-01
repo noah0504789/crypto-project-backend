@@ -13,7 +13,7 @@ class DlqEventScheduler(
 
     @Scheduled(fixedDelayString = "\${poller.dlq.fixed-delay-ms}")
     fun poll() {
-        if (!dlqPollerState.isEnabled()) return
+        if (!dlqPollerState.isEnabled) return
 
         outboxRelay.publishDlq(dlqPollerProperties.batchSize)
     }

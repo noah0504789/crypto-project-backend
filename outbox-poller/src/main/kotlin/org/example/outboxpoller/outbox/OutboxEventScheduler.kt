@@ -4,7 +4,6 @@ import org.example.common.outbox.application.port.`in`.OutboxRelayUseCase
 import org.example.common.outbox.domain.OutboxDispatchType
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
-import java.time.Duration
 
 @Component
 class OutboxEventScheduler(
@@ -22,6 +21,6 @@ class OutboxEventScheduler(
         val item = outboxPollerProperties.get(type)
         if (!item.enabled) return
 
-        outboxRelay.publishPending(type, item.batchSize, item.maxRetryCnt, Duration.ofMillis(item.retryDelayMs))
+        outboxRelay.publishPending(type, item.batchSize, item.maxRetryCnt, item.retryDelay)
     }
 }

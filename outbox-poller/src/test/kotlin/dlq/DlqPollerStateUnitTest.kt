@@ -13,7 +13,7 @@ class DlqPollerStateUnitTest {
     fun constructor_shouldDisablePoller() {
         val state = DlqPollerState(DlqPollerProperties(fixedDelayMs = 10000, batchSize = 100))
 
-        assertThat(state.isEnabled()).isFalse()
+        assertThat(state.isEnabled).isFalse()
     }
 
     @Test
@@ -22,10 +22,10 @@ class DlqPollerStateUnitTest {
         val state = DlqPollerState(DlqPollerProperties(fixedDelayMs = 10000, batchSize = 100))
 
         state.start()
-        assertThat(state.isEnabled()).isTrue()
+        assertThat(state.isEnabled).isTrue()
 
         state.stop()
-        assertThat(state.isEnabled()).isFalse()
+        assertThat(state.isEnabled).isFalse()
     }
 
     @Test
@@ -33,7 +33,7 @@ class DlqPollerStateUnitTest {
     fun init_whenDisabled_stopsPoller() {
         val state = DlqPollerState(properties(false))
 
-        assertThat(state.isEnabled()).isFalse()
+        assertThat(state.isEnabled).isFalse()
     }
 
     @Test
@@ -41,7 +41,7 @@ class DlqPollerStateUnitTest {
     fun init_whenEnabled_startsPoller() {
         val state = DlqPollerState(properties(true))
 
-        assertThat(state.isEnabled()).isTrue()
+        assertThat(state.isEnabled).isTrue()
     }
 
     private fun properties(enabled: Boolean): DlqPollerProperties {

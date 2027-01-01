@@ -11,8 +11,8 @@ class FailedOutboxPollerStateUnitTest {
     @Test
     @DisplayName("FAILED 복구 폴러의 초기 상태는 설정을 따른다")
     fun init_appliesConfiguredState() {
-        assertThat(FailedOutboxPollerState(properties(true)).isEnabled()).isTrue()
-        assertThat(FailedOutboxPollerState(properties(false)).isEnabled()).isFalse()
+        assertThat(FailedOutboxPollerState(properties(true)).isEnabled).isTrue()
+        assertThat(FailedOutboxPollerState(properties(false)).isEnabled).isFalse()
     }
 
     private fun properties(enabled: Boolean): FailedOutboxPollerProperties {

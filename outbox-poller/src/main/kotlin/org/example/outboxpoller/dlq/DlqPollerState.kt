@@ -8,7 +8,7 @@ class DlqPollerState(properties: DlqPollerProperties) {
 
     private val enabled = AtomicBoolean(properties.enabled)
 
-    fun isEnabled(): Boolean = enabled.get()
+    val isEnabled: Boolean get() = enabled.get()
 
     fun start() {
         enabled.set(true)

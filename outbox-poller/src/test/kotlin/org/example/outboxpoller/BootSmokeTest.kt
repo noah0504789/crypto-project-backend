@@ -140,7 +140,7 @@ class BootSmokeTest {
     @Test
     @DisplayName("FAILED 복구 API로 비활성 상태의 폴러를 켜고 끈다")
     fun failedOutboxPoller_canBeStartedAndStoppedOverHttp() {
-        assertThat(failedOutboxPollerState.isEnabled()).isFalse()
+        assertThat(failedOutboxPollerState.isEnabled).isFalse()
         val failed = pending("failed-test", "failed-control")
         failed.increaseRetryCnt()
         failed.markFailed()
@@ -152,7 +152,7 @@ class BootSmokeTest {
             )
             assertThat(start.statusCode).isEqualTo(HttpStatus.OK)
             assertThat(start.body).isEqualTo("failed outbox poller start")
-            assertThat(failedOutboxPollerState.isEnabled()).isTrue()
+            assertThat(failedOutboxPollerState.isEnabled).isTrue()
             await().atMost(Duration.ofSeconds(10)).untilAsserted {
                 val requeued = repository.findById(failed.id).orElseThrow()
                 assertThat(requeued.status).isEqualTo(OutboxStatus.PENDING)
@@ -165,7 +165,7 @@ class BootSmokeTest {
             repository.deleteById(failed.id)
             assertThat(stop.statusCode).isEqualTo(HttpStatus.OK)
             assertThat(stop.body).isEqualTo("failed outbox poller stop")
-            assertThat(failedOutboxPollerState.isEnabled()).isFalse()
+            assertThat(failedOutboxPollerState.isEnabled).isFalse()
         }
     }
 

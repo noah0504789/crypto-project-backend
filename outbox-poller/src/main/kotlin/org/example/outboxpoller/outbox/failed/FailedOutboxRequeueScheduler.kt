@@ -16,7 +16,7 @@ class FailedOutboxRequeueScheduler(
 
     @Scheduled(fixedDelayString = "\${poller.outbox-failed.fixed-delay-ms}")
     fun poll() {
-        if (!state.isEnabled()) return
+        if (!state.isEnabled) return
 
         val count = outboxRelay.requeueFailed(properties.batchSize)
         if (count > 0) {
