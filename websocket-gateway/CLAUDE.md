@@ -6,7 +6,7 @@ STOMP destination·Kafka 소비·gRPC 계약에 걸친 변경은 `../.claude/rul
 
 ## 모듈 역할과 적용 범위
 
-프론트와 STOMP over WebSocket으로 연결되는 실시간 게이트웨이(헥사고날, 실행 모듈 `websocket-gateway-bootstrap`). 담당:
+프론트와 STOMP over WebSocket으로 연결되는 실시간 게이트웨이(헥사고날, 실행 모듈 `websocket-gateway-bootstrap`, `Main`만 Java이고 나머지 본 코드는 코틀린). 담당:
 
 1. 인바운드: STOMP `/msg/chat.send` → chat gRPC(`chatmessage.v1`) 저장 → ACK
 2. 아웃바운드: `chatmessage-broadcast-event`/`chatroom-broadcast-event`/`web-notification-broadcast-event` 소비 → 로컬 세션 보유자에게 STOMP push
@@ -34,27 +34,27 @@ STOMP destination·Kafka 소비·gRPC 계약에 걸친 변경은 `../.claude/rul
 
 | 파일 | 역할 |
 |---|---|
-| [`...adapter-in/.../websocket/stomp/StompController.java`](websocket-gateway-adapter-in/src/main/java/org/example/websocket/gateway/adapter/in/websocket/stomp/StompController.java) | `/msg/chat.send` 수신 |
-| [`...adapter-in/.../websocket/config/StompConfig.java`](websocket-gateway-adapter-in/src/main/java/org/example/websocket/gateway/adapter/in/websocket/config/StompConfig.java) | STOMP endpoint/broker/executor/핸드셰이크 |
-| [`...adapter-in/.../stream/KafkaWebsocketGatewayBinder.java`](websocket-gateway-adapter-in/src/main/java/org/example/websocket/gateway/adapter/in/stream/KafkaWebsocketGatewayBinder.java) | 3개 브로드캐스트 consumer |
-| [`...adapter-in/.../websocket/WebSocketSessionEventHandler.java`](websocket-gateway-adapter-in/src/main/java/org/example/websocket/gateway/adapter/in/websocket/WebSocketSessionEventHandler.java) | connect/subscribe/disconnect 세션 |
-| [`...application/.../chatmessage/application/service/ChatMessageSendService.java`](websocket-gateway-application/src/main/java/org/example/websocket/gateway/chatmessage/application/service/ChatMessageSendService.java) | 송신·ACK·hardDelete 보상 |
-| [`...application/.../session/application/cache/LocalSessionCache.java`](websocket-gateway-application/src/main/java/org/example/websocket/gateway/session/application/cache/LocalSessionCache.java) | 로컬 세션·구독 인덱스(push 판정, ACK·뱃지 구독 ID). 상한 축출을 두지 않는다 — 축출이 정리 경로를 끊는다 |
-| [`...adapter-out/.../chatmessage/adapter/out/grpc/GrpcChatMessageCommandAdapter.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/chatmessage/adapter/out/grpc/GrpcChatMessageCommandAdapter.java) | chat gRPC save/hardDelete |
-| [`...adapter-out/.../chatmessage/adapter/out/stomp/StompChatMessageBroadcastAdapter.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/chatmessage/adapter/out/stomp/StompChatMessageBroadcastAdapter.java) | `/topic/chat/{roomId}` push |
-| [`...adapter-out/.../chatmessage/adapter/out/stomp/BatchingChatMessageBroadcastAdapter.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/chatmessage/adapter/out/stomp/BatchingChatMessageBroadcastAdapter.java) | 방 단위 100ms 배칭(`@Primary`) |
-| [`...adapter-out/.../chatroom/adapter/out/stomp/CoalescingMyChatRoomBadgeAdapter.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/chatroom/adapter/out/stomp/CoalescingMyChatRoomBadgeAdapter.java) | 뱃지 방 단위 200ms conflation(`@Primary`) |
-| [`...adapter-out/.../chatroom/adapter/out/stomp/DirectStompMyChatRoomBadgeAdapter.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/chatroom/adapter/out/stomp/DirectStompMyChatRoomBadgeAdapter.java) | 뱃지 직접 전송(`brokerChannel` 우회, 세션·구독 부재 시 실패 기록) |
-| [`...adapter-out/.../chatmessage/adapter/out/stomp/DirectStompChatMessageAckAdapter.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/chatmessage/adapter/out/stomp/DirectStompChatMessageAckAdapter.java) | ACK 직접 전송(`brokerChannel` 우회, 세션·구독 부재 시 실패 기록) |
-| [`...adapter-out/.../websocket/adapter/out/stomp/DirectStompSessionSender.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/websocket/adapter/out/stomp/DirectStompSessionSender.java) | 세션·구독 헤더 구성과 `clientOutboundChannel` 직접 전송 공통화 |
-| [`...adapter-out/.../websocket/adapter/out/config/OutboundSchedulerConfig.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/websocket/adapter/out/config/OutboundSchedulerConfig.java) | 메시지 배칭·뱃지 conflation 전용 scheduler와 종료 수명주기 |
-| [`...adapter-in/.../websocket/config/ExecutorConfig.java`](websocket-gateway-adapter-in/src/main/java/org/example/websocket/gateway/adapter/in/websocket/config/ExecutorConfig.java) | STOMP 풀·거절 정책(shedding + `kind` 태그) |
-| [`...adapter-out/.../session/adapter/out/redis/RedisSessionLocationAdapter.java`](websocket-gateway-adapter-out/src/main/java/org/example/websocket/gateway/session/adapter/out/redis/RedisSessionLocationAdapter.java) | Redis 세션 위치(TTL) |
+| [`...adapter-in/.../websocket/stomp/StompController.kt`](websocket-gateway-adapter-in/src/main/kotlin/org/example/websocket/gateway/adapter/in/websocket/stomp/StompController.kt) | `/msg/chat.send` 수신 |
+| [`...adapter-in/.../websocket/config/StompConfig.kt`](websocket-gateway-adapter-in/src/main/kotlin/org/example/websocket/gateway/adapter/in/websocket/config/StompConfig.kt) | STOMP endpoint/broker/executor/핸드셰이크 |
+| [`...adapter-in/.../stream/KafkaWebsocketGatewayBinder.kt`](websocket-gateway-adapter-in/src/main/kotlin/org/example/websocket/gateway/adapter/in/stream/KafkaWebsocketGatewayBinder.kt) | 3개 브로드캐스트 consumer |
+| [`...adapter-in/.../websocket/WebSocketSessionEventHandler.kt`](websocket-gateway-adapter-in/src/main/kotlin/org/example/websocket/gateway/adapter/in/websocket/WebSocketSessionEventHandler.kt) | connect/subscribe/disconnect 세션 |
+| [`...application/.../chatmessage/application/service/ChatMessageSendService.kt`](websocket-gateway-application/src/main/kotlin/org/example/websocket/gateway/chatmessage/application/service/ChatMessageSendService.kt) | 송신·ACK·hardDelete 보상 |
+| [`...application/.../session/application/cache/LocalSessionCache.kt`](websocket-gateway-application/src/main/kotlin/org/example/websocket/gateway/session/application/cache/LocalSessionCache.kt) | 로컬 세션·구독 인덱스(push 판정, ACK·뱃지 구독 ID). 상한 축출을 두지 않는다 — 축출이 정리 경로를 끊는다 |
+| [`...adapter-out/.../chatmessage/adapter/out/grpc/GrpcChatMessageCommandAdapter.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/chatmessage/adapter/out/grpc/GrpcChatMessageCommandAdapter.kt) | chat gRPC save/hardDelete |
+| [`...adapter-out/.../chatmessage/adapter/out/stomp/StompChatMessageBroadcastAdapter.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/chatmessage/adapter/out/stomp/StompChatMessageBroadcastAdapter.kt) | `/topic/chat/{roomId}` push |
+| [`...adapter-out/.../chatmessage/adapter/out/stomp/BatchingChatMessageBroadcastAdapter.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/chatmessage/adapter/out/stomp/BatchingChatMessageBroadcastAdapter.kt) | 방 단위 100ms 배칭(`@Primary`) |
+| [`...adapter-out/.../chatroom/adapter/out/stomp/CoalescingMyChatRoomBadgeAdapter.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/chatroom/adapter/out/stomp/CoalescingMyChatRoomBadgeAdapter.kt) | 뱃지 방 단위 200ms conflation(`@Primary`) |
+| [`...adapter-out/.../chatroom/adapter/out/stomp/DirectStompMyChatRoomBadgeAdapter.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/chatroom/adapter/out/stomp/DirectStompMyChatRoomBadgeAdapter.kt) | 뱃지 직접 전송(`brokerChannel` 우회, 세션·구독 부재 시 실패 기록) |
+| [`...adapter-out/.../chatmessage/adapter/out/stomp/DirectStompChatMessageAckAdapter.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/chatmessage/adapter/out/stomp/DirectStompChatMessageAckAdapter.kt) | ACK 직접 전송(`brokerChannel` 우회, 세션·구독 부재 시 실패 기록) |
+| [`...adapter-out/.../websocket/adapter/out/stomp/DirectStompSessionSender.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/websocket/adapter/out/stomp/DirectStompSessionSender.kt) | 세션·구독 헤더 구성과 `clientOutboundChannel` 직접 전송 공통화 |
+| [`...adapter-out/.../websocket/adapter/out/config/OutboundSchedulerConfig.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/websocket/adapter/out/config/OutboundSchedulerConfig.kt) | 메시지 배칭·뱃지 conflation 전용 scheduler와 종료 수명주기 |
+| [`...adapter-in/.../websocket/config/ExecutorConfig.kt`](websocket-gateway-adapter-in/src/main/kotlin/org/example/websocket/gateway/adapter/in/websocket/config/ExecutorConfig.kt) | STOMP 풀·거절 정책(shedding + `kind` 태그) |
+| [`...adapter-out/.../session/adapter/out/redis/RedisSessionLocationAdapter.kt`](websocket-gateway-adapter-out/src/main/kotlin/org/example/websocket/gateway/session/adapter/out/redis/RedisSessionLocationAdapter.kt) | Redis 세션 위치(TTL) |
 | `../git-config-repo/dynamic/websocket-gateway.yml` | STOMP·Kafka 소비·gRPC client·`websocket.session.ttl` 설정(Config Server 원격) |
 
 ## 검증 명령
 
-- 컴파일: `./gradlew :websocket-gateway:websocket-gateway-application:compileJava`(대상 서브모듈)
+- 컴파일: `./gradlew :websocket-gateway:websocket-gateway-application:compileKotlin`(대상 서브모듈)
 - 서브모듈 테스트: `./gradlew :websocket-gateway:websocket-gateway-application:test`, `:websocket-gateway:websocket-gateway-adapter-out:test`
 - 서비스 CI: `./gradlew websocketGatewayCi`
 
