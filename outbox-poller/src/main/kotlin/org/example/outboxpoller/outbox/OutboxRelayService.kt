@@ -124,7 +124,7 @@ class OutboxRelayService(
         metrics.counter("outbox.relay.delivery", "store", store, "dispatch", type.name, "result", outcome).increment()
     }
 
-    private data class Run(
+    private class Run(
         val store: OutboxRelayStore,
         val type: OutboxDispatchType,
         val maxRetryCnt: Int,
