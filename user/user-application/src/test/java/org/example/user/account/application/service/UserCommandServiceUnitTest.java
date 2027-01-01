@@ -9,15 +9,15 @@ import org.example.user.account.application.exception.UserNotFoundException;
 import org.example.user.account.domain.exception.UserAccessDeniedException;
 import org.example.user.account.domain.model.User;
 import org.example.user.role.domain.model.RoleEnum;
+import org.example.user.role.domain.model.UserRole;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import org.mockito.Mock;
-import org.mockito.MockedStatic;
-import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
@@ -149,81 +149,48 @@ class UserCommandServiceUnitTest {
         @DisplayName("기본 권한과 밀리초로 맞춘 부여 시각을 넣어 OAuth2 유저를 저장한다")
         void signUpOauth2_should_create_oauth2_user_with_default_role_and_save() {
             // given
-            RoleEnum defaultRole = RoleEnum.USER;
-            given(clock.now()).willReturn(NOW);
-            User newUser = mock(User.class);
             User savedUser = mock(User.class);
+            given(clock.now()).willReturn(NOW);
+            given(userRepository.existsByNickname(NICKNAME)).willReturn(false);
+            given(userRepository.save(any(User.class))).willReturn(savedUser);
 
-            SignUpOauth2Command command = new SignUpOauth2Command(SUB, EMAIL, NICKNAME);
+            // when
+            User result = sut.signUpOauth2(new SignUpOauth2Command(SUB, EMAIL, NICKNAME));
 
-            given(userRepository.existsByNickname(NICKNAME))
-                    .willReturn(false);
+            // then
+            assertThat(result).isSameAs(savedUser);
 
-            given(userRepository.save(newUser))
-                    .willReturn(savedUser);
+            InOrder inOrder = inOrder(userRepository);
+            inOrder.verify(userRepository).existsByNickname(NICKNAME);
+            inOrder.verify(userRepository).save(any(User.class));
 
-            try (MockedStatic<User> mockedUser = Mockito.mockStatic(User.class)) {
-                mockedUser.when(User::getDefaultRole)
-                        .thenReturn(defaultRole);
-
-                mockedUser.when(() -> User.ofOAuth2(SUB, EMAIL, NICKNAME))
-                        .thenReturn(newUser);
-
-                // when
-                User result = sut.signUpOauth2(command);
-
-                // then
-                assertThat(result).isSameAs(savedUser);
-
-                InOrder inOrder = inOrder(newUser, userRepository);
-
-                inOrder.verify(userRepository).existsByNickname(NICKNAME);
-                inOrder.verify(newUser).addRole(defaultRole, GRANTED_AT);
-                inOrder.verify(userRepository).save(newUser);
-
-                mockedUser.verify(User::getDefaultRole);
-                mockedUser.verify(() -> User.ofOAuth2(SUB, EMAIL, NICKNAME));
-            }
+            User newUser = capturedNewUser();
+            assertNewUserWithDefaultRole(newUser, NICKNAME);
+            assertThat(newUser.getSub()).isEqualTo(SUB);
+            assertThat(newUser.getPassword()).isNull();
         }
 
         @Test
         @DisplayName("OAuth2 nickname이 중복되면 사용 가능한 숫자 suffix를 붙여 저장한다")
         void signUpOauth2_should_append_numeric_suffix_when_nickname_exists() {
             // given
-            RoleEnum defaultRole = RoleEnum.USER;
-            given(clock.now()).willReturn(NOW);
-            User newUser = mock(User.class);
             User savedUser = mock(User.class);
+            given(clock.now()).willReturn(NOW);
+            given(userRepository.existsByNickname("noah")).willReturn(true);
+            given(userRepository.existsByNickname("noah_1")).willReturn(true);
+            given(userRepository.existsByNickname("noah_2")).willReturn(false);
+            given(userRepository.save(any(User.class))).willReturn(savedUser);
 
-            SignUpOauth2Command command = new SignUpOauth2Command(SUB, EMAIL, "noah");
+            // when
+            User result = sut.signUpOauth2(new SignUpOauth2Command(SUB, EMAIL, "noah"));
 
-            given(userRepository.existsByNickname("noah"))
-                    .willReturn(true);
-            given(userRepository.existsByNickname("noah_1"))
-                    .willReturn(true);
-            given(userRepository.existsByNickname("noah_2"))
-                    .willReturn(false);
-            given(userRepository.save(newUser))
-                    .willReturn(savedUser);
+            // then
+            assertThat(result).isSameAs(savedUser);
 
-            try (MockedStatic<User> mockedUser = Mockito.mockStatic(User.class)) {
-                mockedUser.when(User::getDefaultRole)
-                        .thenReturn(defaultRole);
-                mockedUser.when(() -> User.ofOAuth2(SUB, EMAIL, "noah_2"))
-                        .thenReturn(newUser);
-
-                // when
-                User result = sut.signUpOauth2(command);
-
-                // then
-                assertThat(result).isSameAs(savedUser);
-                verify(userRepository).existsByNickname("noah");
-                verify(userRepository).existsByNickname("noah_1");
-                verify(userRepository).existsByNickname("noah_2");
-                verify(newUser).addRole(defaultRole, GRANTED_AT);
-                verify(userRepository).save(newUser);
-                mockedUser.verify(() -> User.ofOAuth2(SUB, EMAIL, "noah_2"));
-            }
+            verify(userRepository).existsByNickname("noah");
+            verify(userRepository).existsByNickname("noah_1");
+            verify(userRepository).existsByNickname("noah_2");
+            assertNewUserWithDefaultRole(capturedNewUser(), "noah_2");
         }
     }
 
@@ -235,45 +202,35 @@ class UserCommandServiceUnitTest {
         @DisplayName("비밀번호를 암호화하고 기본 권한과 밀리초로 맞춘 부여 시각을 넣은 뒤 로컬 유저를 저장한다")
         void signUpLocal_should_encode_password_create_local_user_with_default_role_and_save() {
             // given
-            RoleEnum defaultRole = RoleEnum.USER;
-            given(clock.now()).willReturn(NOW);
-            User newUser = mock(User.class);
             User savedUser = mock(User.class);
+            given(clock.now()).willReturn(NOW);
+            given(passwordEncoder.encode(PASSWORD)).willReturn(ENCODED_PASSWORD);
+            given(userRepository.save(any(User.class))).willReturn(savedUser);
 
-            SignUpLocalCommand command = new SignUpLocalCommand(EMAIL, NICKNAME, PASSWORD);
+            // when
+            User result = sut.signUpLocal(new SignUpLocalCommand(EMAIL, NICKNAME, PASSWORD));
 
-            given(passwordEncoder.encode(PASSWORD))
-                    .willReturn(ENCODED_PASSWORD);
+            // then
+            assertThat(result).isSameAs(savedUser);
 
-            given(userRepository.save(newUser))
-                    .willReturn(savedUser);
-
-            try (MockedStatic<User> mockedUser = Mockito.mockStatic(User.class)) {
-                mockedUser.when(User::getDefaultRole)
-                        .thenReturn(defaultRole);
-
-                mockedUser.when(() -> User.ofLocal(EMAIL, NICKNAME, ENCODED_PASSWORD))
-                        .thenReturn(newUser);
-
-                // when
-                User result = sut.signUpLocal(command);
-
-                // then
-                assertThat(result).isSameAs(savedUser);
-
-                InOrder inOrder = inOrder(
-                        passwordEncoder,
-                        newUser,
-                        userRepository
-                );
-
-                inOrder.verify(passwordEncoder).encode(PASSWORD);
-                inOrder.verify(newUser).addRole(defaultRole, GRANTED_AT);
-                inOrder.verify(userRepository).save(newUser);
-
-                mockedUser.verify(User::getDefaultRole);
-                mockedUser.verify(() -> User.ofLocal(EMAIL, NICKNAME, ENCODED_PASSWORD));
-            }
+            User newUser = capturedNewUser();
+            assertNewUserWithDefaultRole(newUser, NICKNAME);
+            assertThat(newUser.getSub()).isNull();
+            assertThat(newUser.getPassword()).isEqualTo(ENCODED_PASSWORD);
         }
+    }
+
+    private User capturedNewUser() {
+        ArgumentCaptor<User> captor = ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(captor.capture());
+        return captor.getValue();
+    }
+
+    private void assertNewUserWithDefaultRole(User newUser, String nickname) {
+        assertThat(newUser.getId()).isNull();
+        assertThat(newUser.getPublicId()).isNotNull();
+        assertThat(newUser.getEmail()).isEqualTo(EMAIL);
+        assertThat(newUser.getNickname()).isEqualTo(nickname);
+        assertThat(newUser.getRoles()).containsExactly(new UserRole(RoleEnum.USER, GRANTED_AT));
     }
 }
