@@ -4,7 +4,6 @@ import org.assertj.core.api.Assertions.assertThat
 import org.example.common.outbox.application.port.`in`.OutboxRelayUseCase
 import org.example.outboxpoller.outbox.failed.FailedOutboxPollerProperties
 import org.example.outboxpoller.outbox.failed.FailedOutboxPollerState
-import org.example.outboxpoller.outbox.failed.FailedOutboxPollerStateInitializer
 import org.example.outboxpoller.outbox.failed.FailedOutboxRequeueScheduler
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
@@ -25,8 +24,9 @@ class FailedOutboxRequeueSchedulerUnitTest {
     @DisplayName("FAILED 복구 폴러는 활성 상태에서만 설정한 배치 크기로 재등록한다")
     fun poll_requeuesOnlyWhileEnabled(output: CapturedOutput) {
         val outboxService = mock(OutboxRelayUseCase::class.java)
-        val state = FailedOutboxPollerState()
-        val scheduler = FailedOutboxRequeueScheduler(outboxService, state, properties(false))
+        val properties = properties(false)
+        val state = FailedOutboxPollerState(properties)
+        val scheduler = FailedOutboxRequeueScheduler(outboxService, state, properties)
 
         scheduler.poll()
         verifyNoInteractions(outboxService)
@@ -42,18 +42,6 @@ class FailedOutboxRequeueSchedulerUnitTest {
         state.stop()
         scheduler.poll()
         verifyNoMoreInteractions(outboxService)
-    }
-
-    @Test
-    @DisplayName("FAILED 복구 폴러의 초기 상태는 설정을 따른다")
-    fun init_appliesConfiguredState() {
-        val state = FailedOutboxPollerState()
-
-        FailedOutboxPollerStateInitializer(state, properties(true)).init()
-        assertThat(state.isEnabled()).isTrue()
-
-        FailedOutboxPollerStateInitializer(state, properties(false)).init()
-        assertThat(state.isEnabled()).isFalse()
     }
 
     private fun properties(enabled: Boolean): FailedOutboxPollerProperties {

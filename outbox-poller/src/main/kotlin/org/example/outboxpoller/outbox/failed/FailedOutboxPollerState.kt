@@ -4,9 +4,9 @@ import org.springframework.stereotype.Component
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Component
-class FailedOutboxPollerState {
+class FailedOutboxPollerState(properties: FailedOutboxPollerProperties) {
 
-    private val enabled = AtomicBoolean(false)
+    private val enabled = AtomicBoolean(properties.enabled)
 
     fun isEnabled(): Boolean = enabled.get()
 
