@@ -12,10 +12,10 @@ class VaultSignatureParser {
     fun toBase64Url(vaultSignature: String?): String {
         require(!vaultSignature.isNullOrBlank()) { "Vault signature is empty" }
 
-        val index = vaultSignature.lastIndexOf(':')
-        require(index >= 0 && index != vaultSignature.lastIndex) { "Invalid Vault signature format" }
+        val body = vaultSignature.substringAfterLast(':', missingDelimiterValue = "")
+        require(body.isNotEmpty()) { "Invalid Vault signature format" }
 
-        val rawSignature = base64Decoder.decode(vaultSignature.substring(index + 1))
+        val rawSignature = base64Decoder.decode(body)
 
         return base64UrlEncoder.encodeToString(rawSignature)
     }

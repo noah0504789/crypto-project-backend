@@ -1,11 +1,12 @@
 package org.example.configserver.vault.dto
 
-@JvmRecord
+import org.example.configserver.vault.kidOf
+
 data class VaultTransitPublicKeyInfo(
     val keyName: String,
     val version: String,
     val publicKeyPem: String,
 ) {
 
-    fun kid(): String = "$keyName:$version"
+    val kid: String get() = kidOf(keyName, version)
 }

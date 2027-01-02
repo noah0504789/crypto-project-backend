@@ -2,6 +2,7 @@ package org.example.configserver.sign
 
 import org.example.configserver.sign.dto.SignRequest
 import org.example.configserver.sign.dto.SignResponse
+import org.example.configserver.vault.kidOf
 import org.example.configserver.vault.port.out.VaultTransitSignPort
 import org.springframework.stereotype.Service
 
@@ -17,7 +18,7 @@ class JwtSigningService(
         val result = vaultTransitSignPort.sign(request.keyName, request.keyVersion, digestB64)
 
         return SignResponse(
-            kid = "${request.keyName}:${result.keyVersion}",
+            kid = kidOf(request.keyName, result.keyVersion),
             alg = "RS256",
             sigB64u = vaultSignatureParser.toBase64Url(result.signature),
         )

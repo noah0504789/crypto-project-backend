@@ -14,6 +14,6 @@ class JwksService(
         val transitKey = vaultTransitKeyReaderPort.readLatestKey(keyName)
         val publicKey = rsaPublicKeyParser.parse(transitKey.publicKeyPem)
 
-        return jwkSetFactory.create(publicKey, transitKey.kid())
+        return jwkSetFactory.create(publicKey, transitKey.kid)
     }
 }

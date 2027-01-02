@@ -23,8 +23,11 @@ class VaultTransitSigner(
         )
 
         val data = vaultTemplate.write(vaultTransitProperties.signPathPrefix + keyName, transitRequest)?.data
-            ?: throw IllegalStateException("Vault sign response is empty. keyName=$keyName")
+            ?: error("Vault sign response is empty. keyName=$keyName")
 
-        return VaultTransitSignResult(data["signature"].toString(), data["key_version"].toString())
+        return VaultTransitSignResult(
+            signature = data["signature"]?.toString() ?: error("Vault sign response is missing field=signature"),
+            keyVersion = data["key_version"]?.toString() ?: error("Vault sign response is missing field=key_version"),
+        )
     }
 }

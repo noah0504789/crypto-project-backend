@@ -7,4 +7,6 @@ dependencies {
     implementation project(':spring-cloud-config:spring-cloud-config-application')
 
     implementation(libs.spring.boot.starter.web)
+
+    testImplementation(libs.mockito.kotlin)
 }

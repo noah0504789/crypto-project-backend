@@ -124,7 +124,7 @@ graph TB
 
 - **`GET /.well-known/jwks.json?keyName=`**: 필수 쿼리 `keyName`. 응답은 표준 JWKS(`keys[]`, RS256, `use=sig`, `kid`).
 - **`POST /sign`**: 요청 `SignRequest{keyName, keyVersion, headerB64u, payloadB64u}`, 응답 `SignResponse{kid, alg, sigB64u}`. `keyVersion`만 생략할 수 있고, 나머지가 빠지면 400이다.
-- **kid 형식 = `keyName:keyVersion`**: 서명(`SignResponse.kid`)과 JWKS(`VaultTransitPublicKeyInfo.kid()`)가 **동일 규칙**을 써야 검증측이 kid로 키를 매칭한다. 이 형식을 한쪽만 바꾸면 검증이 깨진다.
+- **kid 형식은 `keyName:keyVersion`이다.** `JwtSigningService`와 `VaultTransitPublicKeyInfo`가 최상위 함수 `kidOf(keyName, keyVersion)`를 공유한다. 검증 측은 서명 응답의 `kid`로 JWKS에서 공개키를 찾는다.
 - **알고리즘**: RS256. Vault Transit 서명은 `prehashed=true`, `hash_algorithm=sha2-256`, `signature_algorithm=pkcs1v15`(`VaultSignRequest`).
 - **Vault 경로**: 서명 `transit/sign/{keyName}`, 공개키 `transit/keys/{keyName}`(`vault.transit.{sign,key}-path-prefix`).
 - **엔드포인트 URI는 외부 계약**: `git-config-repo/dynamic/jwt.yml`의 `jwks-uri`·`sign-uri`가 이 서버 경로를 가리킨다. 경로 변경 시 jwt.yml과 소비 서비스를 함께 본다(→ `external-contracts.md`).
