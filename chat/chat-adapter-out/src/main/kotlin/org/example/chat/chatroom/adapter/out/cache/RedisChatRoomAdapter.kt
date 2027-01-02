@@ -136,7 +136,8 @@ class RedisChatRoomAdapter(
     @CacheFailOpen
     override fun findById(id: String): Optional<ChatRoom> {
         val source: Map<String, String>? = hash.find(CHAT_ROOM_INFO.keyFor(id))
-        if (source.isNullOrEmpty()) {
+        // ID 없는 hash 는 예전 메시지 저장이 메시지 수만 남긴 것이다. 없는 것으로 보고 다시 채우게 한다.
+        if (source == null || source["id"].isNullOrBlank()) {
             return Optional.empty()
         }
 

@@ -138,7 +138,7 @@ Redis active-room에 멤버별 score를 쓰는 한 번의 flush 비용은 여전
 recent ZSET   메시지 100건 → 방 항목 1개 → flush 1번 처리
 ```
 
-메시지 저장 시 모든 멤버를 갱신하지 않는다. 작성자의 `last_read`만 방 watermark까지 올리고,
+메시지 저장 시 모든 멤버를 갱신하지 않는다. 방 정보가 캐시에 있으면 작성자의 `last_read`만 방 watermark까지 올리고,
 나머지 멤버의 active-room score는 projector가 flush 시점의 현재 상태를 읽어 한 번에 반영한다.
 
 #### Competing Consumers + Lease
@@ -500,7 +500,7 @@ Kafka `event_id`는 추적 계약으로 함께 전달하지만, chat은 서로 �
 - 행위: `validateWritable(writerId)`(멤버 아니면 `ChatRoomMembershipNotFoundException`), `addMember`/`removeMember`(멱등 boolean), `hasUnread(lastReadSeq)`(`lastReadSeq < lastMsgSeq`), `popularity()`.
 - **인기도 산식은 `ChatRoom.popularity()` 한 곳에만 있다** — 현재 `msgCnt` 단일 항(가중치 1.0). 인기방 zset은 실시간 증분이 아니라 **주기 재계산**으로 유지한다:
   - `ChatRoomPopularityScheduler`(기본 3시간마다)가 `PopularChatRoomRefreshService.refresh()`를 호출한다. 서비스는 카테고리별 **전 방을 스캔**해 Mongo `popularity`를 일괄 갱신하고, 상위 방의 `popularity()` 점수로 Redis zset을 재구축한다. Mongo 인기방 정렬과 커서는 저장된 `popularity` 필드(`idx_category_popularity`)를 사용한다.
-  - 메시지 저장(`storeChatMessage.lua`)은 popular zset을 건드리지 않는다(`msgCnt` HINCRBY만). `ChatMessageCachePort.save`는 `category` 파라미터를 받지 않는다.
+  - 메시지 저장(`storeChatMessage.lua`)은 popular zset을 건드리지 않는다(방 정보가 캐시에 있을 때 `msg_cnt`·`last_msg_seq` HINCRBY만). `ChatMessageCachePort.save`는 `category` 파라미터를 받지 않는다.
   - on-read 캐시 미스 복구(`ChatRoomQueryRepairService` → `warmUpList`)도 `popularity()`로 zset을 채운다(cold start·TTL 만료 대비).
   - `popularity`는 `Math.round(room.popularity())`(Long)로 저장 — Redis zset score(double)와 소수 산식 시 경계에서 미세 오차 가능(정밀 불필요 전제). 커서(`ChatRoomCursor.lastPopularity`)는 Long 유지(프론트 API 계약 무변경).
   실행 간 zset은 다소 stale(수용). 항 추가(멤버 수·최근성 등)는 `popularity()`에 가중치만 더하면 되며 §16 참고.
@@ -540,7 +540,7 @@ DB `chat`(authSource `chat`). `MongoConfig`가 커넥션 풀(min 20/max 200), `W
 
 | RedisKey | 패턴 | 자료구조 | 용도 |
 |---|---|---|---|
-| `CHAT_ROOM_INFO` | `{chat}:room:%s` | hash | 방 정보 캐시. `msg_cnt`와 단조 증가 `last_msg_seq`를 함께 보관 |
+| `CHAT_ROOM_INFO` | `{chat}:room:%s` | hash | 방 정보 캐시. `msg_cnt`와 단조 증가 `last_msg_seq`를 함께 보관. 통째로 있거나 없어야 한다 — 메시지 저장은 `id` 가 있을 때만 두 값을 올리고, `id` 가 없는 hash 는 조회가 miss 로 보고 MongoDB 로 다시 채운다 |
 | `CHAT_ROOM_LAST_READ_SEQ` | `{chat}:room:%s:last_read` | hash/value | 멤버별 마지막 읽음 seq |
 | `CHAT_ROOM_POPULAR_BY_CATEGORY_INDEX` | `{chat}:popular-room:%s` | zset | 카테고리별 인기방(score=popularity) |
 | `CHAT_ROOM_ACTIVE_BY_MEMBER_INDEX` | `{chat}:active-room:%s` | zset | 멤버별 내 방(score=활동 스코어, unread 가중치) |

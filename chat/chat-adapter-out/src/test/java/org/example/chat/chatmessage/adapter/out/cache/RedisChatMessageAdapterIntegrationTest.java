@@ -75,6 +75,7 @@ class RedisChatMessageAdapterIntegrationTest {
                 .getConnection()
                 .serverCommands()
                 .flushDb();
+        masterHashRedisTemplate.opsForHash().put(CHAT_ROOM_INFO.keyFor(ROOM_ID), "id", ROOM_ID);
 
         given(clock.nowMs()).willReturn(FIXED_NOW.toEpochMilli());
     }

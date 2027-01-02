@@ -9,7 +9,6 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.util.Collections
 
-// Redis 방 hash 에 일부 값만 있을 수 있어 ID 를 포함한 대부분의 값이 비어 있을 수 있다.
 class ChatRoom private constructor(
     val id: String?,
     val hostId: String? = null,
