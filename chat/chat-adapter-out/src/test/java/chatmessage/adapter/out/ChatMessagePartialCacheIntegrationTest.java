@@ -203,6 +203,7 @@ class ChatMessagePartialCacheIntegrationTest {
     @Test
     @DisplayName("중간 메시지의 캐시 저장이 실패해도 본문이 저장되기 전에 채우기 이벤트로 목록에 돌아온다")
     void refillsMiddleMessageBeforePersist() {
+        cacheRoomInfo();
         List<String> ids = sendMany(10);
         ChatMessageSaveCommand missed = command("missed");
         ChatMessageCacheRefillEvent refill = saveWithCacheFailure(missed);
@@ -221,7 +222,9 @@ class ChatMessagePartialCacheIntegrationTest {
     @Test
     @DisplayName("본문이 이미 저장된 메시지를 채우면 방 정보 캐시를 지워 메시지 수를 두 번 세지 않는다")
     void refillAfterPersistDropsRoomInfo() {
+        cacheRoomInfo();
         sendMany(3);
+        assertThat(cachedMessageCount()).isEqualTo("3");
         ChatMessageSaveCommand missed = command("missed");
         ChatMessageCacheRefillEvent refill = saveWithCacheFailure(missed);
         events.handleBatch(List.of(new ChatMessagePersistEvent(refill.getPayload())), "tx");
@@ -362,6 +365,10 @@ class ChatMessagePartialCacheIntegrationTest {
         ArgumentCaptor<AbstractOutboxEventList> published = ArgumentCaptor.forClass(AbstractOutboxEventList.class);
         then(outbox).should(times(2)).publish(published.capture());
         return (ChatMessageCacheRefillEvent) published.getAllValues().get(1).getEventList().get(0).getBody();
+    }
+
+    private void cacheRoomInfo() {
+        redisTemplate.opsForHash().put(RedisKey.CHAT_ROOM_INFO.keyFor(roomId.toHexString()), "id", roomId.toHexString());
     }
 
     private String cachedMessageCount() {
