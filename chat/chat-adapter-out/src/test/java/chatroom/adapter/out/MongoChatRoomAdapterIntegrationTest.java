@@ -594,15 +594,14 @@ class MongoChatRoomAdapterIntegrationTest {
             Instant createdAt,
             boolean deleted
     ) {
-        return chatMessageRepository.save(MongoChatMessage.builder()
-                .id(messageId)
-                .roomId(roomId)
-                .writerId("writer-1")
-                .content(content)
-                .deleted(deleted)
-                .deletedAt(deleted ? createdAt.plus(1, ChronoUnit.MINUTES) : null)
-                .createdAt(createdAt)
-                .build());
+        return chatMessageRepository.save(new MongoChatMessage(
+                messageId,
+                roomId,
+                "writer-1",
+                content,
+                deleted,
+                createdAt,
+                deleted ? createdAt.plus(1, ChronoUnit.MINUTES) : null));
     }
 
     private MongoChatRoomMembership readMembership(ObjectId roomId, String memberId, Long lastMsgReadSeq) {

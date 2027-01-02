@@ -389,7 +389,7 @@ class MongoChatMessageAdapterUnitTest {
             Instant now = Instant.parse("2026-01-01T05:00:00Z");
             given(clock.now()).willReturn(now);
             MongoChatMessage alive = mongoMessage(messageId1, CONTENT_1, time1);
-            MongoChatMessage tombstone = MongoChatMessage.builder().id(messageId2).roomId(roomId).deleted(true).build();
+            MongoChatMessage tombstone = new MongoChatMessage(messageId2, roomId, null, null, true, null, null);
             given(repository.markDeleted(messageId1, roomId, now)).willReturn(Optional.of(alive));
             given(repository.markDeleted(messageId2, roomId, now)).willReturn(Optional.of(tombstone));
             given(repository.markDeleted(messageId3, roomId, now)).willReturn(Optional.empty());
@@ -404,6 +404,7 @@ class MongoChatMessageAdapterUnitTest {
         @DisplayName("다른 방의 같은 ID 면(upsert 가 _id 중복) InvalidResourceRequestException 이다")
         void markDeletedRejectsOtherRoom() {
             // given
+            given(clock.now()).willReturn(Instant.parse("2026-01-01T00:00:00Z"));
             given(repository.markDeleted(any(), any(), any())).willThrow(new DuplicateKeyException("duplicate _id"));
 
             // when & then
@@ -429,6 +430,7 @@ class MongoChatMessageAdapterUnitTest {
         void markDeletedTranslatesTemporaryFailure() {
             // given
             TransientDataAccessResourceException exception = new TransientDataAccessResourceException("temporary mongo failure");
+            given(clock.now()).willReturn(Instant.parse("2026-01-01T00:00:00Z"));
             given(repository.markDeleted(any(), any(), any())).willThrow(exception);
 
             // when & then
@@ -518,15 +520,7 @@ class MongoChatMessageAdapterUnitTest {
     }
 
     private MongoChatMessage mongoMessage(ObjectId messageId, String content, Instant createdAt) {
-        return MongoChatMessage.builder()
-                .id(messageId)
-                .roomId(roomId)
-                .writerId(WRITER_ID)
-                .content(content)
-                .createdAt(createdAt)
-                .deleted(false)
-                .deletedAt(null)
-                .build();
+        return new MongoChatMessage(messageId, roomId, WRITER_ID, content, false, createdAt, null);
     }
 
     private ChatMessage chatMessage(String messageId, LocalDateTime createdAt) {

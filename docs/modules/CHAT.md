@@ -32,7 +32,7 @@
 
 | 구분 | 내용 |
 |---|---|
-| Gradle·실행 | `:chat:*` 헥사고날 멀티모듈, `:chat:chat-bootstrap`(`crypto-chat-service`) |
+| Gradle·실행 | `:chat:*` 헥사고날 멀티모듈, `:chat:chat-bootstrap`(`crypto-chat-service`). `Main`과 `chat-contract`만 Java, 나머지 본 코드는 코틀린 |
 | 진입점·네트워크 | `org.example.chat.Main`, REST `8080`, gRPC `18080`, 컨텍스트 `/api/v1` |
 | 저장소·인프라 | MongoDB(방·메시지·멤버십·Outbox·DLQ), Redis Cluster(조회 캐시·인덱스, `{chat}`) |
 | 공통·플랫폼 | `common-actuator-webmvc`, Config Client, Eureka Client, `spring-cloud-starter-bus-kafka`, Micrometer/Prometheus |
@@ -642,7 +642,7 @@ application 의 `ChatRoomActivityProjectionMetricsPort` 가 계측 의도를 정
 
 ## 18. 컴파일 · 테스트 · CI 명령
 
-- 컴파일(가장 좁게): `./gradlew :chat:chat-application:compileJava` 등 서브모듈 단위.
+- 컴파일(가장 좁게): `./gradlew :chat:chat-application:compileKotlin` 등 서브모듈 단위.
 - 서브모듈 테스트: `./gradlew :chat:chat-application:test`, `:chat:chat-adapter-in:test`, `:chat:chat-adapter-out:test`, `:chat:chat-domain:test`.
 - 서비스 CI(빌드+테스트+ArchUnit): `./gradlew chatCi`(루트 `build.gradle`). ArchUnit(`:common:common-arch-test:test`) 포함.
 - 전체 build/test, `bootRun`, 애플리케이션 실행, 배포는 명시적 요청 없이 수행하지 않는다.

@@ -109,12 +109,11 @@ class MongoChatRoomMembershipRepositoryImplIntegrationTest {
             String memberId,
             Long lastMsgReadSeq
     ) {
-        MongoChatRoomMembership membership = MongoChatRoomMembership.builder()
-                .id(MongoChatRoomMembership.generateId(roomId.toHexString(), memberId))
-                .roomId(roomId)
-                .memberId(memberId)
-                .lastMsgReadSeq(lastMsgReadSeq)
-                .build();
+        MongoChatRoomMembership membership = new MongoChatRoomMembership(
+                MongoChatRoomMembership.generateId(roomId.toHexString(), memberId),
+                roomId,
+                memberId,
+                lastMsgReadSeq);
 
         mongoTemplate.save(membership);
     }

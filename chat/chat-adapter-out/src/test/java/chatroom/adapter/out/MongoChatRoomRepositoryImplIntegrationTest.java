@@ -442,19 +442,21 @@ class MongoChatRoomRepositoryImplIntegrationTest {
     }
 
     private MongoChatRoom room(ObjectId id, String title, long msgCnt, boolean deleted) {
-        return MongoChatRoom.builder()
-                .id(id)
-                .hostId(HOST_ID)
-                .title(title)
-                .description("테스트 설명")
-                .category(category)
-                .memberIds(Set.of(HOST_ID))
-                .msgCnt(msgCnt)
-                .popularity(msgCnt)
-                .deleted(deleted)
-                .deletedAt(deleted ? LocalDateTime.now() : null)
-                .createdAt(LocalDateTime.now())
-                .build();
+        return new MongoChatRoom(
+                id,
+                HOST_ID,
+                title,
+                "테스트 설명",
+                category,
+                Set.of(HOST_ID),
+                msgCnt,
+                null,
+                null,
+                msgCnt,
+                deleted,
+                null,
+                LocalDateTime.now(),
+                deleted ? LocalDateTime.now() : null);
     }
 
     private void assertRoomIds(List<MongoChatRoom> actual, ObjectId... expected) {

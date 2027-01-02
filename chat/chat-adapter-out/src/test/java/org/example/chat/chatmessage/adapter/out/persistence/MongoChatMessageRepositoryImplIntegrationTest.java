@@ -688,7 +688,7 @@ class MongoChatMessageRepositoryImplIntegrationTest {
         }
 
         private MongoChatMessage message(ObjectId id, ObjectId roomId, String content, Instant createdAt) {
-            return MongoChatMessage.builder().id(id).roomId(roomId).writerId("writer-1").content(content).createdAt(createdAt).build();
+            return new MongoChatMessage(id, roomId, "writer-1", content, false, createdAt, null);
         }
     }
 
@@ -699,15 +699,14 @@ class MongoChatMessageRepositoryImplIntegrationTest {
             Instant createdAt,
             boolean deleted
     ) {
-        return sut.save(MongoChatMessage.builder()
-                .id(messageId)
-                .roomId(roomId)
-                .writerId(WRITER_ID)
-                .content(content)
-                .createdAt(createdAt)
-                .deleted(deleted)
-                .deletedAt(deleted ? createdAt.plus(1, ChronoUnit.MINUTES) : null)
-                .build());
+        return sut.save(new MongoChatMessage(
+                messageId,
+                roomId,
+                WRITER_ID,
+                content,
+                deleted,
+                createdAt,
+                deleted ? createdAt.plus(1, ChronoUnit.MINUTES) : null));
     }
 
     private void assertMessageIds(List<MongoChatMessage> actual, ObjectId... expected) {

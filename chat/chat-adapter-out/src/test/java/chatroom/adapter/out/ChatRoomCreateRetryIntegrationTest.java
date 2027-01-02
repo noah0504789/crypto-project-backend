@@ -184,7 +184,7 @@ class ChatRoomCreateRetryIntegrationTest {
         @Override public java.util.Optional<ChatRoom> findByIdWithLatestMessage(String id) { return delegate.findByIdWithLatestMessage(id); }
         @Override public java.util.List<ChatRoom> listByIdsWithLatestMessage(java.util.List<String> ids) { return delegate.listByIdsWithLatestMessage(ids); }
         @Override public java.util.List<ChatRoom> listPopularRooms(ChatRoomCategory category, int limit) { return delegate.listPopularRooms(category, limit); }
-        @Override public java.util.List<ChatRoom> listPopularRoomsAfter(ChatRoomCategory category, String lastRoomId, Long lastPopularity, int limit) { return delegate.listPopularRoomsAfter(category, lastRoomId, lastPopularity, limit); }
+        @Override public java.util.List<ChatRoom> listPopularRoomsAfter(ChatRoomCategory category, String lastRoomId, long lastPopularity, int limit) { return delegate.listPopularRoomsAfter(category, lastRoomId, lastPopularity, limit); }
         @Override public java.util.List<ChatRoom> listRoomsForPopularityRecompute(ChatRoomCategory category) { return delegate.listRoomsForPopularityRecompute(category); }
         @Override public void updatePopularities(java.util.Map<String, Long> roomIdToPopularity) { delegate.updatePopularities(roomIdToPopularity); }
         @Override public java.util.List<org.example.chat.chatroom.application.service.result.MyChatRoomState> listMyRoomStates(String memberId) { return delegate.listMyRoomStates(memberId); }

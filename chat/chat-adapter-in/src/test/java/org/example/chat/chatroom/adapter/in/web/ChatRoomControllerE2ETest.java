@@ -1069,16 +1069,15 @@ class ChatRoomControllerE2ETest {
     }
 
     private MyChatRoomSummary myChatRoomSummary(String id, String title, Long unreadMsgCnt) {
-        return MyChatRoomSummary.builder()
-                .id(id)
-                .hostId(USER_ID)
-                .title(title)
-                .description("설명")
-                .category(ChatRoomCategory.FREE)
-                .memberCnt(1)
-                .lastMsgContent("마지막 메시지")
-                .lastMsgCreatedAt(Instant.parse("2026-01-01T00:00:00Z"))
-                .unreadMsgCnt(unreadMsgCnt)
-                .build();
+        return new MyChatRoomSummary(
+                id,
+                USER_ID,
+                title,
+                "설명",
+                ChatRoomCategory.FREE,
+                1,
+                "마지막 메시지",
+                Instant.parse("2026-01-01T00:00:00Z"),
+                unreadMsgCnt);
     }
 }
