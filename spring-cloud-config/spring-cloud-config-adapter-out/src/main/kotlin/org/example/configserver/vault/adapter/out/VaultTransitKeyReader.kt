@@ -20,12 +20,14 @@ class VaultTransitKeyReader(
         val data = vaultTemplate.read(vaultTransitProperties.keyPathPrefix + keyName)?.data
             ?: throw VaultKeyNotFoundException("Vault key response is empty. keyName=$keyName")
 
-        val latestVersion = data["latest_version"].toString()
-
+        val latestVersion = data["latest_version"]?.toString()
+            ?: throw ConfigInfrastructureException("Vault field is missing. field=latest_version")
         val meta = data.mapAt("keys")
             .mapAt(latestVersion, path = "keys.$latestVersion")
+        val publicKeyPem = meta["public_key"]?.toString()
+            ?: throw ConfigInfrastructureException("Vault field is missing. field=keys.$latestVersion.public_key")
 
-        return VaultTransitPublicKeyInfo(keyName, latestVersion, meta["public_key"].toString())
+        return VaultTransitPublicKeyInfo(keyName, latestVersion, publicKeyPem)
     }
 
     private fun Map<*, *>.mapAt(key: String, path: String = key): Map<*, *> =

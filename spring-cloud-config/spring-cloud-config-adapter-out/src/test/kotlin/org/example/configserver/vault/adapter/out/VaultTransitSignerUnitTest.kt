@@ -162,4 +162,30 @@ class VaultTransitSignerUnitTest {
         assertThat(result.keyVersion).isEqualTo("7")
         assertThat(result.signature).isEqualTo("vault:v7:signature-base64")
     }
+
+    @Test
+    @DisplayName("Vault 응답에서 key_version 필드가 빠지면 누락된 경로를 알린다")
+    fun rejectMissingKeyVersion() {
+        // given
+        val response = vaultResponse("signature" to "vault:v1:signature-base64")
+        given(vaultTemplate.write(eq("transit/sign/jwt-key"), any<VaultSignRequest>())).willReturn(response)
+
+        // when & then
+        assertThatThrownBy { sut.sign("jwt-key", 1, "digest-base64") }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("Vault sign response is missing field=key_version")
+    }
+
+    @Test
+    @DisplayName("Vault 응답에서 signature 필드가 빠지면 누락된 경로를 알린다")
+    fun rejectMissingSignature() {
+        // given
+        val response = vaultResponse("key_version" to 1)
+        given(vaultTemplate.write(eq("transit/sign/jwt-key"), any<VaultSignRequest>())).willReturn(response)
+
+        // when & then
+        assertThatThrownBy { sut.sign("jwt-key", 1, "digest-base64") }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessage("Vault sign response is missing field=signature")
+    }
 }

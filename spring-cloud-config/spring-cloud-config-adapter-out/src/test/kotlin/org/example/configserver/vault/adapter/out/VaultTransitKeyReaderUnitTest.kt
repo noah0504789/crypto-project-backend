@@ -239,4 +239,33 @@ class VaultTransitKeyReaderUnitTest {
         // then
         assertThat(result.publicKeyPem).isEqualTo(publicKeyPem)
     }
+
+    @Test
+    @DisplayName("Vault 응답에서 latest_version 필드가 빠지면 누락된 경로를 알린다")
+    fun rejectMissingLatestVersion() {
+        // given
+        val response = vaultResponse("keys" to mapOf("2" to mapOf("public_key" to "public-key")))
+        given(vaultTemplate.read("transit/keys/jwt-key")).willReturn(response)
+
+        // when & then
+        assertThatThrownBy { reader.readLatestKey("jwt-key") }
+            .isInstanceOf(ConfigInfrastructureException::class.java)
+            .hasMessage("Vault field is missing. field=latest_version")
+    }
+
+    @Test
+    @DisplayName("Vault 응답에서 public_key 필드가 빠지면 누락된 경로를 알린다")
+    fun rejectMissingPublicKey() {
+        // given
+        val response = vaultResponse(
+            "latest_version" to 2,
+            "keys" to mapOf("2" to emptyMap<String, Any>()),
+        )
+        given(vaultTemplate.read("transit/keys/jwt-key")).willReturn(response)
+
+        // when & then
+        assertThatThrownBy { reader.readLatestKey("jwt-key") }
+            .isInstanceOf(ConfigInfrastructureException::class.java)
+            .hasMessage("Vault field is missing. field=keys.2.public_key")
+    }
 }
